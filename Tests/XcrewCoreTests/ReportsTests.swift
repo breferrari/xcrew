@@ -1287,6 +1287,26 @@ final class RecordingRunner: CommandRunning {
         #expect(ToolOutput(text: null, server: .xcode).summary == .init(ok: false, detail: "The app was launched successfully."))
     }
 
+    /// A process identifier is a positive number, so a later Xcode sending it as text or as a decimal keeps the pass.
+    @Test(arguments: [#""1351""#, "1351.0"])
+    func aRunPassesWhateverFormItsProcessIdentifierTakes(identifier: String) {
+        let launched = #"{"buildErrors":[],"processIdentifier":\#(identifier),"runResult":"The app was launched successfully."}"#
+        #expect(ToolOutput(text: launched, server: .xcode).summary == .init(ok: true))
+    }
+
+    /// A value that can't be a process, as a placeholder, names none: the run launched nothing.
+    @Test(arguments: [#""""#, "0", "-1", "false", "{}", #"{"pid":1351}"#, #""abc""#])
+    func aRunWhoseProcessIdentifierIsNoProcessFails(identifier: String) {
+        let unlaunched = #"{"buildErrors":[],"processIdentifier":\#(identifier),"runResult":"The app failed to launch after building successfully."}"#
+        #expect(ToolOutput(text: unlaunched, server: .xcode).summary == .init(ok: false, detail: "The app failed to launch after building successfully."))
+    }
+
+    /// A run the person cancelled launched nothing, and fails with its result as the reason, which says it was cancelled.
+    @Test func aCancelledRunFailsWithItsResult() {
+        let cancelled = #"{"buildErrors":[],"runResult":"The run was cancelled."}"#
+        #expect(ToolOutput(text: cancelled, server: .xcode).summary == .init(ok: false, detail: "The run was cancelled."))
+    }
+
     @Test func aRunThatLaunchedNothingNamesTheAppsScheme() async {
         let project = AppSchemeTests.project()
         let named = "`App` launches the app."

@@ -25,7 +25,7 @@ public struct SessionBriefing: Sendable {
         async let bootedNow = booted()
         async let head = GitHead.of(project, using: machine.runner)
         async let simulatorApp = simulatorApp()
-        async let appScheme = AppScheme.of(project)
+        async let appScheme = AppScheme.of(project, layout: layout)
         let mobileBuildMCP = await status
         let failover = mobileBuildMCP.failsOver ? mobileBuildMCP.problem.map { Self.failoverNote(reason: "\($0.reason): ask the person to run `\($0.fix)`, then restart Claude Code") } : nil
         let notes = [failover, failover == nil ? profiles() : nil, await appScheme?.briefingNote, pinnedXcode(), await simulatorApp, bootedNote(await bootedNow), await offer].compactMap { $0 }

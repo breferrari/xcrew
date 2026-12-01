@@ -16,7 +16,7 @@ struct Lenient<Value: Decodable & Sendable>: Decodable, Sendable {
 }
 
 extension KeyedDecodingContainer {
-    /// Missing reads as nil; `null` goes to the value, which may read it (`JSONText` does).
+    /// Missing reads as nil; `null` goes to the value, which may read it (`JSONText` does) or refuse it (`ProcessNumber` does).
     func decode<Value>(_: Lenient<Value>.Type, forKey key: Key) throws -> Lenient<Value> {
         guard contains(key), let decoder = try? superDecoder(forKey: key) else { return Lenient() }
         return try Lenient(from: decoder)
