@@ -67,7 +67,7 @@ import XcrewTestSupport
         project.write("import ProjectDescription\n", to: "ios/Tuist.swift")
         if inGit { project.write("gitdir: elsewhere\n", to: ".git") }
         let text = await SessionBriefing(project: project, machine: Self.machine(project, version: "2.7.1")).text(routing: "rules\n") ?? ""
-        #expect(text.contains("`App` launches the app.") == true, "\(text)")
+        #expect(text.contains("`App` launches the app."), "\(text)")
         #expect(text.contains("A regenerate resets Xcode's selection to the first scheme in alphabetical order.") == inGit, "\(text)")
     }
 
