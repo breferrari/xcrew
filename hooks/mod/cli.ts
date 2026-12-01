@@ -247,9 +247,16 @@ export function notesOf(answer: unknown): string[] {
 }
 
 /** The app an edit changed and the command that regenerates it, when the file `xcrew project --manifest` was asked about is a manifest. */
-export function manifestEditOf(answer: unknown): { app: string; generate: string } | undefined {
+export function manifestEditOf(answer: unknown): { app: string; generate: string; stamp?: string } | undefined {
   const { app, generate } = (answer ?? {}) as { app?: unknown; generate?: unknown }
-  return typeof app === 'string' && typeof generate === 'string' && generate !== '' ? { app, generate } : undefined
+  const stamp = stampOf(answer)
+  return typeof app === 'string' && typeof generate === 'string' && generate !== '' ? { app, generate, ...(stamp === undefined ? {} : { stamp }) } : undefined
+}
+
+/** The app's generate stamp, as `xcrew project --stamp` or `--manifest` gives it: empty before its first generate, none for an app that has no stamp. */
+export function stampOf(answer: unknown): string | undefined {
+  const { stamp } = (answer ?? {}) as { stamp?: unknown }
+  return typeof stamp === 'string' ? stamp : undefined
 }
 
 /** Where a checkout stands, as `xcrew project --branch` answers: its real root, and its branch, or its commit when HEAD is detached. */

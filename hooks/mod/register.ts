@@ -4,7 +4,7 @@ import type { BandProblems, BandRun, CliBuild, ElsewhereRuns, FailureList, FullR
 import { changedRun, elsewhereTree, endedRun, outcomeLine, problemsTree, promptLine, resultTree, runTree, shownFor, showsRun } from './band'
 import { shortDescription } from './agent'
 import { afterRead, ELSEWHERE_EVERY_MS } from './elsewhere'
-import { type Phase, answerOf, buildFailure, progressLines, type FailedBuild, overlappedOf, couldntRun, flakyMarksOf, generatedOf, goneOf, type Head, hashOf, headOf, isGeneratedOf, knownBuild, readsYamlOf, manifestEditOf, namedBuild, notesOf, phaseArgs, profileSchemeOf, phaseOf, problemsOf, textAndProblemsOf, endedQuietly, printedOr, readLine, reportArgs, reportOf, elsewhereOf, sessionOf, setupOfferOf, shimPath, withPinNamedOnce, xcodeHostsServerOf, xcodeSelectionOf, type Failure, type Problem, type Ran, type Report } from './cli'
+import { type Phase, answerOf, buildFailure, progressLines, type FailedBuild, overlappedOf, couldntRun, flakyMarksOf, generatedOf, goneOf, type Head, hashOf, headOf, isGeneratedOf, knownBuild, readsYamlOf, manifestEditOf, namedBuild, notesOf, phaseArgs, profileSchemeOf, phaseOf, problemsOf, textAndProblemsOf, endedQuietly, printedOr, readLine, reportArgs, reportOf, elsewhereOf, sessionOf, setupOfferOf, shimPath, stampOf, withPinNamedOnce, xcodeHostsServerOf, xcodeSelectionOf, type Failure, type Problem, type Ran, type Report } from './cli'
 import { withConcurrencyOnce } from './concurrency'
 import { COMMAND, historyText, keptHistory, USAGE } from './command'
 import { AFFECTED_TOOL, AFFECTED_TOOL_NAME, affectedArgs, affectedText } from './affected'
@@ -20,7 +20,7 @@ import { FailedReads } from './failedreads'
 import { average } from './format'
 import { decided, describedForGenerated, editQuestion, editRefusal, type Question, XCODE_WRITE_QUESTION, xcodeWriteRefusal } from './guard'
 import { mostSerious, noticed, visible, WARNING_FOR_MS } from './problems'
-import { afterGenerate, editedNote, isUndone, isUndoneAfterRefusal, letThroughNote, marked, marksOf, refusal, refusalAfterUndo, refused, UNDONE_NOTE, withoutUndone } from './regenerate'
+import { afterGenerate, editedNote, isGeneratedSince, isUndone, isUndoneAfterRefusal, letThroughNote, type Mark, marked, marksOf, refusal, refusalAfterUndo, refused, sameMark, UNDONE_NOTE, withoutMarks } from './regenerate'
 import { DURATIONS_PREFIX, drawsBand, endingOf, failedKey, type Following, historyKey, historyScopes, HISTORY, isStale, keepsScope, keyParts, labelOf, LONG_RUN_MS, logsKey, phaseStep, quietly, resultFor, SCOPE_PREFIXES, scopeKey, statusLine, storedScopes, testsKey, updatedKey, withContext } from './timing'
 import { drawsRow, rowOf } from './rows'
 import { keptTimings, type Step, TIMINGS_KEY, timingsText, waitOf } from './timings'
@@ -75,38 +75,48 @@ export const register: Register = on => {
     const described = await next(e)
     return (await isGeneratedProject($)) ? { ...described, description: describedForGenerated(described.description) } : described
   })
-  // After a manifest edit, the first call that builds the project is refused with the generate command; the next goes through.
-  on('tool.call', { tool: MCP_TOOL }, async ($, e, next) => {
+  // After a manifest edit, the first call that builds the project is refused with the generate command; the next goes
+  // through. Decided when Claude Code checks the call, after the project's own PreToolUse hooks, which may have
+  // generated it (docs/findings.md, *When a generated project is stale*).
+  on('tool.check', { tool: MCP_TOOL }, async ($, e, next) => {
     const parsed = parseTool(e.tool)
-    const target = parsed && (forwardedTool(parsed, e as unknown as Record<string, unknown>) ?? parsed)
-    const builds = target !== undefined && buildsProject(target)
-    // Timed only when the call's own tool has a kind, as the hook that times its wait keys on: a forwarded build isn't.
-    const timed = builds && parsed !== undefined && kindOf(parsed) !== undefined
-    const checkedFrom = timed ? await quietly(() => $.clock.now()) : undefined
-    const stored = builds ? await quietly(() => read($, staleState)) : undefined
-    // Edits undone since leave the manifests as the last generate read them: those marks go.
-    const dropped = stored ? await dropUndone($, stored) : undefined
-    const checkedTo = timed ? await quietly(() => $.clock.now()) : undefined
-    // The check's time is kept for the call's wait to read, only once the call goes on: a refused call has no wait.
-    const goOn = () => {
-      if (e.tool_use_id && checkedFrom !== undefined && checkedTo !== undefined) staleChecks.set(e.tool_use_id, checkedTo - checkedFrom)
-      return next(e)
-    }
-    const stale = dropped?.stale
+    const target = parsed && (forwardedTool(parsed, (e.input ?? {}) as Record<string, unknown>) ?? parsed)
+    if (target === undefined || !buildsProject(target)) return next(e)
+    const stored = await quietly(() => read($, staleState))
+    // Edits undone since leave the manifests as the last generate read them, and an app generated since is current: those marks go.
+    const dropped = stored ? await dropCurrent($, stored, { stamps: true }) : undefined
+    const stale = dropped?.stale ?? null
     const generates = marksOf(stale).map(mark => mark.generate)
-    if (!stale || generates.length === 0) return goOn()
+    if (!stale || generates.length === 0) return next(e)
+    // A query with no call behind it is answered as the call would be, and changes nothing.
+    const call = e.tool_use_id
     if (!stale.refused) {
+      const offersRetry = marksOf(stale).some(mark => mark.stamp === undefined)
+      const reason = dropped && dropped.undoneAfterRefusal.length > 0 ? refusalAfterUndo(generates) : refusal(generates, offersRetry)
+      if (call === undefined) return { decision: 'deny', reason }
       // Refused only once the mark says so: a refusal it can't record would repeat for good.
-      if (await markStale($, refused)) return { deny: dropped?.undoneAfterRefusal ? refusalAfterUndo(generates) : refusal(generates) }
-      return goOn()
+      if (!(await markStale($, refused))) return next(e)
+      checked.set(call, { refused: reason })
+      return { decision: 'deny', reason }
     }
+    if (call === undefined) return next(e)
     // An edit meanwhile left a mark not yet refused for, which stays.
     await markStale($, current => (current?.refused ? null : current))
-    const result = await goOn()
-    return result.deny === undefined ? withContext(result, letThroughNote(generates)) : result
+    checked.set(call, { letThrough: generates, seesGenerates: marksOf(stale).every(mark => mark.stamp !== undefined) })
+    return next(e)
+  }).catch(async ($, e, next) => next(e))
+  // A call the check let through without a generate says so once it ran.
+  on('tool.call', { tool: MCP_TOOL }, async ($, e, next) => {
+    const result = await next(e).catch((error: unknown) => {
+      forgetVerdict(e.tool_use_id)
+      throw error
+    })
+    const verdict = takeVerdict(e.tool_use_id, 'letThrough')
+    return verdict && result.deny === undefined ? withContext(result, letThroughNote(verdict.letThrough, verdict.seesGenerates)) : result
   }).catch(async ($, e, next) => next(e))
   // The session's first MobileBuildMCP build or test says to offer setup while there's no scheme to build with. The mark
-  // is set before the call, so calls started together ask once; the line is bookkeeping, so the call's result stands.
+  // is set before the call, so calls started together ask once; a call refused before it ran gives it back, as the
+  // stale-project check refuses below this hook. The line is bookkeeping, so the call's result stands.
   on('tool.call', { tool: MCP_TOOL }, async ($, e, next) => {
     const parsed = parseTool(e.tool)
     if (parsed?.server !== 'MobileBuildMCP' || !buildsProject(parsed)) return next(e)
@@ -114,7 +124,10 @@ export const register: Register = on => {
     await quietly(() => update($, setupState, looked => ((isFirst = !looked), true)))
     if (!isFirst) return next(e)
     const result = await next(e)
-    if (result.deny !== undefined) return result
+    if (result.deny !== undefined) {
+      await quietly(() => update($, setupState, () => false))
+      return result
+    }
     const offer = setupOfferOf(await answer($, ['project', '--profiles']))
     return offer === undefined ? result : withContext(result, offer)
   }).catch(async ($, e, next) => next(e))
@@ -142,9 +155,9 @@ export const register: Register = on => {
     if (!(await markStale($, stale => marked(stale, edit, { path, before: before ?? null })))) return result
     // An edit that puts the manifests back clears the app's mark, and needs no generate.
     const after = await quietly(() => read($, staleState))
-    const dropped = after ? await dropUndone($, after) : undefined
+    const dropped = after ? await dropCurrent($, after, { stamps: false }) : undefined
     const isCleared = dropped !== undefined && !marksOf(dropped.stale).some(mark => mark.app === edit.app)
-    return withContext(result, isCleared ? UNDONE_NOTE : editedNote(edit.generate))
+    return withContext(result, isCleared ? UNDONE_NOTE : editedNote(edit.generate, edit.stamp !== undefined))
   }).catch(async ($, e, next) => next(e))
   on('tool.call', async ($, e, next) => {
     const parsed = parseTool(e.tool)
@@ -156,7 +169,7 @@ export const register: Register = on => {
       // Not timed, but its answer may say what the next build will use.
       const result = await next(e)
       const forwarded = forwardedTool(parsed, e as unknown as Record<string, unknown>)
-      if (forwarded) lost(forwarded)
+      if (forwarded && result.deny === undefined) lost(forwarded)
       // MobileBuildMCP answers its session tools in text, which the CLI reads.
       else if (observe(parsed, result.text ?? '').needsReading) await quietly(async () => observeSession(sessionOf(await answer($, ['session'], result.text ?? ''))))
       // A call that failed may have a way around it, which the CLI names: an Xcode MCP call whose connection closed, or a
@@ -211,7 +224,9 @@ export const register: Register = on => {
     let measuredFrom = writesLog ? undefined : started
     let following: Following = {}
     const by = await step('agentDescription', () => quietly(() => agentDescription($, e.agentId)))
-    if (usesBand && started !== undefined) await step('startRun', () => quietly(() => startRun($, { tool: name, target, startedAt: started, ...(usual === undefined ? {} : { usual }), ...(measuredFrom === undefined ? {} : { measuredFrom }), ...(by === undefined ? {} : { by }) })))
+    // What the band showed before, put back if this call is refused before it runs: a refusal comes from below this hook.
+    let shownBefore: BandRun | null = null
+    if (usesBand && started !== undefined) await step('startRun', () => quietly(() => update($, runState, run => ((shownBefore = run ?? null), { tool: name, target, startedAt: started, ...(usual === undefined ? {} : { usual }), ...(measuredFrom === undefined ? {} : { measuredFrom }), ...(by === undefined ? {} : { by }) }))))
     // Moved to the background, the call answers with a handle while its run goes on: its log is followed until it ends.
     let inBackground = false
     const readPhase = async (since: number): Promise<Phase> => {
@@ -281,7 +296,7 @@ export const register: Register = on => {
       ticker?.cancel()
       if (!usesBand) void quietly(() => $.ui.status(undefined))
     }
-    void keepWait($, name, waitedFrom, steps, e.tool_use_id)
+    void keepWait($, name, waitedFrom, steps)
     const result = await next(e).catch(async (error: unknown) => {
       stopFollowing()
       if (usesBand) await quietly(() => update($, runState, () => null))
@@ -290,9 +305,10 @@ export const register: Register = on => {
     try {
     const ended = await quietly(() => $.clock.now())
     if (started === undefined || ended === undefined) return result
-    // A denied call never ran: it has no outcome to show and no time that says how long a run takes.
+    // A denied call never ran: it has no outcome to show and no time that says how long a run takes, and the band shows
+    // what it showed before, unless another run has started since.
     if (result.deny !== undefined) {
-      if (usesBand) await quietly(() => update($, runState, () => null))
+      if (usesBand) await quietly(() => update($, runState, run => (run?.startedAt === started ? shownBefore : run)))
       return result
     }
 
@@ -510,6 +526,17 @@ export const register: Register = on => {
     if (runsGenerate(e.command) && !e.run_in_background && result.deny === undefined && !result.isError) await markStale($, stale => afterGenerate(stale, e.command))
     return result
   }).catch(async ($, e, next) => next(e))
+  // Registered last, so it's innermost: a call the stale-project check refused comes back from Claude Code as its own
+  // permission error, and every hook above reads it as the refusal it is, a call that never ran.
+  on('tool.call', { tool: MCP_TOOL }, async ($, e, next) => {
+    const result = await next(e).catch((error: unknown) => {
+      forgetVerdict(e.tool_use_id)
+      throw error
+    })
+    // Claude Code's permission error, never a result of a call that ran: a check above this one may have let it through.
+    const verdict = takeVerdict(e.tool_use_id, 'refused')
+    return verdict && result.isError === true ? { deny: verdict.refused } : result
+  }).catch(async ($, e, next) => next(e))
 }
 
 /** A finished build, test or run call, as its ending is recorded. */
@@ -622,18 +649,26 @@ async function anotherRunGoing($: EngineInterface, startedAt?: number): Promise<
 }
 
 /**
- * The stale project without the marks whose edits are undone, each edited file back to its hash from before, and
- * whether a mark a build was refused for is undone too: that one stays.
+ * The stale project without the marks found current, as they were when read: each edited file back to its hash from
+ * before its first edit (`xcrew project --hash`), or, with `stamps`, the app generated since its latest edit by its
+ * generate stamp (`xcrew project --stamp`), whoever ran the generate. Both are read at once. A mark whose files are back
+ * after its build was refused stays, and is named in `undoneAfterRefusal`: the person may have generated from the edit,
+ * before an undo the stamp can't order. A hash or stamp that can't be read keeps the mark.
  */
-async function dropUndone($: EngineInterface, stale: StaleProject): Promise<{ stale: StaleProject | null; undoneAfterRefusal: boolean }> {
-  const files = [...new Set(marksOf(stale).flatMap(mark => Object.keys(mark.files ?? {})))]
-  if (files.length === 0) return { stale, undoneAfterRefusal: false }
-  const now = Object.fromEntries(await Promise.all(files.map(async file => [file, hashOf(await answer($, ['project', '--hash', file]))] as const)))
-  const undoneAfterRefusal = marksOf(stale).some(mark => isUndoneAfterRefusal(mark, now))
-  const undone = marksOf(stale).filter(mark => isUndone(mark, now))
-  if (undone.length === 0) return { stale, undoneAfterRefusal }
+async function dropCurrent($: EngineInterface, stale: StaleProject, { stamps }: { stamps: boolean }): Promise<{ stale: StaleProject | null; undoneAfterRefusal: readonly Mark[] }> {
+  const marks = marksOf(stale)
+  const files = [...new Set(marks.flatMap(mark => Object.keys(mark.files ?? {})))]
+  const apps = stamps ? [...new Set(marks.filter(mark => mark.stamp !== undefined).map(mark => mark.app))] : []
+  const [hashes, stampsNow] = await Promise.all([
+    Promise.all(files.map(async file => [file, hashOf(await answer($, ['project', '--hash', file]))] as const)).then(Object.fromEntries),
+    Promise.all(apps.map(async app => [app, stampOf(await answer($, ['project', '--stamp', app === '' ? '.' : app]))] as const)).then(Object.fromEntries),
+  ])
+  const undoneAfterRefusal = marks.filter(mark => isUndoneAfterRefusal(mark, hashes))
+  const kept = (mark: Mark) => undoneAfterRefusal.some(other => sameMark(other, mark))
+  const gone = marks.filter(mark => isUndone(mark, hashes) || (!kept(mark) && isGeneratedSince(mark, stampsNow)))
+  if (gone.length === 0) return { stale, undoneAfterRefusal }
   let left: StaleProject | null = stale
-  await quietly(() => update($, staleState, current => (left = withoutUndone(current, undone))))
+  await quietly(() => update($, staleState, current => (left = withoutMarks(current, gone))))
   return { stale: left, undoneAfterRefusal }
 }
 
@@ -911,11 +946,6 @@ function afterSetup($: EngineInterface): void {
   void quietly(() => loadProblems($))
 }
 
-/** A run has the band while it shows; the problems wait beneath it. */
-function startRun($: EngineInterface, run: BandRun): Promise<unknown> {
-  return update($, runState, () => run)
-}
-
 /**
  * Asks the CLI to drop this checkout's finished test-run bundles, which it does only once setup recorded that choice
  * (`xcrew tidy`). Deleting several gigabytes takes a moment, so it's never awaited, and one runs at a time.
@@ -1132,18 +1162,35 @@ async function branchLedger($: EngineInterface): Promise<{ head?: Head; ledger?:
   return { head, ...(ledger ? { ledger } : {}) }
 }
 
-/** How long the stale-build guard took before each call, by its tool use id, until the timed hook keeps it. */
-const staleChecks = new Map<string, number>()
+/**
+ * What the stale-project check decided for a call, by `tool_use_id`, until the call's hooks read it: refused, with the
+ * reason, or let through without the generates it names.
+ */
+const checked = new Map<string, Verdict>()
+
+/** A call's verdict from the stale-project check. */
+type Verdict = { refused: string } | { letThrough: readonly string[]; seesGenerates: boolean }
+
+/** Drops a call's verdict, as when the call ended without its hooks reading it. */
+function forgetVerdict(id: string | undefined): void {
+  if (id !== undefined) checked.delete(id)
+}
+
+/** The call's verdict of that kind, taken out of `checked`, or none. */
+function takeVerdict<Kind extends 'refused' | 'letThrough'>(id: string | undefined, kind: Kind): Extract<Verdict, Record<Kind, unknown>> | undefined {
+  const verdict = id === undefined ? undefined : checked.get(id)
+  if (id === undefined || !verdict || !(kind in verdict)) return undefined
+  checked.delete(id)
+  return verdict as Extract<Verdict, Record<Kind, unknown>>
+}
 
 /**
- * Keeps a call's wait before it reached its server when it came to a second or more: the steps timed, the guard's check
- * before them, and the rest as `other`. Bookkeeping: never awaited by the call.
+ * Keeps a call's wait before it reached its server when it came to a second or more: the steps timed, and the rest as
+ * `other`. Bookkeeping: never awaited by the call.
  */
-async function keepWait($: EngineInterface, tool: string, from: number | undefined, steps: Step[], id: string | undefined): Promise<void> {
-  const checked = id === undefined ? undefined : staleChecks.get(id)
-  if (id !== undefined) staleChecks.delete(id)
+async function keepWait($: EngineInterface, tool: string, from: number | undefined, steps: Step[]): Promise<void> {
   const to = await quietly(() => $.clock.now())
-  const wait = waitOf(tool, from, to, checked, steps)
+  const wait = waitOf(tool, from, to, steps)
   if (!wait) return
   const kept = keptTimings(await quietly(() => $.store.get(TIMINGS_KEY)), wait)
   await quietly(() => $.store.set(TIMINGS_KEY, kept))

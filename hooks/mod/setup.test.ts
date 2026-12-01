@@ -49,3 +49,20 @@ test('an Xcode MCP build proxied through MobileBuildMCP isn\'t one of MobileBuil
   expect(contextOf(await callTool($, 'mcp__plugin_xcrew_MobileBuildMCP__xcode_tools_BuildProject'))).not.toContain(NUDGE)
   expect(calls.filter(call => call.args.includes('--profiles'))).toHaveLength(0)
 })
+
+/** A first build refused before it ran, as the stale-project check refuses one after a manifest edit, leaves the offer for the next. */
+test('a first build refused before it ran keeps the offer for the build that runs', async ($, on) => {
+  mock.store(on)
+  const manifest = '/work/App/Project.swift'
+  stubCli(on, {
+    project: args =>
+      args.includes('--profiles')
+        ? { isGenerated: true, setup: NUDGE }
+        : { isGenerated: true, ...(args.includes('--manifest') && args.includes(manifest) ? { generate: 'tuist generate --no-open', app: '' } : {}) },
+  })
+  on('tool.call', () => ({ result: {}, text: 'done' }))
+  await callTool($, 'Edit', { file_path: manifest, old_string: 'a', new_string: 'b' })
+  const refused = await callTool($, 'mcp__plugin_xcrew_MobileBuildMCP__build_sim')
+  expect(refused.deny).toContain('tuist generate --no-open')
+  expect(contextOf(await callTool($, 'mcp__plugin_xcrew_MobileBuildMCP__build_sim'))).toContain(NUDGE)
+})

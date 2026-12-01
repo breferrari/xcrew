@@ -400,7 +400,10 @@ import XcrewTestSupport
         ]
         let machineNotes: [String] = simulatorNotes + spaceNotes + [ProjectConfigCheck.legacyFolder("/work/App/.xcodebuildmcp"), ClosedConnection.note, UnsignedAgents.accepted, Why.prefix, CorruptModuleCache.fix(derivedData: nil), CorruptModuleCache.fix(derivedData: "/d"), MissingSimulator.explanation(missing: "iPhone 18")]
         let modTools: [String] = try Self.modTools.map { try toolDescription($0.constant, in: $0.file) }
-        return briefing + runNotes + expectedFailureNotes.compactMap { $0 } + buildDatabase + toolErrors + xcodeNotes + machineNotes + modTools
+        let regenerate = try text("hooks/mod/regenerate.ts")
+        let staleNotes = Self.exportedNotes(in: regenerate)
+        #expect(staleNotes.count >= 5, "the stale notes are read from regenerate.ts")
+        return briefing + runNotes + expectedFailureNotes.compactMap { $0 } + buildDatabase + toolErrors + xcodeNotes + machineNotes + modTools + staleNotes
     }
 
     /// The tools the mod registers for Claude at session start, as `register.ts` lists them: each one's constant, and the
@@ -428,6 +431,22 @@ import XcrewTestSupport
         let described = body[declared.upperBound..<end]
         let stop = described.range(of: "\n  inputSchema")?.lowerBound ?? described.endIndex
         return described[..<stop].matches(of: /(["'`])((?:\\.|(?!\1).)*)\1/).map { String($0.output.2).replacingOccurrences(of: "\\'", with: "'") }.joined()
+    }
+
+    /// The notes a mod file exports, so a new one is read without naming it: each exported function declared to return a
+    /// `string`, as a declaration or an arrow, and each exported constant that is a string in any quotes.
+    static func exportedNotes(in source: String) -> [String] {
+        source.matches(of: /export (?:function \w+\([^)]*\): string \{[\s\S]*?\n}|const \w+ = (?:\([^)]*\): string =>[^\n]*|["'`][^\n]*))/).map { String($0.output) }
+    }
+
+    @Test func everyFormOfAnExportedNoteIsRead() {
+        let source = "export const QUOTED = 'xcrew: one'\nexport const DOUBLE = \"xcrew: two\"\nexport const arrow = (g: string): string => `xcrew: ${g}`\nexport function declared(): string {\n  return 'xcrew: four'\n}\nexport function flag(): boolean {\n  return true\n}\n"
+        #expect(Self.exportedNotes(in: source) == [
+            "export const QUOTED = 'xcrew: one'",
+            "export const DOUBLE = \"xcrew: two\"",
+            "export const arrow = (g: string): string => `xcrew: ${g}`",
+            "export function declared(): string {\n  return 'xcrew: four'\n}",
+        ])
     }
 
     @Test func xcrewsNotesPrescribeOnlyRoutingAndHarmGuards() throws {

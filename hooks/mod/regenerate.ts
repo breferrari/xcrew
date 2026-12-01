@@ -5,21 +5,31 @@ import { joined } from './format'
 /**
  * Builds after a manifest edit. The generated project changes only when the generator runs again, so a build before
  * that builds the project as it was, and its errors don't say why. Tuist rewrites only the files whose content changed,
- * so file times can't tell a stale project from a current one (docs/findings.md): the mark comes from what this
- * session did. The first build after an edit is refused once; the next goes through, since the person may have
- * regenerated in their own terminal, which the mod can't see.
+ * so the project's file times can't tell a stale project from a current one (docs/findings.md): the mark comes from
+ * what this session did. A Tuist app also has a generate stamp, which every generate moves, so a generate the mod
+ * doesn't see, from a project's own pre-build hook or the person's terminal, clears the mark too. The decision is made
+ * when Claude Code checks the call, after those hooks ran. The first build after an edit is refused once; the next goes
+ * through, since an app without a stamp may have been generated where the mod can't see.
  */
 
-/** What Claude reads after editing a manifest. */
-export function editedNote(generate: string): string {
-  return `xcrew: this is one of the project's manifests, so the generated project changes only after \`${generate}\`: run it from the project's root before the next build or test.`
+/**
+ * What Claude reads after editing a manifest. `seesGenerates` when the app has a generate stamp: then a project's own
+ * hook running the generate is seen, and the note says one may.
+ */
+export function editedNote(generate: string, seesGenerates: boolean): string {
+  const hook = seesGenerates ? " A project's own hook or script may run it when a build starts." : ''
+  return `xcrew: this is one of the project's manifests, so the generated project changes only once \`${generate}\` runs from the project's root.${hook}`
 }
 
-/** Why the first build or test after a manifest edit is refused. */
-export function refusal(generates: readonly string[]): string {
+/**
+ * Why the first build or test after a manifest edit is refused. `offersRetry` when an app has no generate stamp, so a
+ * generate outside the session goes unseen and the next build goes through in its place.
+ */
+export function refusal(generates: readonly string[], offersRetry: boolean): string {
   return (
     `xcrew: the project's manifests changed since it was last generated, so this would build the project as it was. ` +
-    `Run ${listed(generates)} from the project's root, then try again. If the person regenerated it already, try again: it goes through.`
+    `It builds as the manifests are once ${listed(generates)} ${generates.length > 1 ? 'have' : 'has'} run from the project's root` +
+    (offersRetry ? `; if the person regenerated ${generates.length > 1 ? 'them' : 'it'} already, the next try goes through.` : '.')
   )
 }
 
@@ -30,16 +40,20 @@ export function refusal(generates: readonly string[]): string {
 export function refusalAfterUndo(generates: readonly string[]): string {
   return (
     `xcrew: the manifest edit a build was refused for is undone, but the project may have been generated from that edit since, in the person's own terminal, so the generated project may still hold it. ` +
-    `Run ${listed(generates)} from the project's root, then try again. If it wasn't generated, try again: it goes through.`
+    `It builds as the manifests are once ${listed(generates)} ${generates.length > 1 ? 'have' : 'has'} run from the project's root; if it wasn't generated, the next try goes through.`
   )
 }
 
 /** What Claude reads after an edit that puts the manifests back as the last generate read them. */
 export const UNDONE_NOTE = "xcrew: this edit puts the project's manifests back as the last generate read them, so the next build or test needs no generate."
 
-/** What Claude reads after the build it tried again without a generate. */
-export function letThroughNote(generates: readonly string[]): string {
-  return `xcrew: this ran without ${listed(generates)} after a manifest edit, taken as regenerated outside this session; if its errors name what the edit changed, run ${generates.length > 1 ? 'them' : 'it'}.`
+/**
+ * What Claude reads after the build it tried again without a generate. `seesGenerates` when every app has a generate
+ * stamp: then none ran, and the build used the project as it was.
+ */
+export function letThroughNote(generates: readonly string[], seesGenerates: boolean): string {
+  if (seesGenerates) return `xcrew: ${listed(generates)} ${generates.length > 1 ? "haven't" : "hasn't"} run since a manifest edit, so this built the project as it was.`
+  return `xcrew: this ran without ${listed(generates)} since a manifest edit, taken as regenerated where xcrew can't see, so it may have built the project as it was.`
 }
 
 /** The commands in code, one after another: `a`, `b` and `c`. */
@@ -47,7 +61,13 @@ function listed(generates: readonly string[]): string {
   return joined(generates.map(generate => `\`${generate}\``))
 }
 
-type Mark = StaleProject['marks'][number]
+/** One app's stale mark. */
+export type Mark = StaleProject['marks'][number]
+
+/** Whether two marks are the same, as they were when read. */
+export function sameMark(a: Mark, b: Mark): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
 
 /** The marks of a stale project, or none: a session that began on an older mod may hold another shape. */
 export function marksOf(stale: StaleProject | null | undefined): readonly Mark[] {
@@ -58,14 +78,21 @@ export function marksOf(stale: StaleProject | null | undefined): readonly Mark[]
  * The marks after an edit to an app's manifests: one per app, and a build refused again for it. Of two commands for
  * the app, the one that holds the other stays, so an install a dependency edit needs isn't lost to a later edit. The
  * mark keeps each edited file's hash from before its first edit since the last generate (`before`, null when it couldn't
- * be read), so an edit undone can be told.
+ * be read), so an edit undone can be told, and the app's generate stamp as this edit read it, so only a generate after
+ * the latest edit clears it.
  */
-export function marked(stale: StaleProject | null, mark: { app: string; generate: string }, file?: { path: string; before: string | null }): StaleProject {
+export function marked(stale: StaleProject | null, mark: { app: string; generate: string; stamp?: string }, file?: { path: string; before: string | null }): StaleProject {
   const earlier = marksOf(stale).find(other => other.app === mark.app)
   const generate = earlier?.generate.includes(mark.generate) ? earlier.generate : mark.generate
   // An earlier edit without its hash, as an older mod marked one, can't be told undone: nor can the mark, whatever follows.
   const files = earlier && !earlier.files ? (file ? { [file.path]: null } : {}) : { ...(file && { [file.path]: file.before }), ...earlier?.files }
-  const kept = { app: mark.app, generate, ...(Object.keys(files).length > 0 ? { files } : {}), ...(earlier?.wasRefused ? { wasRefused: true as const } : {}) }
+  const kept = {
+    app: mark.app,
+    generate,
+    ...(Object.keys(files).length > 0 ? { files } : {}),
+    ...(mark.stamp === undefined ? {} : { stamp: mark.stamp }),
+    ...(earlier?.wasRefused ? { wasRefused: true as const } : {}),
+  }
   return { marks: [...marksOf(stale).filter(other => other.app !== mark.app), kept], refused: false }
 }
 
@@ -95,12 +122,20 @@ export function refused(stale: StaleProject | null): StaleProject | null {
 }
 
 /**
- * The stale project without the marks found undone, as they were when read: a mark changed since, by an edit meanwhile,
- * stays. Null when none is left.
+ * Whether an app was generated since its mark's latest edit: its stamp, `now` giving the stamps read now, moved from
+ * the one that edit read. An app without a stamp, then or now, tells nothing, and neither does one still empty.
  */
-export function withoutUndone(stale: StaleProject | null, undone: readonly Mark[]): StaleProject | null {
-  const same = (mark: Mark) => undone.some(gone => JSON.stringify(gone) === JSON.stringify(mark))
-  const left = marksOf(stale).filter(mark => !same(mark))
+export function isGeneratedSince(mark: Mark, now: Readonly<Record<string, string | undefined>>): boolean {
+  const stamp = now[mark.app]
+  return mark.stamp !== undefined && stamp !== undefined && stamp !== '' && stamp !== mark.stamp
+}
+
+/**
+ * The stale project without the marks found undone or generated since, as they were when read: a mark changed since, by
+ * an edit meanwhile, stays. Null when none is left.
+ */
+export function withoutMarks(stale: StaleProject | null, gone: readonly Mark[]): StaleProject | null {
+  const left = marksOf(stale).filter(mark => !gone.some(other => sameMark(other, mark)))
   return left.length > 0 && stale ? { ...stale, marks: left } : null
 }
 

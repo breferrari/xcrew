@@ -447,3 +447,29 @@ test('where the band draws, it ends with the pointer and the notification carrie
   expect(await ui.find({ type: 'Text', text: /\/xcrew failures/ })).toBeDefined()
   await ui.unmount()
 })
+
+/** A build refused before it ran, as the stale-project check refuses one, takes nothing off the band: the run going there stays. */
+test('a build refused before it ran leaves the run already on the band', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.store(on)
+  inTerminal(on)
+  on('ui.status', () => ({ value: undefined }))
+  const manifest = '/work/App/Project.swift'
+  stubCli(on, { project: args => ({ isGenerated: true, ...(args.includes('--manifest') && args.includes(manifest) ? { generate: 'tuist generate --no-open', app: '' } : {}) }) })
+  let release = () => {}
+  const held = new Promise<void>(resolve => (release = resolve))
+  on('tool.call', async (_, e) => {
+    if (e.tool === 'mcp__MobileBuildMCP__test_sim') await held
+    return { result: {}, text: 'done' }
+  })
+  const going = callTool($, 'mcp__MobileBuildMCP__test_sim')
+  await clock.settle()
+  await callTool($, 'Edit', { file_path: manifest, old_string: 'a', new_string: 'b' })
+  expect((await callTool($, 'mcp__MobileBuildMCP__build_sim')).deny).toContain('tuist generate --no-open')
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const shown = await ui.find({ type: 'Text', text: /^test_sim$/ })
+  await ui.unmount()
+  release()
+  await going
+  expect(shown).toBeDefined()
+})
