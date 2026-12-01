@@ -20,7 +20,7 @@ import { FailedReads } from './failedreads'
 import { average } from './format'
 import { decided, describedForGenerated, editQuestion, editRefusal, type Question, XCODE_WRITE_QUESTION, xcodeWriteRefusal } from './guard'
 import { mostSerious, noticed, visible, WARNING_FOR_MS } from './problems'
-import { afterGenerate, editedNote, isUndone, isUndoneAfterRefusal, letThroughNote, marked, marksOf, refusal, refusalAfterUndo, refused, UNDONE_NOTE, withoutUndone } from './regenerate'
+import { afterGenerate, editedNote, isUndone, letThroughNote, marked, marksOf, UNDONE_NOTE, withoutMarks } from './regenerate'
 import { DURATIONS_PREFIX, drawsBand, endingOf, failedKey, type Following, historyKey, historyScopes, HISTORY, isStale, keepsScope, keyParts, labelOf, LONG_RUN_MS, logsKey, phaseStep, quietly, resultFor, SCOPE_PREFIXES, scopeKey, statusLine, storedScopes, testsKey, updatedKey, withContext } from './timing'
 import { drawsRow, rowOf } from './rows'
 import { keptTimings, type Step, TIMINGS_KEY, timingsText, waitOf } from './timings'
@@ -75,7 +75,7 @@ export const register: Register = on => {
     const described = await next(e)
     return (await isGeneratedProject($)) ? { ...described, description: describedForGenerated(described.description) } : described
   })
-  // After a manifest edit, the first call that builds the project is refused with the generate command; the next goes through.
+  // After a manifest edit, the first call that builds the project carries a line naming the generate command, and the marks it read clear.
   on('tool.call', { tool: MCP_TOOL }, async ($, e, next) => {
     const parsed = parseTool(e.tool)
     const target = parsed && (forwardedTool(parsed, e as unknown as Record<string, unknown>) ?? parsed)
@@ -87,23 +87,13 @@ export const register: Register = on => {
     // Edits undone since leave the manifests as the last generate read them: those marks go.
     const dropped = stored ? await dropUndone($, stored) : undefined
     const checkedTo = timed ? await quietly(() => $.clock.now()) : undefined
-    // The check's time is kept for the call's wait to read, only once the call goes on: a refused call has no wait.
-    const goOn = () => {
-      if (e.tool_use_id && checkedFrom !== undefined && checkedTo !== undefined) staleChecks.set(e.tool_use_id, checkedTo - checkedFrom)
-      return next(e)
-    }
-    const stale = dropped?.stale
-    const generates = marksOf(stale).map(mark => mark.generate)
-    if (!stale || generates.length === 0) return goOn()
-    if (!stale.refused) {
-      // Refused only once the mark says so: a refusal it can't record would repeat for good.
-      if (await markStale($, refused)) return { deny: dropped?.undoneAfterRefusal ? refusalAfterUndo(generates) : refusal(generates) }
-      return goOn()
-    }
-    // An edit meanwhile left a mark not yet refused for, which stays.
-    await markStale($, current => (current?.refused ? null : current))
-    const result = await goOn()
-    return result.deny === undefined ? withContext(result, letThroughNote(generates)) : result
+    if (e.tool_use_id && checkedFrom !== undefined && checkedTo !== undefined) staleChecks.set(e.tool_use_id, checkedTo - checkedFrom)
+    const marks = marksOf(dropped)
+    if (marks.length === 0) return next(e)
+    // A mark an edit changed meanwhile stays.
+    await markStale($, current => withoutMarks(current, marks))
+    const result = await next(e)
+    return result.deny === undefined ? withContext(result, letThroughNote(marks.map(mark => mark.generate))) : result
   }).catch(async ($, e, next) => next(e))
   // The session's first MobileBuildMCP build or test says to offer setup while there's no scheme to build with. The mark
   // is set before the call, so calls started together ask once; the line is bookkeeping, so the call's result stands.
@@ -143,7 +133,7 @@ export const register: Register = on => {
     // An edit that puts the manifests back clears the app's mark, and needs no generate.
     const after = await quietly(() => read($, staleState))
     const dropped = after ? await dropUndone($, after) : undefined
-    const isCleared = dropped !== undefined && !marksOf(dropped.stale).some(mark => mark.app === edit.app)
+    const isCleared = dropped !== undefined && !marksOf(dropped).some(mark => mark.app === edit.app)
     return withContext(result, isCleared ? UNDONE_NOTE : editedNote(edit.generate))
   }).catch(async ($, e, next) => next(e))
   on('tool.call', async ($, e, next) => {
@@ -621,20 +611,16 @@ async function anotherRunGoing($: EngineInterface, startedAt?: number): Promise<
   return going !== undefined && going !== null && !going.ended && going.startedAt !== startedAt
 }
 
-/**
- * The stale project without the marks whose edits are undone, each edited file back to its hash from before, and
- * whether a mark a build was refused for is undone too: that one stays.
- */
-async function dropUndone($: EngineInterface, stale: StaleProject): Promise<{ stale: StaleProject | null; undoneAfterRefusal: boolean }> {
+/** The stale project without the marks whose edits are undone, each edited file back to its hash from before. */
+async function dropUndone($: EngineInterface, stale: StaleProject): Promise<StaleProject | null> {
   const files = [...new Set(marksOf(stale).flatMap(mark => Object.keys(mark.files ?? {})))]
-  if (files.length === 0) return { stale, undoneAfterRefusal: false }
+  if (files.length === 0) return stale
   const now = Object.fromEntries(await Promise.all(files.map(async file => [file, hashOf(await answer($, ['project', '--hash', file]))] as const)))
-  const undoneAfterRefusal = marksOf(stale).some(mark => isUndoneAfterRefusal(mark, now))
   const undone = marksOf(stale).filter(mark => isUndone(mark, now))
-  if (undone.length === 0) return { stale, undoneAfterRefusal }
+  if (undone.length === 0) return stale
   let left: StaleProject | null = stale
-  await quietly(() => update($, staleState, current => (left = withoutUndone(current, undone))))
-  return { stale: left, undoneAfterRefusal }
+  await quietly(() => update($, staleState, current => (left = withoutMarks(current, undone))))
+  return left
 }
 
 /** Changes the marks of a stale project; false when the state couldn't be written. */

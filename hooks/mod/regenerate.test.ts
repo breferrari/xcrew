@@ -43,59 +43,28 @@ const undoEdit = (tool: Parameters<typeof callTool>[0]) => callTool(tool, 'Edit'
 const build = (tool: Parameters<typeof callTool>[0], name = 'mcp__plugin_xcrew_MobileBuildMCP__build_sim') => callTool(tool, name)
 const contextOf = (result: ToolCallResult) => (result.context ?? []).join('\n')
 
-test('after a manifest edit the first build is refused with the command that regenerates the project', async ($, on) => {
+test('a build MobileBuildMCP forwards to the Xcode MCP is noted after a manifest edit too', async ($, on) => {
   tuistProject(on)
   await editManifest($)
-  const refused = await build($)
-  expect(refused.deny).toContain(`\`${GENERATE}\``)
+  const built = await callTool($, 'mcp__MobileBuildMCP__xcode_ide_call_tool', { remoteTool: 'BuildProject', arguments: '{}' })
+  expect(contextOf(built)).toContain(`\`${GENERATE}\``)
 })
 
-test('a build MobileBuildMCP forwards to the Xcode MCP is refused after a manifest edit too', async ($, on) => {
-  tuistProject(on)
-  await editManifest($)
-  const refused = await callTool($, 'mcp__MobileBuildMCP__xcode_ide_call_tool', { remoteTool: 'BuildProject', arguments: '{}' })
-  expect(refused.deny).toContain(`\`${GENERATE}\``)
-})
-
-/** An edit undone leaves the manifests as the last generate read them: nothing to generate, so nothing is refused. */
-test('a manifest edit undone before the build lets the build run', async ($, on) => {
+/** An edit undone leaves the manifests as the last generate read them: nothing to generate, so nothing is noted. */
+test('a manifest edit undone before the build leaves the build without a line', async ($, on) => {
   tuistProject(on)
   await editManifest($)
   await undoEdit($)
-  const built = await build($)
-  expect(built.deny).toBeUndefined()
-  expect(contextOf(built)).not.toContain(GENERATE)
+  expect(contextOf(await build($))).not.toContain(GENERATE)
 })
 
 /** Undone, then edited again: the manifests differ from the last generate's once more. */
-test('an edit made again after an undo is refused again', async ($, on) => {
+test('an edit made again after an undo is noted again', async ($, on) => {
   tuistProject(on)
   await editManifest($)
   await undoEdit($)
   await editManifest($)
-  expect((await build($)).deny).toContain(GENERATE)
-})
-
-/** Refused, the person may have generated from the edit in their own terminal: an undo then leaves that project stale. */
-test('an edit undone after its build was refused still holds the build back', async ($, on) => {
-  tuistProject(on)
-  await editManifest($)
-  await build($)
-  await undoEdit($)
-  expect((await build($)).deny).toContain(GENERATE)
-})
-
-/** Held back again after an undo, the refusal says why, and that the next build goes through. */
-test('a build held back after an undo says the edit was refused for, so a generate may have run, and the next goes through', async ($, on) => {
-  tuistProject(on)
-  await editManifest($)
-  await build($)
-  await undoEdit($)
-  const refused = await build($)
-  expect(refused.deny).toBe(
-    `xcrew: the manifest edit a build was refused for is undone, but the project may have been generated from that edit since, in the person's own terminal, so the generated project may still hold it. Run \`${GENERATE}\` from the project's root, then try again. If it wasn't generated, try again: it goes through.`,
-  )
-  expect((await build($)).deny).toBeUndefined()
+  expect(contextOf(await build($))).toContain(GENERATE)
 })
 
 /** An undo that leaves the manifests as the last generate read them asks for no generate. */
@@ -107,12 +76,12 @@ test('the undo itself says the next build needs no generate', async ($, on) => {
 })
 
 /** Of two edited files, one undone leaves the other's edit standing. */
-test('an app with one of two edits undone is still refused', async ($, on) => {
+test('an app with one of two edits undone is still noted', async ($, on) => {
   tuistProject(on)
   await editManifest($)
   await callTool($, 'Edit', { file_path: DEPENDENCIES, old_string: 'a', new_string: 'b' })
   await undoEdit($)
-  expect((await build($)).deny).toContain(GENERATE)
+  expect(contextOf(await build($))).toContain(GENERATE)
 })
 
 /**
@@ -134,27 +103,24 @@ test('an edit made while a build reads the hashes keeps its mark', async ($, on)
   holding = false
   await callTool($, 'Edit', { file_path: DEPENDENCIES, old_string: 'a', new_string: 'b' })
   release()
-  expect((await building).deny).toContain(GENERATE)
+  expect(contextOf(await building)).toContain(GENERATE)
 })
 
 /** A mark an older mod saved names no file: its edit can't be told undone, and a later file's hash doesn't change that. */
 test('a mark without files keeps its edit standing when a file is added to it', () => {
-  const stale = marked({ marks: [{ app: 'ios', generate: GENERATE }], refused: false }, { app: 'ios', generate: GENERATE }, { path: DEPENDENCIES, before: 'v0' })
+  const stale = marked({ marks: [{ app: 'ios', generate: GENERATE }] }, { app: 'ios', generate: GENERATE }, { path: DEPENDENCIES, before: 'v0' })
   const mark = stale.marks[0]
   expect(mark && isUndone(mark, { [DEPENDENCIES]: 'v0' })).toBe(false)
 })
 
-test('a second build without a generate goes through, says why, and the next one runs plainly', async ($, on) => {
+test('the first build after an edit runs, says why, and the next one runs plainly', async ($, on) => {
   tuistProject(on)
   await editManifest($)
-  await build($)
-  const second = await build($)
-  expect(second.deny).toBeUndefined()
-  expect(contextOf(second)).toContain(GENERATE)
+  const first = await build($)
+  expect(first.deny).toBeUndefined()
+  expect(contextOf(first)).toContain(`\`${GENERATE}\``)
   // The mark is gone: the person may have generated in their own terminal, which the mod can't see.
-  const third = await build($)
-  expect(third.deny).toBeUndefined()
-  expect(contextOf(third)).not.toContain(GENERATE)
+  expect(contextOf(await build($))).not.toContain(GENERATE)
 })
 
 test('the edit itself says the generated project changes only after the command', async ($, on) => {
@@ -163,33 +129,33 @@ test('the edit itself says the generated project changes only after the command'
   expect(contextOf(edited)).toContain(`\`${GENERATE}\``)
 })
 
-test('a generate that succeeds clears the mark, so the build runs', async ($, on) => {
+test('a generate that succeeds clears the mark, so the build carries no line', async ($, on) => {
   tuistProject(on)
   await editManifest($)
   await callTool($, 'Bash', { command: `cd /work/App && ${GENERATE}` })
-  expect((await build($)).deny).toBeUndefined()
+  expect(contextOf(await build($))).not.toContain(GENERATE)
 })
 
-test('a generate that fails leaves the mark, so the build is still refused', async ($, on) => {
+test('a generate that fails leaves the mark, so the build is still noted', async ($, on) => {
   tuistProject(on, [GENERATE])
   await editManifest($)
   await callTool($, 'Bash', { command: GENERATE })
-  expect((await build($)).deny).toContain(GENERATE)
+  expect(contextOf(await build($))).toContain(GENERATE)
 })
 
 test('a generate sent to the background clears nothing: it has not finished when the call returns', async ($, on) => {
   tuistProject(on)
   await editManifest($)
   await callTool($, 'Bash', { command: GENERATE, run_in_background: true })
-  expect((await build($)).deny).toContain(GENERATE)
+  expect(contextOf(await build($))).toContain(GENERATE)
 })
 
-test('Write marks the project as Edit does, and test runs are refused under either registration', async ($, on) => {
+test('Write marks the project as Edit does, and test runs are noted under either registration', async ($, on) => {
   tuistProject(on)
   await callTool($, 'Write', { file_path: MANIFEST, content: 'import ProjectDescription' })
-  expect((await build($, 'mcp__xcode__RunAllTests')).deny).toContain(GENERATE)
+  expect(contextOf(await build($, 'mcp__xcode__RunAllTests'))).toContain(GENERATE)
   await callTool($, 'Write', { file_path: MANIFEST, content: 'import ProjectDescription' })
-  expect((await build($, 'mcp__plugin_xcrew_xcode__BuildProject')).deny).toContain(GENERATE)
+  expect(contextOf(await build($, 'mcp__plugin_xcrew_xcode__BuildProject'))).toContain(GENERATE)
 })
 
 test('an edit to a file no generator reads marks nothing, and only names a manifest might have are asked about', async ($, on) => {
@@ -197,7 +163,7 @@ test('an edit to a file no generator reads marks nothing, and only names a manif
   await callTool($, 'Edit', { file_path: '/work/App/ios/App/ContentView.swift', old_string: 'a', new_string: 'b' })
   // A source file named like a manifest is asked about, and the CLI says it isn't one.
   await callTool($, 'Edit', { file_path: '/work/App/ios/App/Models/Project.swift', old_string: 'a', new_string: 'b' })
-  expect((await build($)).deny).toBeUndefined()
+  expect(contextOf(await build($))).not.toContain(GENERATE)
   expect(calls.filter(call => call.args.includes('--manifest')).map(call => call.args.at(-1))).toEqual(['/work/App/ios/App/Models/Project.swift'])
 })
 
@@ -206,10 +172,10 @@ test('an edit that failed marks nothing', async ($, on) => {
   stubCli(on, { project: () => ({ isGenerated: true, generate: GENERATE, app: 'ios' }) })
   on('tool.call', (_, e) => (e.tool === 'Edit' ? { isError: true, result: 'String not found', text: 'String not found' } : { result: {} }))
   await editManifest($)
-  expect((await build($)).deny).toBeUndefined()
+  expect(contextOf(await build($))).not.toContain(GENERATE)
 })
 
-test('when the CLI can\'t answer, an edit marks nothing and builds run', async ($, on) => {
+test('when the CLI can\'t answer, an edit marks nothing and builds carry no line', async ($, on) => {
   mock.store(on)
   on('process.spawn', async function* () {
     throw new Error('xcrew not built')
@@ -217,37 +183,37 @@ test('when the CLI can\'t answer, an edit marks nothing and builds run', async (
   on('tool.call', () => ({ result: {} }))
   const edited = await editManifest($)
   expect(edited.isError).toBeUndefined()
-  expect((await build($)).deny).toBeUndefined()
+  expect(contextOf(await build($))).not.toContain('after a manifest edit')
 })
 
-test('a clean or a launch after a manifest edit runs, and leaves the refusal for the build', async ($, on) => {
+test('a clean or a launch after a manifest edit runs, and leaves the line for the build', async ($, on) => {
   tuistProject(on)
   await editManifest($)
-  expect((await callTool($, 'mcp__MobileBuildMCP__clean')).deny).toBeUndefined()
-  expect((await callTool($, 'mcp__MobileBuildMCP__launch_app_sim')).deny).toBeUndefined()
-  expect((await build($)).deny).toContain(GENERATE)
+  expect(contextOf(await callTool($, 'mcp__MobileBuildMCP__clean'))).not.toContain(GENERATE)
+  expect(contextOf(await callTool($, 'mcp__MobileBuildMCP__launch_app_sim'))).not.toContain(GENERATE)
+  expect(contextOf(await build($))).toContain(GENERATE)
 })
 
 test('a generate piped into another command clears nothing: the pipe\'s status is the last command\'s', async ($, on) => {
   tuistProject(on)
   await editManifest($)
   await callTool($, 'Bash', { command: `${GENERATE} 2>&1 | tail -5` })
-  expect((await build($)).deny).toContain(GENERATE)
+  expect(contextOf(await build($))).toContain(GENERATE)
 })
 
-test('tools that only read are never refused, however stale the project', async ($, on) => {
+test('tools that only read are never noted, however stale the project', async ($, on) => {
   tuistProject(on)
   await editManifest($)
-  expect((await callTool($, 'mcp__xcode__GetBuildLog')).deny).toBeUndefined()
-  expect((await build($)).deny).toContain(GENERATE)
+  expect(contextOf(await callTool($, 'mcp__xcode__GetBuildLog'))).not.toContain(GENERATE)
+  expect(contextOf(await build($))).toContain(GENERATE)
 })
 
-test('running the app through the Xcode MCP builds it first, so it is refused once too; a launch alone is not', async ($, on) => {
+test('running the app through the Xcode MCP builds it first, so it is noted once too; a launch alone is not', async ($, on) => {
   tuistProject(on)
   await editManifest($)
-  expect((await callTool($, 'mcp__xcode__RunProject')).deny).toContain(GENERATE)
+  expect(contextOf(await callTool($, 'mcp__xcode__RunProject'))).toContain(GENERATE)
   await editManifest($)
-  expect((await callTool($, 'mcp__MobileBuildMCP__launch_app_sim')).deny).toBeUndefined()
+  expect(contextOf(await callTool($, 'mcp__MobileBuildMCP__launch_app_sim'))).not.toContain(GENERATE)
 })
 
 // MARK: Two Tuist apps in one repository
@@ -277,62 +243,64 @@ const editBoth = async (tool: Parameters<typeof callTool>[0]) => {
   await edit(tool, 'b')
 }
 
-test('with both apps edited, the refusal names each app\'s generate', async ($, on) => {
+test('with both apps edited, the line names each app\'s generate', async ($, on) => {
   twoApps(on)
   await editBoth($)
-  const refused = await build($)
-  expect(refused.deny).toContain(`\`${APPS.a.generate}\``)
-  expect(refused.deny).toContain(`\`${APPS.b.generate}\``)
+  const built = await build($)
+  expect(contextOf(built)).toContain(`\`${APPS.a.generate}\``)
+  expect(contextOf(built)).toContain(`\`${APPS.b.generate}\``)
 })
 
-test('generating one app leaves the other\'s mark, and generating that one too lets the build run', async ($, on) => {
+test('generating one app leaves the other\'s mark', async ($, on) => {
   twoApps(on)
   await editBoth($)
   await callTool($, 'Bash', { command: APPS.b.generate })
-  const refused = await build($)
-  expect(refused.deny).toContain(APPS.a.generate)
-  expect(refused.deny).not.toContain(APPS.b.generate)
-  await callTool($, 'Bash', { command: APPS.a.generate })
-  expect((await build($)).deny).toBeUndefined()
+  const built = await build($)
+  expect(contextOf(built)).toContain(APPS.a.generate)
+  expect(contextOf(built)).not.toContain(APPS.b.generate)
 })
 
 test('both apps generated in one command clear both marks', async ($, on) => {
   twoApps(on)
   await editBoth($)
   await callTool($, 'Bash', { command: `${APPS.a.generate} && ${APPS.b.generate}` })
-  expect((await build($)).deny).toBeUndefined()
+  const built = await build($)
+  expect(contextOf(built)).not.toContain(APPS.a.generate)
+  expect(contextOf(built)).not.toContain(APPS.b.generate)
 })
 
 test('a generate after a cd into one app clears that app\'s mark alone', async ($, on) => {
   twoApps(on)
   await editBoth($)
   await callTool($, 'Bash', { command: 'cd apps/a && tuist generate --no-open' })
-  const refused = await build($)
-  expect(refused.deny).toContain(APPS.b.generate)
-  expect(refused.deny).not.toContain(APPS.a.generate)
+  const built = await build($)
+  expect(contextOf(built)).toContain(APPS.b.generate)
+  expect(contextOf(built)).not.toContain(APPS.a.generate)
 })
 
 test('an app named by its absolute path is the same app', async ($, on) => {
   twoApps(on)
   await edit($, 'a')
   await callTool($, 'Bash', { command: 'tuist generate --no-open --path /work/Repo/apps/a' })
-  expect((await build($)).deny).toBeUndefined()
+  expect(contextOf(await build($))).not.toContain(APPS.a.generate)
 })
 
 test('a generate that names no app may have run in any of them: it clears every mark', async ($, on) => {
   twoApps(on)
   await editBoth($)
   await callTool($, 'Bash', { command: 'tuist generate --no-open' })
-  expect((await build($)).deny).toBeUndefined()
+  const built = await build($)
+  expect(contextOf(built)).not.toContain(APPS.a.generate)
+  expect(contextOf(built)).not.toContain(APPS.b.generate)
 })
 
 test('one app keeps one mark: after its dependencies change, the install stays in the command', async ($, on) => {
   twoApps(on)
   await edit($, 'bDependencies')
   await edit($, 'b')
-  const refused = await build($)
-  expect(refused.deny).toContain(`\`${APPS.bDependencies.generate}\``)
-  expect(refused.deny).not.toContain(`\`${APPS.b.generate}\``)
+  const built = await build($)
+  expect(contextOf(built)).toContain(`\`${APPS.bDependencies.generate}\``)
+  expect(contextOf(built)).not.toContain(`\`${APPS.b.generate}\``)
 })
 
 // MARK: XcodeGen's included specs
@@ -343,9 +311,9 @@ test('an edit to a spec the XcodeGen spec includes marks the project, and other 
   const calls = stubCli(on, { project: args => ({ isGenerated: true, readsYaml: true, ...(args.includes(included) ? { generate: 'xcodegen generate', app: '' } : {}) }) })
   on('tool.call', () => ({ result: {}, text: 'done' }))
   await callTool($, 'Edit', { file_path: '/work/App/.github/workflows/ci.yml', old_string: 'a', new_string: 'b' })
-  expect((await build($)).deny).toBeUndefined()
+  expect(contextOf(await build($))).not.toContain('xcodegen generate')
   await callTool($, 'Edit', { file_path: included, old_string: 'a', new_string: 'b' })
-  expect((await build($)).deny).toContain('`xcodegen generate`')
+  expect(contextOf(await build($))).toContain('`xcodegen generate`')
   // The CLI decides for every YAML file: a spec can include another by any name.
   expect(calls.filter(call => call.args.includes('--manifest')).map(call => call.args.at(-1))).toEqual(['/work/App/.github/workflows/ci.yml', included])
 })
@@ -358,7 +326,7 @@ async function yamlEdits($: Parameters<typeof callTool>[0], on: On, answered: { 
   await callTool($, 'Edit', { file_path: '/work/App/.github/workflows/ci.yml', old_string: 'a', new_string: 'b' })
   await callTool($, 'Write', { file_path: '/work/App/docs/config.yaml', content: 'x' })
   const asked = calls.filter(call => call.args[0] === 'project').map(call => [...call.args])
-  expect((await build($)).deny).toBeUndefined()
+  expect(contextOf(await build($))).not.toContain('after a manifest edit')
   return asked
 }
 

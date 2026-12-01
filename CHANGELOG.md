@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- After Claude edits a Tuist or XcodeGen manifest, the next build, test or run is no longer refused: it runs, and its result names the generate command once. A project that regenerates in its own hook or script no longer has that build refused.
+
 ## 0.18.2 — 2026-12-01
 
 - Device runs through Xcode now show as failed when they fail to build or launch, and Claude is told the app scheme your `app` profile names, so a regenerate that resets Xcode's selection doesn't leave it running a module.
