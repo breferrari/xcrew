@@ -211,7 +211,7 @@ export function generatedPart(path: string): string {
 
 /**
  * Whether a call's error is Claude Code's for a call a `PreToolUse` hook blocked (exit 2): `PreToolUse:<tool> hook error: `,
- * as 2.1.333 words it (docs/findings.md, *A generate the mod doesn't see*).
+ * as docs/findings.md records it (*A generate the mod doesn't see*).
  */
 export function blockedBeforeRunning(text: string): boolean {
   return PRETOOLUSE_BLOCK.test(text)

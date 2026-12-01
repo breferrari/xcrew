@@ -17,7 +17,7 @@ const BUILD = 'mcp__plugin_xcrew_MobileBuildMCP__build_sim'
  * A call something below the mod refused never reached its server: xcrew asks for no report of it, so it keeps no run,
  * no outcome on the band and no time (docs/findings.md, *A generate the mod doesn't see*).
  */
-test('a build a permission rule or another plugin refuses when Claude Code checks it keeps no run', async ($, on) => {
+test('a build another plugin refuses when Claude Code checks it keeps no run', async ($, on) => {
   timed(on)
   const calls = stubCli(on, { project: () => ({ isGenerated: false }) })
   on('tool.check', () => ({ decision: 'deny', reason: 'not on this machine' }))
@@ -30,7 +30,7 @@ test('a build a permission rule or another plugin refuses when Claude Code check
   expect(calls.some(call => call.args[0] === 'report')).toBe(false)
 })
 
-/** Claude Code's text for a call a `PreToolUse` hook blocked with exit 2, as seen with 2.1.333 (docs/findings.md). */
+/** Claude Code's text for a call a `PreToolUse` hook blocked with exit 2, as docs/findings.md records it. */
 test('a build the project\'s own PreToolUse hook blocks keeps no run', async ($, on) => {
   timed(on)
   const calls = stubCli(on, { project: () => ({ isGenerated: false }) })

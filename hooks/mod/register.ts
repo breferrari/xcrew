@@ -65,11 +65,11 @@ export const register: Register = on => {
   // Outside every hook that reads a result: a refusal the innermost hook handed up as a deny, which xcrew didn't make,
   // goes to Claude as Claude Code gave it.
   on('tool.call', { tool: MCP_TOOL }, async ($, e, next) => {
-    const result = await next(e)
-    const original = e.tool_use_id === undefined ? undefined : handedUp.get(e.tool_use_id)
-    if (original === undefined) return result
-    handedUp.delete(e.tool_use_id as string)
-    return original
+    const result = await next(e).catch((error: unknown) => {
+      takeHandedUp(e.tool_use_id)
+      throw error
+    })
+    return takeHandedUp(e.tool_use_id) ?? result
   }).catch(async ($, e, next) => next(e))
   // The two tool.call hooks fail open, as the engine would without a handler; it's stated so validate reads it, and so
   // a later change can't turn either into a refusal by accident. Nothing below them throws today.
@@ -84,13 +84,13 @@ export const register: Register = on => {
     const described = await next(e)
     return (await isGeneratedProject($)) ? { ...described, description: describedForGenerated(described.description) } : described
   })
-  // Registered before the stale-project check, so it hears every refusal decided when Claude Code checks a call: a
-  // permission rule's, another plugin's. Claude Code hands it back as an error, which the innermost hook turns into a deny.
+  // Registered before the stale-project check, so it hears every refusal decided when Claude Code checks a call, as
+  // another plugin's. Claude Code hands it back as an error, which the innermost hook hands up as a deny.
   on('tool.check', { tool: MCP_TOOL }, async ($, e, next) => {
     const decision = await next(e)
     const earlier = e.tool_use_id === undefined ? undefined : checked.get(e.tool_use_id)
-    // The stale check's own refusal stays its own; one below it overrides its let-through.
-    if (decision.decision === 'deny' && e.tool_use_id && !(earlier && 'refused' in earlier)) checked.set(e.tool_use_id, { refusedBelow: true })
+    // The stale check's own refusal stays its own; one elsewhere overrides its let-through.
+    if (decision.decision === 'deny' && e.tool_use_id && !(earlier && 'refused' in earlier)) checked.set(e.tool_use_id, { refusedElsewhere: true })
     return decision
   }).catch(async ($, e, next) => next(e))
   // After a manifest edit, the first call that builds the project is refused with the generate command; the next goes
@@ -118,8 +118,7 @@ export const register: Register = on => {
       return { decision: 'deny', reason }
     }
     if (call === undefined) return next(e)
-    // An edit meanwhile left a mark not yet refused for, which stays.
-    await markStale($, current => (current?.refused ? null : current))
+    // The marks go once the call has run (`tool.call`), not here: something below may still refuse it.
     checked.set(call, { letThrough: generates, seesGenerates: marksOf(stale).every(mark => mark.stamp !== undefined) })
     return next(e)
   }).catch(async ($, e, next) => next(e))
@@ -130,7 +129,10 @@ export const register: Register = on => {
       throw error
     })
     const verdict = takeVerdict(e.tool_use_id, 'letThrough')
-    return verdict && result.deny === undefined ? withContext(result, letThroughNote(verdict.letThrough, verdict.seesGenerates)) : result
+    if (!verdict || result.deny !== undefined) return result
+    // It ran without the generate: the marks go, but one an edit left meanwhile, not yet refused for, stays.
+    await markStale($, current => (current?.refused ? null : current))
+    return withContext(result, letThroughNote(verdict.letThrough, verdict.seesGenerates))
   }).catch(async ($, e, next) => next(e))
   // The session's first MobileBuildMCP build or test says to offer setup while there's no scheme to build with. The mark
   // is set before the call, so calls started together ask once; a call refused before it ran gives it back, as the
@@ -558,10 +560,10 @@ export const register: Register = on => {
     // Another refusal at the check, or a PreToolUse hook's block, never ran either: xcrew's hooks read it as a deny, and
     // the outer hook gives Claude Claude Code's own result back.
     const id = e.tool_use_id
-    const refusedBelow = takeVerdict(id, 'refusedBelow') !== undefined
+    const refusedElsewhere = takeVerdict(id, 'refusedElsewhere') !== undefined
     if (id === undefined || result.isError !== true) return result
     const text = String(result.text ?? '')
-    if (!refusedBelow && !blockedBeforeRunning(text)) return result
+    if (!refusedElsewhere && !blockedBeforeRunning(text)) return result
     handedUp.set(id, result)
     return { deny: text }
   }).catch(async ($, e, next) => next(e))
@@ -1195,19 +1197,29 @@ async function branchLedger($: EngineInterface): Promise<{ head?: Head; ledger?:
  */
 const checked = new Map<string, Verdict>()
 
-/** The result Claude Code gave a call refused below xcrew, kept while xcrew's hooks read it as a deny, by `tool_use_id`. */
+/** The result Claude Code gave a call refused elsewhere, kept while xcrew's hooks read it as a deny, by `tool_use_id`. */
 const handedUp = new Map<string, ToolCallResult>()
 
+/** The call's result kept in `handedUp`, taken out, or none. */
+function takeHandedUp(id: string | undefined): ToolCallResult | undefined {
+  const original = id === undefined ? undefined : handedUp.get(id)
+  if (id !== undefined) handedUp.delete(id)
+  return original
+}
+
 /** A call's verdict when Claude Code checked it: refused by the stale-project check, with its reason, or by something else there; or let through by that check without a generate. */
-type Verdict = { refused: string } | { refusedBelow: true } | { letThrough: readonly string[]; seesGenerates: boolean }
+type Verdict = { refused: string } | { refusedElsewhere: true } | { letThrough: readonly string[]; seesGenerates: boolean }
 
 /** Drops a call's verdict, as when the call ended without its hooks reading it. */
 function forgetVerdict(id: string | undefined): void {
   if (id !== undefined) checked.delete(id)
 }
 
+/** Each kind of verdict, by its one key. */
+type VerdictKind = Verdict extends infer V ? (V extends unknown ? keyof V : never) : never
+
 /** The call's verdict of that kind, taken out of `checked`, or none. */
-function takeVerdict<Kind extends 'refused' | 'refusedBelow' | 'letThrough'>(id: string | undefined, kind: Kind): Extract<Verdict, Record<Kind, unknown>> | undefined {
+function takeVerdict<Kind extends VerdictKind>(id: string | undefined, kind: Kind): Extract<Verdict, Record<Kind, unknown>> | undefined {
   const verdict = id === undefined ? undefined : checked.get(id)
   if (id === undefined || !verdict || !(kind in verdict)) return undefined
   checked.delete(id)
