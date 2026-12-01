@@ -122,7 +122,7 @@ test('the first build after an edit runs, says why, and the next one runs plainl
   await editManifest($)
   const first = await build($)
   expect(first.deny).toBeUndefined()
-  expect(contextOf(first)).toContain(`xcrew: this ran without \`${GENERATE}\` after a manifest edit, taken as regenerated outside this session; if its errors name what the edit changed, run it.`)
+  expect(contextOf(first)).toContain(`xcrew: \`${GENERATE}\` hasn't run in this session since a manifest edit, so this may have built the project as it was, unless the person or a project's own hook regenerated it.`)
   // The mark is gone: the person may have generated in their own terminal, which the mod can't see.
   expect(contextOf(await build($))).not.toContain(GENERATE)
 })
@@ -130,7 +130,7 @@ test('the first build after an edit runs, says why, and the next one runs plainl
 test('the edit itself says the generated project changes only after the command', async ($, on) => {
   tuistProject(on)
   const edited = await editManifest($)
-  expect(contextOf(edited)).toContain(`\`${GENERATE}\``)
+  expect(contextOf(edited)).toBe(`xcrew: this is one of the project's manifests, so the generated project changes only once \`${GENERATE}\` runs from the project's root. A project's own hook or script may also run it when a build starts; xcrew sees it only when Claude runs it.`)
 })
 
 test('a generate that succeeds clears the mark, so the build carries no line', async ($, on) => {
@@ -187,7 +187,7 @@ test('when the CLI can\'t answer, an edit marks nothing and builds carry no line
   on('tool.call', () => ({ result: {} }))
   const edited = await editManifest($)
   expect(edited.isError).toBeUndefined()
-  expect(contextOf(await build($))).not.toContain('after a manifest edit')
+  expect(contextOf(await build($))).not.toContain('since a manifest edit')
 })
 
 test('a clean or a launch after a manifest edit runs, and leaves the line for the build', async ($, on) => {
@@ -368,7 +368,7 @@ async function yamlEdits($: Parameters<typeof callTool>[0], on: On, answered: { 
   await callTool($, 'Edit', { file_path: '/work/App/.github/workflows/ci.yml', old_string: 'a', new_string: 'b' })
   await callTool($, 'Write', { file_path: '/work/App/docs/config.yaml', content: 'x' })
   const asked = calls.filter(call => call.args[0] === 'project').map(call => [...call.args])
-  expect(contextOf(await build($))).not.toContain('after a manifest edit')
+  expect(contextOf(await build($))).not.toContain('since a manifest edit')
   return asked
 }
 

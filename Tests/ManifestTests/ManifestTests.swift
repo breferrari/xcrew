@@ -400,7 +400,10 @@ import XcrewTestSupport
         ]
         let machineNotes: [String] = simulatorNotes + spaceNotes + [ProjectConfigCheck.legacyFolder("/work/App/.xcodebuildmcp"), ClosedConnection.note, UnsignedAgents.accepted, Why.prefix, CorruptModuleCache.fix(derivedData: nil), CorruptModuleCache.fix(derivedData: "/d"), MissingSimulator.explanation(missing: "iPhone 18")]
         let modTools: [String] = try Self.modTools.map { try toolDescription($0.constant, in: $0.file) }
-        return briefing + runNotes + expectedFailureNotes.compactMap { $0 } + buildDatabase + toolErrors + xcodeNotes + machineNotes + modTools
+        let regenerate = try text("hooks/mod/regenerate.ts")
+        let staleNotes: [String] = try [/export function editedNote[\s\S]*?\n}/, /export const UNDONE_NOTE = [^\n]*/, /export function unseenGenerateNote[\s\S]*?\n}/]
+            .map { String(try #require(regenerate.firstMatch(of: $0)).output) }
+        return briefing + runNotes + expectedFailureNotes.compactMap { $0 } + buildDatabase + toolErrors + xcodeNotes + machineNotes + modTools + staleNotes
     }
 
     /// The tools the mod registers for Claude at session start, as `register.ts` lists them: each one's constant, and the

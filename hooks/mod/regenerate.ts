@@ -12,7 +12,7 @@ import { joined } from './format'
 
 /** What Claude reads after editing a manifest. */
 export function editedNote(generate: string): string {
-  return `xcrew: this is one of the project's manifests, so the generated project changes only after \`${generate}\`: run it from the project's root before the next build or test.`
+  return `xcrew: this is one of the project's manifests, so the generated project changes only once \`${generate}\` runs from the project's root. A project's own hook or script may also run it when a build starts; xcrew sees it only when Claude runs it.`
 }
 
 /** What Claude reads after an edit that puts the manifests back as the last generate read them. */
@@ -20,7 +20,7 @@ export const UNDONE_NOTE = "xcrew: this edit puts the project's manifests back a
 
 /** What Claude reads with the first build after a manifest edit when no generate was seen. */
 export function unseenGenerateNote(generates: readonly string[]): string {
-  return `xcrew: this ran without ${listed(generates)} after a manifest edit, taken as regenerated outside this session; if its errors name what the edit changed, run ${generates.length > 1 ? 'them' : 'it'}.`
+  return `xcrew: ${listed(generates)} ${generates.length > 1 ? "haven't" : "hasn't"} run in this session since a manifest edit, so this may have built the project as it was, unless the person or a project's own hook regenerated it.`
 }
 
 /** The commands in code, one after another: `a`, `b` and `c`. */
