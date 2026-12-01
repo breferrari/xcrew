@@ -28,14 +28,24 @@ import XcrewTestSupport
     }
 
     @Test func theNotesSayWhatRunProjectRunsAndOfferTheSwitch() {
-        let scheme = AppScheme(name: "App", isGenerated: false)
+        let scheme = AppScheme(name: "App", resetsOnRegenerate: false)
         #expect(scheme.briefingNote == "The Xcode MCP's `RunProject` builds and runs Xcode's active scheme and takes no scheme of its own; `XcodeSwitchScheme` selects one in the person's open Xcode and keeps the run destination. `App` launches the app.")
         #expect(scheme.failedLaunchNote == "xcrew: `RunProject` built Xcode's active scheme and launched nothing from it, which happens when that scheme has no app to launch, and also when the app fails at launch. `App` launches the app. `XcodeSwitchScheme` selects a scheme in the person's open Xcode and keeps the run destination.")
     }
 
+    /// The reset is recorded for a Tuist regenerate alone (docs/findings.md), so an XcodeGen project isn't told of one.
+    @Test func onlyATuistProjectIsToldARegenerateResetsTheSelection() {
+        let tuist = Self.project(), xcodeGen = Self.project(), plain = Self.project()
+        tuist.write("import ProjectDescription\n", to: "Tuist.swift")
+        xcodeGen.write("name: App\n", to: "project.yml")
+        #expect(AppScheme.of(tuist)?.resetsOnRegenerate == true)
+        #expect(AppScheme.of(xcodeGen)?.resetsOnRegenerate == false)
+        #expect(AppScheme.of(plain)?.resetsOnRegenerate == false)
+    }
+
     @Test func aGeneratedProjectsNotesSayARegenerateResetsTheSelection() {
         let reset = " A regenerate resets Xcode's selection to the first scheme in alphabetical order."
-        #expect(AppScheme(name: "App", isGenerated: true).briefingNote.hasSuffix(reset))
-        #expect(AppScheme(name: "App", isGenerated: true).failedLaunchNote.hasSuffix(reset))
+        #expect(AppScheme(name: "App", resetsOnRegenerate: true).briefingNote.hasSuffix(reset))
+        #expect(AppScheme(name: "App", resetsOnRegenerate: true).failedLaunchNote.hasSuffix(reset))
     }
 }

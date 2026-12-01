@@ -201,9 +201,9 @@ import XcrewTestSupport
 
     /// A large app's briefing stays under the 10,000 characters Claude Code passes on from a session-start hook, with the
     /// real routing rules, the project card whole and before any test plan: 80 plans of several configurations, one of
-    /// them the default of 200 schemes.
+    /// them the default of 200 schemes, and the config's profiles with the app's scheme.
     @Test func aLargeAppsBriefingStaysUnderTheCapWithTheCardFirst() async throws {
-        let project = Project.temporary(containing: ["App.xcodeproj"])
+        let project = AppSchemeTests.project()
         for index in 1...80 {
             let name = "Plan" + String(repeating: "0", count: 3 - String(index).count) + String(index)
             project.writeScheme(name, plan: "\(name).xctestplan")

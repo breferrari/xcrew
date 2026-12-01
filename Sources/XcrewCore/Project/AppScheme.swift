@@ -3,12 +3,12 @@
 struct AppScheme: Sendable {
     /// The config's `app` profile's scheme.
     let name: String
-    /// Whether a generator writes the project, whose regenerate resets Xcode's selection.
-    let isGenerated: Bool
+    /// Whether a regenerate resets Xcode's selection: Tuist's does, the only generator it's recorded for.
+    let resetsOnRegenerate: Bool
 
     /// The config's `app` profile's scheme; nil without one, as the project's own schemes aren't read for it.
     static func of(_ project: Project) -> AppScheme? {
-        project.scheme(ofProfile: "app").map { AppScheme(name: $0, isGenerated: project.isGenerated) }
+        project.scheme(ofProfile: "app").map { AppScheme(name: $0, resetsOnRegenerate: project.layout(.anywhereButHome).generator?.generator == .tuist) }
     }
 
     /// What the session starts with: what `RunProject` runs, how to change it, and the app's scheme.
@@ -22,6 +22,6 @@ struct AppScheme: Sendable {
     }
 
     private var reset: String {
-        isGenerated ? " A regenerate resets Xcode's selection to the first scheme in alphabetical order." : ""
+        resetsOnRegenerate ? " A regenerate resets Xcode's selection to the first scheme in alphabetical order." : ""
     }
 }
