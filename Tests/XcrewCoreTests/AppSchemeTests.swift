@@ -7,19 +7,19 @@ import XcrewTestSupport
 /// none without one.
 @Suite struct AppSchemeTests {
     /// A project whose config's `app` profile names `appProfile`, beside a `unit` profile; no `app` profile with nil.
-    func project(appProfile: String? = "App") -> Project {
+    static func project(appProfile: String? = "App") -> Project {
         let project = Project.temporary(containing: ["App.xcodeproj"])
         project.write(ConfigRenderer.render(.init(container: "App.xcodeproj", testSimulator: "iPhone 17", appScheme: appProfile, testScheme: "Core"), root: project.root), to: ".mobilebuildmcp/config.yaml")
         return project
     }
 
     @Test func theAppProfilesSchemeIsNamed() {
-        #expect(AppScheme.of(project(appProfile: "Shell"))?.name == "Shell")
+        #expect(AppScheme.of(Self.project(appProfile: "Shell"))?.name == "Shell")
     }
 
     /// The project's own schemes aren't read: only the `app` profile names one.
     @Test func withoutAnAppProfileNoSchemeIsNamed() {
-        let project = project(appProfile: nil)
+        let project = Self.project(appProfile: nil)
         project.writePBXProj(["App": "application"])
         project.writeScheme("App", building: ["App"], launching: "App")
         #expect(AppScheme.of(project) == nil)

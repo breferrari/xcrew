@@ -1,8 +1,7 @@
 import Foundation
 
-/// The Xcode MCP's JSON: it reports failed builds, failed tests and failed runs as normal results. One type
-/// reads all four shapes, an error, a test run's counts and results, a build's errors, and a run's result and its build's
-/// errors.
+/// The Xcode MCP's JSON: it reports failed builds, failed tests and failed runs as normal results. One type reads all
+/// four shapes, an error, a test run's counts and results, a build's errors, and a run's result and its build's errors.
 struct XcodeMCPResult: Decodable, Sendable {
     struct TestResult: Decodable, Sendable {
         @Lenient var identifier: String?
@@ -46,8 +45,11 @@ struct XcodeMCPResult: Decodable, Sendable {
     var realErrors: [BuildError] { (allErrors ?? []).filter { !$0.isWarning } }
 
     /// Whether a run built and then launched nothing: what a scheme with no app to launch ends with, and an app that fails
-    /// at launch too.
-    var launchFailedAfterBuild: Bool { runResult?.contains("failed to launch after building successfully") == true }
+    /// at launch too. Its build errors and its process are read first, as its verdict reads them; only its wording tells
+    /// it from a run the person cancelled, which names no process either.
+    var launchFailedAfterBuild: Bool {
+        realErrors.isEmpty && processIdentifier == nil && runResult?.contains("failed to launch after building successfully") == true
+    }
 
     /// The build's warnings, each with its file and line where it has them.
     var warnings: [ToolOutput.Warning] {

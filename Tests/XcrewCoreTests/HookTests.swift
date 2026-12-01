@@ -52,7 +52,7 @@ import XcrewTestSupport
     /// and in a generated project that a regenerate resets the selection.
     @Test(arguments: [true, false])
     func briefingNamesTheAppsSchemeForTheXcodeMCPsRuns(generated: Bool) async {
-        let project = AppSchemeTests().project()
+        let project = AppSchemeTests.project()
         if generated { project.write("import ProjectDescription\n", to: "Tuist.swift") }
         let text = await SessionBriefing(project: project, machine: Self.machine(project, version: "2.7.1")).text(routing: "rules\n") ?? ""
         let line = text.components(separatedBy: "\n").first { $0.hasPrefix("- **xcrew:** The Xcode MCP's `RunProject`") }

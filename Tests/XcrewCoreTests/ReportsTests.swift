@@ -1288,11 +1288,25 @@ final class RecordingRunner: CommandRunning {
     }
 
     @Test func aRunThatLaunchedNothingNamesTheAppsScheme() async {
-        let project = AppSchemeTests().project()
+        let project = AppSchemeTests.project()
         let named = "`App` launches the app."
         #expect(await report("xcodeRunLaunchFailed", project: project).notes.last?.contains(named) == true)
         for name in ["xcodeRunLaunched", "xcodeRunBuildFailed"] {
             #expect(await !report(name, project: project).notes.contains { $0.contains(named) }, "\(name)")
+        }
+    }
+
+    /// The note follows the verdict: a run that names a process launched, and one with build errors failed to build,
+    /// whatever `runResult` says.
+    @Test func aRunIsOneThatLaunchedNothingOnlyWithoutAProcessOrBuildErrors() {
+        let wording = "The app failed to launch after building successfully."
+        let nothing = #"{"buildErrors":[],"runResult":"\#(wording)"}"#
+        let launched = #"{"buildErrors":[],"processIdentifier":1351,"runResult":"\#(wording)"}"#
+        let unbuilt = #"{"buildErrors":[{"classification":"error","message":"No such module 'Kit'"}],"runResult":"\#(wording)"}"#
+        let cancelled = #"{"buildErrors":[],"runResult":"The run was cancelled."}"#
+        #expect(ToolOutput(text: nothing, server: .xcode).launchFailedAfterBuild)
+        for text in [launched, unbuilt, cancelled] {
+            #expect(!ToolOutput(text: text, server: .xcode).launchFailedAfterBuild, "\(text)")
         }
     }
 }
