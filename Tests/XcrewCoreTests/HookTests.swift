@@ -60,6 +60,17 @@ import XcrewTestSupport
         #expect(text.contains("A regenerate resets Xcode's selection to the first scheme in alphabetical order.") == generated, "\(text)")
     }
 
+    /// The app's scheme reads the generator as the rest of the briefing does: below the root only in a git repository.
+    @Test(arguments: [true, false])
+    func briefingFindsAGeneratorBelowTheRootOnlyInARepository(inGit: Bool) async {
+        let project = AppSchemeTests.project()
+        project.write("import ProjectDescription\n", to: "ios/Tuist.swift")
+        if inGit { project.write("gitdir: elsewhere\n", to: ".git") }
+        let text = await SessionBriefing(project: project, machine: Self.machine(project, version: "2.7.1")).text(routing: "rules\n") ?? ""
+        #expect(text.contains("`App` launches the app.") == true, "\(text)")
+        #expect(text.contains("A regenerate resets Xcode's selection to the first scheme in alphabetical order.") == inGit, "\(text)")
+    }
+
     /// Xcode 27 opens simulators in DeviceHub and has no Simulator.app, so `open -a Simulator` fails; an Xcode with
     /// Simulator.app isn't named.
     @Test(arguments: [(["Contents/Applications/DeviceHub.app"], true), (["Contents/Applications/DeviceHub.app", "Contents/Developer/Applications/Simulator.app"], false), ([], false)])

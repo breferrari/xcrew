@@ -28,7 +28,7 @@ struct XcodeMCPResult: Decodable, Sendable {
     @Lenient var errors: [BuildError]?
     @Lenient var runResult: String?
     @Lenient var buildErrors: [BuildError]?
-    @Lenient var processIdentifier: Int?
+    @Lenient var processIdentifier: JSONText?
     @Lenient var elapsedTime: Double?
 
     /// The tests its results give as passed; nil when it gives no results. The Xcode MCP names no test bundle.
@@ -41,6 +41,9 @@ struct XcodeMCPResult: Decodable, Sendable {
     /// A build's errors, or a run's build's.
     private var allErrors: [BuildError]? { errors ?? buildErrors }
 
+    /// Whether the run names the process it launched, in any JSON form: only that it's named decides a verdict.
+    var namesProcess: Bool { processIdentifier.map { $0.text != "<null>" } ?? false }
+
     /// The build's errors, without its warnings.
     var realErrors: [BuildError] { (allErrors ?? []).filter { !$0.isWarning } }
 
@@ -48,7 +51,7 @@ struct XcodeMCPResult: Decodable, Sendable {
     /// at launch too. Its build errors and its process are read first, as its verdict reads them; only its wording tells
     /// it from a run the person cancelled, which names no process either.
     var launchFailedAfterBuild: Bool {
-        realErrors.isEmpty && processIdentifier == nil && runResult?.contains("failed to launch after building successfully") == true
+        realErrors.isEmpty && !namesProcess && runResult?.contains("failed to launch after building successfully") == true
     }
 
     /// The build's warnings, each with its file and line where it has them.
@@ -65,7 +68,7 @@ struct XcodeMCPResult: Decodable, Sendable {
         if let runResult {
             if !realErrors.isEmpty { return errorsSummary }
             // A launched run names its process; the result's wording is Xcode's to change.
-            return processIdentifier != nil ? ToolOutput.Summary(ok: true) : ToolOutput.Summary(ok: false, detail: runResult)
+            return namesProcess ? ToolOutput.Summary(ok: true) : ToolOutput.Summary(ok: false, detail: runResult)
         }
         if let counts {
             let passed = counts.passed ?? 0, failed = counts.failed ?? 0
