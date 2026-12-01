@@ -1,0 +1,47 @@
+import { expect, mock, test } from 'claude-code/testing'
+import type { On } from 'claude-code'
+import { callTool, stubCli } from './testing'
+
+/** A session that times its builds: a clock, a store and somewhere to show a run. */
+function timed(on: On): void {
+  mock.clock(on)
+  mock.store(on)
+  on('session.surfaces', () => ({ value: ['vscode'] }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('ui.status', () => ({ value: undefined }))
+}
+
+const BUILD = 'mcp__plugin_xcrew_MobileBuildMCP__build_sim'
+
+/**
+ * A call something below the mod refused never reached its server: xcrew asks for no report of it, so it keeps no run,
+ * no outcome on the band and no time (docs/findings.md, *A generate the mod doesn't see*).
+ */
+test('a build a permission rule or another plugin refuses when Claude Code checks it keeps no run', async ($, on) => {
+  timed(on)
+  const calls = stubCli(on, { project: () => ({ isGenerated: false }) })
+  on('tool.check', () => ({ decision: 'deny', reason: 'not on this machine' }))
+  on('tool.call', () => ({ result: {}, text: 'done' }))
+  const result = await callTool($, BUILD)
+  expect(result.deny).toContain('not on this machine')
+  expect(calls.some(call => call.args[0] === 'report')).toBe(false)
+})
+
+/** Claude Code's text for a call a `PreToolUse` hook blocked with exit 2, as seen with 2.1.333 (docs/findings.md). */
+test('a build the project\'s own PreToolUse hook blocks keeps no run', async ($, on) => {
+  timed(on)
+  const calls = stubCli(on, { project: () => ({ isGenerated: false }) })
+  const blocked = `PreToolUse:${BUILD} hook error: [bash "$CLAUDE_PROJECT_DIR/.claude/hooks/prebuild.sh"]: a package host is unreachable`
+  on('tool.call', () => ({ isError: true, result: `Error: ${blocked}`, text: blocked }))
+  await callTool($, BUILD)
+  expect(calls.some(call => call.args[0] === 'report')).toBe(false)
+})
+
+/** A build that ran and failed is still read: only a refusal's own words mark a call that never ran. */
+test('a build that failed on its own is still reported', async ($, on) => {
+  timed(on)
+  const calls = stubCli(on, { project: () => ({ isGenerated: false }), reports: [{ ok: false, detail: 'error: no such module' }] })
+  on('tool.call', () => ({ isError: true, result: 'Error: Build failed', text: 'Build failed: PreToolUse:x hook error is not at the start' }))
+  await callTool($, BUILD)
+  expect(calls.some(call => call.args[0] === 'report')).toBe(true)
+})

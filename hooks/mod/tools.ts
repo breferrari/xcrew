@@ -208,3 +208,14 @@ export function generatedPart(path: string): string {
   const match = GENERATED_PATH.exec(path)
   return match ? path.slice(match.index + (match[0].startsWith('/') ? 1 : 0)) : path
 }
+
+/**
+ * Whether a call's error is Claude Code's for a call a `PreToolUse` hook blocked (exit 2): `PreToolUse:<tool> hook error: `,
+ * as 2.1.333 words it (docs/findings.md, *A generate the mod doesn't see*).
+ */
+export function blockedBeforeRunning(text: string): boolean {
+  return PRETOOLUSE_BLOCK.test(text)
+}
+
+/** The start of Claude Code's error for a call a `PreToolUse` hook blocked. */
+const PRETOOLUSE_BLOCK = /^PreToolUse:\S+ hook error: /

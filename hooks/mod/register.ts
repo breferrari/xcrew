@@ -24,7 +24,7 @@ import { afterGenerate, editedNote, isGeneratedSince, isUndone, isUndoneAfterRef
 import { DURATIONS_PREFIX, drawsBand, endingOf, failedKey, type Following, historyKey, historyScopes, HISTORY, isStale, keepsScope, keyParts, labelOf, LONG_RUN_MS, logsKey, phaseStep, quietly, resultFor, SCOPE_PREFIXES, scopeKey, statusLine, storedScopes, testsKey, updatedKey, withContext } from './timing'
 import { drawsRow, rowOf } from './rows'
 import { keptTimings, type Step, TIMINGS_KEY, timingsText, waitOf } from './timings'
-import { buildsProject, FILE_EDITOR, forwardedTool, generatedPart, isYaml, kindOf, launchesAfterBuild, mayBeGenerated, mayBeManifest, MCP_TOOL, SAYS_FAILED_READS, parseTool, PROJECT_REWRITER, PROJECT_REWRITER_CALL, runsGenerate, runsSetup, type ToolKind } from './tools'
+import { blockedBeforeRunning, buildsProject, FILE_EDITOR, forwardedTool, generatedPart, isYaml, kindOf, launchesAfterBuild, mayBeGenerated, mayBeManifest, MCP_TOOL, SAYS_FAILED_READS, parseTool, PROJECT_REWRITER, PROJECT_REWRITER_CALL, runsGenerate, runsSetup, type ToolKind } from './tools'
 
 // The mod's state, which the loader reads only from atoms declared in the hooks module itself.
 const runState = atom({ plugin: 'xcrew', key: 'run' } as const, null as BandRun | null)
@@ -62,6 +62,15 @@ export const register: Register = on => {
   // Registered first, so it wraps the others: a read any of them made of the CLI that failed, before or after its call,
   // goes out with that call's result, once.
   on('tool.call', { tool: SAYS_FAILED_READS }, async ($, e, next) => failedReads.withResult(await next(e))).catch(async ($, e, next) => next(e))
+  // Outside every hook that reads a result: a refusal the innermost hook handed up as a deny, which xcrew didn't make,
+  // goes to Claude as Claude Code gave it.
+  on('tool.call', { tool: MCP_TOOL }, async ($, e, next) => {
+    const result = await next(e)
+    const original = e.tool_use_id === undefined ? undefined : handedUp.get(e.tool_use_id)
+    if (original === undefined) return result
+    handedUp.delete(e.tool_use_id as string)
+    return original
+  }).catch(async ($, e, next) => next(e))
   // The two tool.call hooks fail open, as the engine would without a handler; it's stated so validate reads it, and so
   // a later change can't turn either into a refusal by accident. Nothing below them throws today.
   on('tool.call', { tool: PROJECT_REWRITER_CALL }, async ($, e, next) => {
@@ -75,6 +84,15 @@ export const register: Register = on => {
     const described = await next(e)
     return (await isGeneratedProject($)) ? { ...described, description: describedForGenerated(described.description) } : described
   })
+  // Registered before the stale-project check, so it hears every refusal decided when Claude Code checks a call: a
+  // permission rule's, another plugin's. Claude Code hands it back as an error, which the innermost hook turns into a deny.
+  on('tool.check', { tool: MCP_TOOL }, async ($, e, next) => {
+    const decision = await next(e)
+    const earlier = e.tool_use_id === undefined ? undefined : checked.get(e.tool_use_id)
+    // The stale check's own refusal stays its own; one below it overrides its let-through.
+    if (decision.decision === 'deny' && e.tool_use_id && !(earlier && 'refused' in earlier)) checked.set(e.tool_use_id, { refusedBelow: true })
+    return decision
+  }).catch(async ($, e, next) => next(e))
   // After a manifest edit, the first call that builds the project is refused with the generate command; the next goes
   // through. Decided when Claude Code checks the call, after the project's own PreToolUse hooks, which may have
   // generated it (docs/findings.md, *When a generated project is stale*).
@@ -526,8 +544,9 @@ export const register: Register = on => {
     if (runsGenerate(e.command) && !e.run_in_background && result.deny === undefined && !result.isError) await markStale($, stale => afterGenerate(stale, e.command))
     return result
   }).catch(async ($, e, next) => next(e))
-  // Registered last, so it's innermost: a call the stale-project check refused comes back from Claude Code as its own
-  // permission error, and every hook above reads it as the refusal it is, a call that never ran.
+  // Registered last, so it's innermost: a call refused before it ran comes back from Claude Code as an error, and every
+  // hook above reads it as the refusal it is, a deny. The stale-project check's refusal is xcrew's own, so Claude reads
+  // its reason.
   on('tool.call', { tool: MCP_TOOL }, async ($, e, next) => {
     const result = await next(e).catch((error: unknown) => {
       forgetVerdict(e.tool_use_id)
@@ -535,7 +554,16 @@ export const register: Register = on => {
     })
     // Claude Code's permission error, never a result of a call that ran: a check above this one may have let it through.
     const verdict = takeVerdict(e.tool_use_id, 'refused')
-    return verdict && result.isError === true ? { deny: verdict.refused } : result
+    if (verdict && result.isError === true) return { deny: verdict.refused }
+    // Another refusal at the check, or a PreToolUse hook's block, never ran either: xcrew's hooks read it as a deny, and
+    // the outer hook gives Claude Claude Code's own result back.
+    const id = e.tool_use_id
+    const refusedBelow = takeVerdict(id, 'refusedBelow') !== undefined
+    if (id === undefined || result.isError !== true) return result
+    const text = String(result.text ?? '')
+    if (!refusedBelow && !blockedBeforeRunning(text)) return result
+    handedUp.set(id, result)
+    return { deny: text }
   }).catch(async ($, e, next) => next(e))
 }
 
@@ -1163,13 +1191,15 @@ async function branchLedger($: EngineInterface): Promise<{ head?: Head; ledger?:
 }
 
 /**
- * What the stale-project check decided for a call, by `tool_use_id`, until the call's hooks read it: refused, with the
- * reason, or let through without the generates it names.
+ * What was decided for a call when Claude Code checked it, by `tool_use_id`, until the call's hooks read it (`Verdict`).
  */
 const checked = new Map<string, Verdict>()
 
-/** A call's verdict from the stale-project check. */
-type Verdict = { refused: string } | { letThrough: readonly string[]; seesGenerates: boolean }
+/** The result Claude Code gave a call refused below xcrew, kept while xcrew's hooks read it as a deny, by `tool_use_id`. */
+const handedUp = new Map<string, ToolCallResult>()
+
+/** A call's verdict when Claude Code checked it: refused by the stale-project check, with its reason, or by something else there; or let through by that check without a generate. */
+type Verdict = { refused: string } | { refusedBelow: true } | { letThrough: readonly string[]; seesGenerates: boolean }
 
 /** Drops a call's verdict, as when the call ended without its hooks reading it. */
 function forgetVerdict(id: string | undefined): void {
@@ -1177,7 +1207,7 @@ function forgetVerdict(id: string | undefined): void {
 }
 
 /** The call's verdict of that kind, taken out of `checked`, or none. */
-function takeVerdict<Kind extends 'refused' | 'letThrough'>(id: string | undefined, kind: Kind): Extract<Verdict, Record<Kind, unknown>> | undefined {
+function takeVerdict<Kind extends 'refused' | 'refusedBelow' | 'letThrough'>(id: string | undefined, kind: Kind): Extract<Verdict, Record<Kind, unknown>> | undefined {
   const verdict = id === undefined ? undefined : checked.get(id)
   if (id === undefined || !verdict || !(kind in verdict)) return undefined
   checked.delete(id)
