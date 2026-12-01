@@ -29,8 +29,8 @@ import XcrewTestSupport
 
     @Test func theNotesSayWhatRunProjectRunsAndOfferTheSwitch() {
         let scheme = AppScheme(name: "App", isGenerated: false)
-        #expect(scheme.briefingNote == "The Xcode MCP's `RunProject` builds and runs Xcode's active scheme and takes no scheme of its own; `XcodeSwitchScheme` selects one and keeps the run destination. `App` launches the app.")
-        #expect(scheme.failedLaunchNote == "xcrew: `RunProject` built Xcode's active scheme and launched nothing from it, which happens when that scheme has no app to launch, and also when the app fails at launch. `App` launches the app. `XcodeSwitchScheme` selects a scheme and keeps the run destination.")
+        #expect(scheme.briefingNote == "The Xcode MCP's `RunProject` builds and runs Xcode's active scheme and takes no scheme of its own; `XcodeSwitchScheme` selects one in the person's open Xcode and keeps the run destination. `App` launches the app.")
+        #expect(scheme.failedLaunchNote == "xcrew: `RunProject` built Xcode's active scheme and launched nothing from it, which happens when that scheme has no app to launch, and also when the app fails at launch. `App` launches the app. `XcodeSwitchScheme` selects a scheme in the person's open Xcode and keeps the run destination.")
     }
 
     @Test func aGeneratedProjectsNotesSayARegenerateResetsTheSelection() {

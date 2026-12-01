@@ -13,12 +13,12 @@ struct AppScheme: Sendable {
 
     /// What the session starts with: what `RunProject` runs, how to change it, and the app's scheme.
     var briefingNote: String {
-        "The Xcode MCP's `RunProject` builds and runs Xcode's active scheme and takes no scheme of its own; `XcodeSwitchScheme` selects one and keeps the run destination. `\(name)` launches the app." + reset
+        "The Xcode MCP's `RunProject` builds and runs Xcode's active scheme and takes no scheme of its own; `XcodeSwitchScheme` selects one in the person's open Xcode and keeps the run destination. `\(name)` launches the app." + reset
     }
 
     /// What a run that built and launched nothing adds: why that can be, and the app's scheme.
     var failedLaunchNote: String {
-        "xcrew: `RunProject` built Xcode's active scheme and launched nothing from it, which happens when that scheme has no app to launch, and also when the app fails at launch. `\(name)` launches the app. `XcodeSwitchScheme` selects a scheme and keeps the run destination." + reset
+        "xcrew: `RunProject` built Xcode's active scheme and launched nothing from it, which happens when that scheme has no app to launch, and also when the app fails at launch. `\(name)` launches the app. `XcodeSwitchScheme` selects a scheme in the person's open Xcode and keeps the run destination." + reset
     }
 
     private var reset: String {
