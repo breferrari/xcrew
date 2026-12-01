@@ -153,6 +153,18 @@ import XcrewTestSupport
         #expect(try text("hooks/mod/tools.test.ts").contains("['mcp__xcode__\(tool)', '\(kind)']"))
     }
 
+    /// The app-scheme notes name Xcode MCP tools the mod knows: the run a failed-launch note follows is one the mod reports
+    /// as a run, and the switch is one whose answer it reads the scheme from.
+    @Test func theAppSchemeNotesNameToolsTheModKnows() throws {
+        let scheme = AppScheme(name: "App", resetsOnRegenerate: false)
+        for note in [scheme.briefingNote, scheme.failedLaunchNote] {
+            #expect(note.contains("`RunProject`"), "\(note)")
+            #expect(note.contains("`XcodeSwitchScheme`"), "\(note)")
+        }
+        #expect(try text("hooks/mod/tools.test.ts").contains("['mcp__xcode__RunProject', 'run']"))
+        #expect(try text("hooks/mod/mod.test.ts").contains("'mcp__xcode__XcodeSwitchScheme'"))
+    }
+
     /// The mod clears its stale mark on each command the CLI names for regenerating, as its tests feed it.
     @Test(arguments: [ProjectLayout.Generator.tuist, .xcodeGen], ["", "ios"])
     func theModRecognisesEachGenerateCommand(generator: ProjectLayout.Generator, path: String) throws {
@@ -319,6 +331,7 @@ import XcrewTestSupport
         let loop = try #require(try text("hooks/mod/loop.ts").firstMatch(of: /export function loopNote[\s\S]*?\n}/)).output
         let setupFact = try #require(try text("hooks/mod/form.ts").firstMatch(of: /export const SETUP_FACT = '([^']*)'/)?.1)
         let concurrencyNote = try #require(ConcurrencyReport(count: 12, modules: [.init(name: "Kit", count: 8), .init(name: "Feature", count: 4)]).summary?.note)
+        let appScheme = AppScheme(name: "App", resetsOnRegenerate: true)
         // Built in typed parts: one literal of every note overruns the oldest toolchain's type-checker.
         let briefing: [String] = [
             String(setupFact),
@@ -328,6 +341,7 @@ import XcrewTestSupport
             SessionBriefing.deviceHubNote("Xcode 27.2"),
             SessionBriefing.failoverNote(reason: "it isn't installed"),
             String(loop),
+            appScheme.briefingNote,
         ]
         let runNotes: [String] = [
             Report.noTestsNote,
@@ -347,6 +361,7 @@ import XcrewTestSupport
             ResultBundle.noRepetitionsNote,
             ResultBundle.repetitionsNote([.init(test: "S/t", failed: 2, passed: 3, runs: 5, verdict: .flaky), .init(test: "S/u", failed: 5, passed: 0, runs: 5, verdict: .real)]) ?? "",
             Report.warningsNote([ToolOutput.Warning(message: "unused", path: "/a/A.swift", line: 3)], of: 2) ?? "",
+            appScheme.failedLaunchNote,
         ]
         let one = #"{"totalTestCount":5,"expectedFailures":1}"#, two = #"{"totalTestCount":5,"expectedFailures":2}"#
         let expectedFailureNotes: [String?] = [

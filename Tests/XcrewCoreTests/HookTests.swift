@@ -48,6 +48,18 @@ import XcrewTestSupport
         #expect(text?.contains("`Other`") == false)
     }
 
+    /// The Xcode MCP's `RunProject` runs Xcode's active scheme, so Claude starts knowing the one that launches the app,
+    /// and in a generated project that a regenerate resets the selection.
+    @Test(arguments: [true, false])
+    func briefingNamesTheAppsSchemeForTheXcodeMCPsRuns(generated: Bool) async {
+        let project = AppSchemeTests.project()
+        if generated { project.write("import ProjectDescription\n", to: "Tuist.swift") }
+        let text = await SessionBriefing(project: project, machine: Self.machine(project, version: "2.7.1")).text(routing: "rules\n") ?? ""
+        let line = text.components(separatedBy: "\n").first { $0.hasPrefix("- **xcrew:** The Xcode MCP's `RunProject`") }
+        #expect(line?.contains("`App` launches the app.") == true, "\(text)")
+        #expect(text.contains("A regenerate resets Xcode's selection to the first scheme in alphabetical order.") == generated, "\(text)")
+    }
+
     /// Xcode 27 opens simulators in DeviceHub and has no Simulator.app, so `open -a Simulator` fails; an Xcode with
     /// Simulator.app isn't named.
     @Test(arguments: [(["Contents/Applications/DeviceHub.app"], true), (["Contents/Applications/DeviceHub.app", "Contents/Developer/Applications/Simulator.app"], false), ([], false)])
@@ -189,9 +201,9 @@ import XcrewTestSupport
 
     /// A large app's briefing stays under the 10,000 characters Claude Code passes on from a session-start hook, with the
     /// real routing rules, the project card whole and before any test plan: 80 plans of several configurations, one of
-    /// them the default of 200 schemes.
+    /// them the default of 200 schemes, and the config's profiles with the app's scheme.
     @Test func aLargeAppsBriefingStaysUnderTheCapWithTheCardFirst() async throws {
-        let project = Project.temporary(containing: ["App.xcodeproj"])
+        let project = AppSchemeTests.project()
         for index in 1...80 {
             let name = "Plan" + String(repeating: "0", count: 3 - String(index).count) + String(index)
             project.writeScheme(name, plan: "\(name).xctestplan")
