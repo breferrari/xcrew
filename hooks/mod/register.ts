@@ -104,13 +104,12 @@ export const register: Register = on => {
   // A call the check let through without a generate says so once it ran.
   on('tool.call', { tool: MCP_TOOL }, async ($, e, next) => {
     const result = await next(e)
-    const verdict = e.tool_use_id === undefined ? undefined : checked.get(e.tool_use_id)
-    if (!verdict || !('letThrough' in verdict)) return result
-    checked.delete(e.tool_use_id as string)
-    return result.deny === undefined ? withContext(result, letThroughNote(verdict.letThrough)) : result
+    const verdict = takeVerdict(e.tool_use_id, 'letThrough')
+    return verdict && result.deny === undefined ? withContext(result, letThroughNote(verdict.letThrough)) : result
   }).catch(async ($, e, next) => next(e))
   // The session's first MobileBuildMCP build or test says to offer setup while there's no scheme to build with. The mark
-  // is set before the call, so calls started together ask once; the line is bookkeeping, so the call's result stands.
+  // is set before the call, so calls started together ask once; a call refused before it ran gives it back, as the
+  // stale-project check refuses below this hook. The line is bookkeeping, so the call's result stands.
   on('tool.call', { tool: MCP_TOOL }, async ($, e, next) => {
     const parsed = parseTool(e.tool)
     if (parsed?.server !== 'MobileBuildMCP' || !buildsProject(parsed)) return next(e)
@@ -118,7 +117,10 @@ export const register: Register = on => {
     await quietly(() => update($, setupState, looked => ((isFirst = !looked), true)))
     if (!isFirst) return next(e)
     const result = await next(e)
-    if (result.deny !== undefined) return result
+    if (result.deny !== undefined) {
+      await quietly(() => update($, setupState, () => false))
+      return result
+    }
     const offer = setupOfferOf(await answer($, ['project', '--profiles']))
     return offer === undefined ? result : withContext(result, offer)
   }).catch(async ($, e, next) => next(e))
@@ -518,10 +520,8 @@ export const register: Register = on => {
   // permission error, and every hook above reads it as the refusal it is, a call that never ran.
   on('tool.call', { tool: MCP_TOOL }, async ($, e, next) => {
     const result = await next(e)
-    const verdict = e.tool_use_id === undefined ? undefined : checked.get(e.tool_use_id)
-    if (!verdict || !('refused' in verdict)) return result
-    checked.delete(e.tool_use_id as string)
-    return { deny: verdict.refused }
+    const verdict = takeVerdict(e.tool_use_id, 'refused')
+    return verdict ? { deny: verdict.refused } : result
   }).catch(async ($, e, next) => next(e))
 }
 
@@ -1157,7 +1157,18 @@ async function branchLedger($: EngineInterface): Promise<{ head?: Head; ledger?:
  * What the stale-project check decided for a call, by `tool_use_id`, until the call's hooks read it: refused, with the
  * reason, or let through without the generates it names.
  */
-const checked = new Map<string, { refused: string } | { letThrough: readonly string[] }>()
+const checked = new Map<string, Verdict>()
+
+/** A call's verdict from the stale-project check. */
+type Verdict = { refused: string } | { letThrough: readonly string[] }
+
+/** The call's verdict of that kind, taken out of `checked`, or none. */
+function takeVerdict<Kind extends 'refused' | 'letThrough'>(id: string | undefined, kind: Kind): Extract<Verdict, Record<Kind, unknown>> | undefined {
+  const verdict = id === undefined ? undefined : checked.get(id)
+  if (id === undefined || !verdict || !(kind in verdict)) return undefined
+  checked.delete(id)
+  return verdict as Extract<Verdict, Record<Kind, unknown>>
+}
 
 /**
  * Keeps a call's wait before it reached its server when it came to a second or more: the steps timed, and the rest as

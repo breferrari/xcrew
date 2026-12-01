@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On, ToolCallResult } from 'claude-code'
-import { callTool, checkTool, stubCli, type CliCall } from './testing'
+import { callTool, checkTool, stubCli, valueAfter, type CliCall } from './testing'
 import { isUndone, marked } from './regenerate'
 
 const GENERATE = 'tuist generate --no-open --path ios'
@@ -17,7 +17,6 @@ const DEPENDENCIES = '/work/App/ios/Tuist/Package.swift'
 function tuistProject(on: On, failing: string[] = [], hashes: { hold?: () => Promise<void> } = {}, generated: { stamp?: string } = {}): CliCall[] {
   mock.store(on)
   const versions = new Map<string, number>()
-  const hashArgument = (args: readonly string[]) => args[args.indexOf('--hash') + 1] ?? ''
   const calls = stubCli(on, {
     project: async args => {
       if (args.includes('--hash')) await hashes.hold?.()
@@ -25,8 +24,8 @@ function tuistProject(on: On, failing: string[] = [], hashes: { hold?: () => Pro
       return {
         isGenerated: true,
         ...(args.includes('--manifest') && [MANIFEST, DEPENDENCIES].some(file => args.includes(file)) ? { generate: GENERATE, app: 'ios', ...stamp } : {}),
-        ...(args.includes('--hash') ? { hash: `v${versions.get(hashArgument(args)) ?? 0}` } : {}),
-        ...(args.includes('--stamp') && args[args.indexOf('--stamp') + 1] === 'ios' ? stamp : {}),
+        ...(args.includes('--hash') ? { hash: `v${versions.get(valueAfter(args, '--hash') ?? '') ?? 0}` } : {}),
+        ...(valueAfter(args, '--stamp') === 'ios' ? stamp : {}),
       }
     },
   })
@@ -344,7 +343,6 @@ const APPS = {
  */
 function twoApps(on: On, { stamps, hashes, restore }: { stamps?: Record<string, string>; hashes?: Record<string, string>; restore?: { command: string; file: string } } = {}): void {
   mock.store(on)
-  const valueAfter = (args: readonly string[], option: string) => (args.includes(option) ? args[args.indexOf(option) + 1] ?? '' : undefined)
   stubCli(on, {
     project: args => {
       const edited = Object.values(APPS).find(app => args.includes(app.file))

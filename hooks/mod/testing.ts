@@ -31,6 +31,11 @@ export function checkTool($: Engine, tool: string, input: Record<string, unknown
   return $.tool.check({ tool, input, tool_use_id: toolUseId } as unknown as Parameters<Engine['tool']['check']>[0])
 }
 
+/** The value given after `option` in a CLI call's arguments, or none when the option isn't there. */
+export function valueAfter(args: readonly string[], option: string): string | undefined {
+  return args.includes(option) ? args[args.indexOf(option) + 1] ?? '' : undefined
+}
+
 /** Runs a slash command as the person would from the prompt. */
 export function runCommand($: Engine, command: string, args = '') {
   return $.command.run({ command, args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } })
