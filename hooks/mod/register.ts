@@ -85,14 +85,15 @@ export const register: Register = on => {
     const stored = await quietly(() => read($, staleState))
     // Edits undone since leave the manifests as the last generate read them, and an app generated since is current: those marks go.
     const dropped = stored ? await dropUndone($, stored) : undefined
-    const stale = dropped?.stale ? await dropGenerated($, dropped.stale) : null
+    const stale = dropped?.stale ? await dropGenerated($, dropped.stale, dropped.undoneAfterRefusal) : null
     const generates = marksOf(stale).map(mark => mark.generate)
     if (!stale || generates.length === 0) return next(e)
     if (!stale.refused) {
       // Refused only once the mark says so: a refusal it can't record would repeat for good.
       if (!(await markStale($, refused))) return next(e)
       if (e.tool_use_id) refusedCalls.add(e.tool_use_id)
-      return { decision: 'deny', reason: dropped?.undoneAfterRefusal ? refusalAfterUndo(generates) : refusal(generates) }
+      const offersRetry = marksOf(stale).some(mark => mark.stamp === undefined)
+      return { decision: 'deny', reason: dropped && dropped.undoneAfterRefusal.length > 0 ? refusalAfterUndo(generates) : refusal(generates, offersRetry) }
     }
     // An edit meanwhile left a mark not yet refused for, which stays.
     await markStale($, current => (current?.refused ? null : current))
@@ -629,11 +630,11 @@ async function anotherRunGoing($: EngineInterface, startedAt?: number): Promise<
  * The stale project without the marks whose edits are undone, each edited file back to its hash from before, and
  * whether a mark a build was refused for is undone too: that one stays.
  */
-async function dropUndone($: EngineInterface, stale: StaleProject): Promise<{ stale: StaleProject | null; undoneAfterRefusal: boolean }> {
+async function dropUndone($: EngineInterface, stale: StaleProject): Promise<{ stale: StaleProject | null; undoneAfterRefusal: readonly Mark[] }> {
   const files = [...new Set(marksOf(stale).flatMap(mark => Object.keys(mark.files ?? {})))]
-  if (files.length === 0) return { stale, undoneAfterRefusal: false }
+  if (files.length === 0) return { stale, undoneAfterRefusal: [] }
   const now = Object.fromEntries(await Promise.all(files.map(async file => [file, hashOf(await answer($, ['project', '--hash', file]))] as const)))
-  const undoneAfterRefusal = marksOf(stale).some(mark => isUndoneAfterRefusal(mark, now))
+  const undoneAfterRefusal = marksOf(stale).filter(mark => isUndoneAfterRefusal(mark, now))
   const undone = marksOf(stale).filter(mark => isUndone(mark, now))
   if (undone.length === 0) return { stale, undoneAfterRefusal }
   let left: StaleProject | null = stale
@@ -644,13 +645,15 @@ async function dropUndone($: EngineInterface, stale: StaleProject): Promise<{ st
 /**
  * The stale project without the marks of apps generated since their latest edit, by each app's generate stamp read now
  * (`xcrew project --stamp`): a generate the mod didn't see, as a project's own pre-build hook runs. An app whose stamp
- * can't be read keeps its mark.
+ * can't be read keeps its mark, and so does one in `undone`: a refused edit undone where the edit tools don't see may
+ * have been generated from before the undo, which the stamp can't order.
  */
-async function dropGenerated($: EngineInterface, stale: StaleProject): Promise<StaleProject | null> {
-  const apps = [...new Set(marksOf(stale).filter(mark => mark.stamp !== undefined).map(mark => mark.app))]
+async function dropGenerated($: EngineInterface, stale: StaleProject, undone: readonly Mark[]): Promise<StaleProject | null> {
+  const candidates = marksOf(stale).filter(mark => mark.stamp !== undefined && !undone.some(other => JSON.stringify(other) === JSON.stringify(mark)))
+  const apps = [...new Set(candidates.map(mark => mark.app))]
   if (apps.length === 0) return stale
   const now = Object.fromEntries(await Promise.all(apps.map(async app => [app, stampOf(await answer($, ['project', '--stamp', app === '' ? '.' : app]))] as const)))
-  const generated = marksOf(stale).filter(mark => isGeneratedSince(mark, now))
+  const generated = candidates.filter(mark => isGeneratedSince(mark, now))
   if (generated.length === 0) return stale
   let left: StaleProject | null = stale
   await quietly(() => update($, staleState, current => (left = withoutMarks(current, generated))))
@@ -1151,6 +1154,9 @@ async function branchLedger($: EngineInterface): Promise<{ head?: Head; ledger?:
   const ledger = ledgerOf(await $.store.get(ledgerKey(head)))
   return { head, ...(ledger ? { ledger } : {}) }
 }
+
+/** One app's stale mark. */
+type Mark = StaleProject['marks'][number]
 
 /** The calls the stale-project check refused, by `tool_use_id`, until the hooks around them have read that. */
 const refusedCalls = new Set<string>()

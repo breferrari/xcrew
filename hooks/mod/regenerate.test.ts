@@ -92,6 +92,50 @@ test('an app never generated before the edit counts as generated once it has a s
   expect(refusalOf(await build($))).toBeUndefined()
 })
 
+/** An app with a stamp is seen when it's generated, so its refusal doesn't offer the retry that stands in for a generate the mod can't see. */
+test('a Tuist app with a generate stamp is refused with the command alone', async ($, on) => {
+  tuistProject(on, [], {}, { stamp: '1577836800.5' })
+  await editManifest($)
+  expect(refusalOf(await build($))).toBe(`xcrew: the project's manifests changed since it was last generated, so this would build the project as it was. Run \`${GENERATE}\` from the project's root, then try again.`)
+})
+
+/**
+ * App a's edit is refused, a is generated from it, the edit is undone where the edit tools don't see, as git undoes it,
+ * and an edit to app b then asks for a refusal again: a's moved stamp can't say the generate came after the undo, so a
+ * stays held back with b.
+ */
+test('a generate before an unseen undo of a refused edit is no sign the app is current', async ($, on) => {
+  mock.store(on)
+  const stamps: Record<string, string> = { 'apps/a': '1577836800.5', 'apps/b': '1577836800.5' }
+  const hashes: Record<string, string> = { [APPS.a.file]: 'v0', [APPS.b.file]: 'v0' }
+  stubCli(on, {
+    project: args => {
+      const edited = [APPS.a, APPS.b].find(app => args.includes(app.file) && args.includes('--manifest'))
+      const hashed = args.includes('--hash') ? args[args.indexOf('--hash') + 1] ?? '' : undefined
+      const stamped = args.includes('--stamp') ? args[args.indexOf('--stamp') + 1] ?? '' : undefined
+      return {
+        isGenerated: true,
+        ...(edited ? { generate: edited.generate, app: edited.app, stamp: stamps[edited.app] } : {}),
+        ...(hashed === undefined ? {} : { hash: hashes[hashed] ?? '' }),
+        ...(stamped === undefined ? {} : { stamp: stamps[stamped] ?? '' }),
+      }
+    },
+  })
+  on('tool.call', (_, e) => {
+    if (e.tool === 'Edit') hashes[e.file_path] = 'v1'
+    if (e.tool === 'Bash' && e.command === 'git checkout -- apps/a/Project.swift') hashes[APPS.a.file] = 'v0'
+    return { result: {}, text: 'done' }
+  })
+  await edit($, 'a')
+  expect(refusalOf(await build($))).toContain(APPS.a.generate)
+  stamps['apps/a'] = '1577836900.25'
+  await callTool($, 'Bash', { command: 'git checkout -- apps/a/Project.swift' })
+  await edit($, 'b')
+  const refused = refusalOf(await build($))
+  expect(refused).toContain(APPS.a.generate)
+  expect(refused).toContain(APPS.b.generate)
+})
+
 /** A refused build never ran: it has no report, outcome or time to keep. */
 test('a refused build asks the CLI for no report', async ($, on) => {
   const calls = tuistProject(on)

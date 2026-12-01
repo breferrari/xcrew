@@ -17,11 +17,15 @@ export function editedNote(generate: string): string {
   return `xcrew: this is one of the project's manifests, so the generated project changes only after \`${generate}\`: run it from the project's root before the next build or test.`
 }
 
-/** Why the first build or test after a manifest edit is refused. */
-export function refusal(generates: readonly string[]): string {
+/**
+ * Why the first build or test after a manifest edit is refused. `offersRetry` when an app has no generate stamp, so a
+ * generate outside the session goes unseen and the next build goes through in its place.
+ */
+export function refusal(generates: readonly string[], offersRetry: boolean): string {
   return (
     `xcrew: the project's manifests changed since it was last generated, so this would build the project as it was. ` +
-    `Run ${listed(generates)} from the project's root, then try again. If the person regenerated it already, try again: it goes through.`
+    `Run ${listed(generates)} from the project's root, then try again.` +
+    (offersRetry ? ' If the person regenerated it already, try again: it goes through.' : '')
   )
 }
 
