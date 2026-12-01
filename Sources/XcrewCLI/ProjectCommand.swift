@@ -9,9 +9,9 @@ import XcrewCore
 struct ProjectCommand: Command {
     let name = "project"
     let flags: Set<String> = ["setup", "profiles", "branch", "xcode"]
-    let valuedOptions: Set<String> = ["manifest", "generated", "hash", "profile"]
+    let valuedOptions: Set<String> = ["manifest", "generated", "hash", "profile", "stamp"]
     let usage = [
-        "project [--setup] [--profiles [--profile <name>]] [--xcode] [--manifest <file>] [--generated <file>] [--branch] [--hash <file>]   whether a generator writes this project, as JSON; --setup adds the container setup would use, --profiles the line offering setup while MobileBuildMCP has no scheme to build with, and the scheme it builds with once it has, or with --profile that profile's, (default) for the global defaults, --xcode the scheme selected in Xcode when Xcode hosts MobileBuildMCP's server, with the file it's read from and whether MobileBuildMCP follows it, --manifest the command that regenerates the project after an edit to <file>, when the generator reads it, --generated the manifest to edit instead of <file>, when the generator writes it, --branch the real root with the branch or commit checked out, and --hash <file>'s SHA-256, for telling an edit undone",
+        "project [--setup] [--profiles [--profile <name>]] [--xcode] [--manifest <file>] [--generated <file>] [--branch] [--hash <file>] [--stamp <app>]   whether a generator writes this project, as JSON; --setup adds the container setup would use, --profiles the line offering setup while MobileBuildMCP has no scheme to build with, and the scheme it builds with once it has, or with --profile that profile's, (default) for the global defaults, --xcode the scheme selected in Xcode when Xcode hosts MobileBuildMCP's server, with the file it's read from and whether MobileBuildMCP follows it, --manifest the command that regenerates the project after an edit to <file>, when the generator reads it, --generated the manifest to edit instead of <file>, when the generator writes it, --branch the real root with the branch or commit checked out, --hash <file>'s SHA-256, for telling an edit undone, and --stamp the generate stamp of the Tuist app in <app>, its folder from the root (. for the root), which --manifest gives too, for telling a generate run since the edit",
     ]
 
     struct Answer: Codable, Equatable {
@@ -48,6 +48,9 @@ struct ProjectCommand: Command {
         /// With `--hash`: the file's SHA-256 in hex, for the manifest guard to tell an edit undone; empty when it isn't
         /// there, and none when it's there but can't be read.
         var hash: String?
+        /// With `--stamp`, and with `--manifest` for a Tuist app: when the app was last generated, as `GenerateStamp`
+        /// reads it; empty before its first generate.
+        var stamp: String?
     }
 
     /// A file the mod names: absolute, as an edit tool gives it, or from the project's root.
@@ -64,11 +67,15 @@ struct ProjectCommand: Command {
         if let manifest = invocation.arguments["manifest"], let nearest {
             let found = layout.command(after: Self.file(manifest, in: project), nearest: nearest)
             (answer.generate, answer.app) = (found?.command, found?.manifests.path)
+            if let app = found?.manifests.path { answer.stamp = GenerateStamp.of(app: app, in: project) }
         }
         if let generated = invocation.arguments["generated"], let nearest {
             if let writer = layout.writer(of: Self.file(generated, in: project), nearest: nearest) {
                 (answer.manifest, answer.generate, answer.app) = (writer.manifest, writer.manifests.generateCommand, writer.manifests.path)
             }
+        }
+        if let app = invocation.arguments["stamp"] {
+            answer.stamp = GenerateStamp.of(app: app, in: project)
         }
         if let file = invocation.arguments["hash"] {
             let url = Self.file(file, in: project)

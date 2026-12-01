@@ -4,7 +4,7 @@ import type { BandProblems, BandRun, CliBuild, ElsewhereRuns, FailureList, FullR
 import { changedRun, elsewhereTree, endedRun, outcomeLine, problemsTree, promptLine, resultTree, runTree, shownFor, showsRun } from './band'
 import { shortDescription } from './agent'
 import { afterRead, ELSEWHERE_EVERY_MS } from './elsewhere'
-import { type Phase, answerOf, buildFailure, progressLines, type FailedBuild, overlappedOf, couldntRun, flakyMarksOf, generatedOf, goneOf, type Head, hashOf, headOf, isGeneratedOf, knownBuild, readsYamlOf, manifestEditOf, namedBuild, notesOf, phaseArgs, profileSchemeOf, phaseOf, problemsOf, textAndProblemsOf, endedQuietly, printedOr, readLine, reportArgs, reportOf, elsewhereOf, sessionOf, setupOfferOf, shimPath, withPinNamedOnce, xcodeHostsServerOf, xcodeSelectionOf, type Failure, type Problem, type Ran, type Report } from './cli'
+import { type Phase, answerOf, buildFailure, progressLines, type FailedBuild, overlappedOf, couldntRun, flakyMarksOf, generatedOf, goneOf, type Head, hashOf, headOf, isGeneratedOf, knownBuild, readsYamlOf, manifestEditOf, namedBuild, notesOf, phaseArgs, profileSchemeOf, phaseOf, problemsOf, textAndProblemsOf, endedQuietly, printedOr, readLine, reportArgs, reportOf, elsewhereOf, sessionOf, setupOfferOf, shimPath, stampOf, withPinNamedOnce, xcodeHostsServerOf, xcodeSelectionOf, type Failure, type Problem, type Ran, type Report } from './cli'
 import { withConcurrencyOnce } from './concurrency'
 import { COMMAND, historyText, keptHistory, USAGE } from './command'
 import { AFFECTED_TOOL, AFFECTED_TOOL_NAME, affectedArgs, affectedText } from './affected'
@@ -20,7 +20,7 @@ import { FailedReads } from './failedreads'
 import { average } from './format'
 import { decided, describedForGenerated, editQuestion, editRefusal, type Question, XCODE_WRITE_QUESTION, xcodeWriteRefusal } from './guard'
 import { mostSerious, noticed, visible, WARNING_FOR_MS } from './problems'
-import { afterGenerate, editedNote, isUndone, isUndoneAfterRefusal, letThroughNote, marked, marksOf, refusal, refusalAfterUndo, refused, UNDONE_NOTE, withoutUndone } from './regenerate'
+import { afterGenerate, editedNote, isGeneratedSince, isUndone, isUndoneAfterRefusal, letThroughNote, marked, marksOf, refusal, refusalAfterUndo, refused, UNDONE_NOTE, withoutMarks } from './regenerate'
 import { DURATIONS_PREFIX, drawsBand, endingOf, failedKey, type Following, historyKey, historyScopes, HISTORY, isStale, keepsScope, keyParts, labelOf, LONG_RUN_MS, logsKey, phaseStep, quietly, resultFor, SCOPE_PREFIXES, scopeKey, statusLine, storedScopes, testsKey, updatedKey, withContext } from './timing'
 import { drawsRow, rowOf } from './rows'
 import { keptTimings, type Step, TIMINGS_KEY, timingsText, waitOf } from './timings'
@@ -75,35 +75,39 @@ export const register: Register = on => {
     const described = await next(e)
     return (await isGeneratedProject($)) ? { ...described, description: describedForGenerated(described.description) } : described
   })
-  // After a manifest edit, the first call that builds the project is refused with the generate command; the next goes through.
-  on('tool.call', { tool: MCP_TOOL }, async ($, e, next) => {
+  // After a manifest edit, the first call that builds the project is refused with the generate command; the next goes
+  // through. Decided when Claude Code checks the call, after the project's own PreToolUse hooks, which may have
+  // generated it (docs/findings.md, *When a generated project is stale*).
+  on('tool.check', { tool: MCP_TOOL }, async ($, e, next) => {
     const parsed = parseTool(e.tool)
-    const target = parsed && (forwardedTool(parsed, e as unknown as Record<string, unknown>) ?? parsed)
-    const builds = target !== undefined && buildsProject(target)
-    // Timed only when the call's own tool has a kind, as the hook that times its wait keys on: a forwarded build isn't.
-    const timed = builds && parsed !== undefined && kindOf(parsed) !== undefined
-    const checkedFrom = timed ? await quietly(() => $.clock.now()) : undefined
-    const stored = builds ? await quietly(() => read($, staleState)) : undefined
-    // Edits undone since leave the manifests as the last generate read them: those marks go.
+    const target = parsed && (forwardedTool(parsed, (e.input ?? {}) as Record<string, unknown>) ?? parsed)
+    if (target === undefined || !buildsProject(target)) return next(e)
+    const stored = await quietly(() => read($, staleState))
+    // Edits undone since leave the manifests as the last generate read them, and an app generated since is current: those marks go.
     const dropped = stored ? await dropUndone($, stored) : undefined
-    const checkedTo = timed ? await quietly(() => $.clock.now()) : undefined
-    // The check's time is kept for the call's wait to read, only once the call goes on: a refused call has no wait.
-    const goOn = () => {
-      if (e.tool_use_id && checkedFrom !== undefined && checkedTo !== undefined) staleChecks.set(e.tool_use_id, checkedTo - checkedFrom)
-      return next(e)
-    }
-    const stale = dropped?.stale
+    const stale = dropped?.stale ? await dropGenerated($, dropped.stale) : null
     const generates = marksOf(stale).map(mark => mark.generate)
-    if (!stale || generates.length === 0) return goOn()
+    if (!stale || generates.length === 0) return next(e)
     if (!stale.refused) {
       // Refused only once the mark says so: a refusal it can't record would repeat for good.
-      if (await markStale($, refused)) return { deny: dropped?.undoneAfterRefusal ? refusalAfterUndo(generates) : refusal(generates) }
-      return goOn()
+      if (!(await markStale($, refused))) return next(e)
+      if (e.tool_use_id) refusedCalls.add(e.tool_use_id)
+      return { decision: 'deny', reason: dropped?.undoneAfterRefusal ? refusalAfterUndo(generates) : refusal(generates) }
     }
     // An edit meanwhile left a mark not yet refused for, which stays.
     await markStale($, current => (current?.refused ? null : current))
-    const result = await goOn()
-    return result.deny === undefined ? withContext(result, letThroughNote(generates)) : result
+    if (e.tool_use_id) letThrough.set(e.tool_use_id, generates)
+    return next(e)
+  }).catch(async ($, e, next) => next(e))
+  // Wraps the hooks below it, so it hears last how a call the check let through without a generate ended, and forgets a
+  // call it refused once they've all read that.
+  on('tool.call', { tool: MCP_TOOL }, async ($, e, next) => {
+    const result = await next(e)
+    if (!e.tool_use_id) return result
+    refusedCalls.delete(e.tool_use_id)
+    const generates = letThrough.get(e.tool_use_id)
+    letThrough.delete(e.tool_use_id)
+    return generates && result.deny === undefined ? withContext(result, letThroughNote(generates)) : result
   }).catch(async ($, e, next) => next(e))
   // The session's first MobileBuildMCP build or test says to offer setup while there's no scheme to build with. The mark
   // is set before the call, so calls started together ask once; the line is bookkeeping, so the call's result stands.
@@ -114,7 +118,7 @@ export const register: Register = on => {
     await quietly(() => update($, setupState, looked => ((isFirst = !looked), true)))
     if (!isFirst) return next(e)
     const result = await next(e)
-    if (result.deny !== undefined) return result
+    if (neverRan(e, result)) return result
     const offer = setupOfferOf(await answer($, ['project', '--profiles']))
     return offer === undefined ? result : withContext(result, offer)
   }).catch(async ($, e, next) => next(e))
@@ -162,7 +166,7 @@ export const register: Register = on => {
       // A call that failed may have a way around it, which the CLI names: an Xcode MCP call whose connection closed, or a
       // MobileBuildMCP error with another route. Not an Xcode MCP tool MobileBuildMCP proxies, through a bridge of its own
       // that reconnecting the plugin's server doesn't restart.
-      if (parsed.proxied || result.isError !== true) return result
+      if (parsed.proxied || result.isError !== true || neverRan(e, result)) return result
       const notes = notesOf(await answer($, ['note', '--server', parsed.server, '--error'], result.text ?? ''))
       return notes.length > 0 ? withContext(result, ...notes) : result
     }
@@ -281,7 +285,7 @@ export const register: Register = on => {
       ticker?.cancel()
       if (!usesBand) void quietly(() => $.ui.status(undefined))
     }
-    void keepWait($, name, waitedFrom, steps, e.tool_use_id)
+    void keepWait($, name, waitedFrom, steps)
     const result = await next(e).catch(async (error: unknown) => {
       stopFollowing()
       if (usesBand) await quietly(() => update($, runState, () => null))
@@ -291,7 +295,7 @@ export const register: Register = on => {
     const ended = await quietly(() => $.clock.now())
     if (started === undefined || ended === undefined) return result
     // A denied call never ran: it has no outcome to show and no time that says how long a run takes.
-    if (result.deny !== undefined) {
+    if (neverRan(e, result)) {
       if (usesBand) await quietly(() => update($, runState, () => null))
       return result
     }
@@ -633,8 +637,24 @@ async function dropUndone($: EngineInterface, stale: StaleProject): Promise<{ st
   const undone = marksOf(stale).filter(mark => isUndone(mark, now))
   if (undone.length === 0) return { stale, undoneAfterRefusal }
   let left: StaleProject | null = stale
-  await quietly(() => update($, staleState, current => (left = withoutUndone(current, undone))))
+  await quietly(() => update($, staleState, current => (left = withoutMarks(current, undone))))
   return { stale: left, undoneAfterRefusal }
+}
+
+/**
+ * The stale project without the marks of apps generated since their latest edit, by each app's generate stamp read now
+ * (`xcrew project --stamp`): a generate the mod didn't see, as a project's own pre-build hook runs. An app whose stamp
+ * can't be read keeps its mark.
+ */
+async function dropGenerated($: EngineInterface, stale: StaleProject): Promise<StaleProject | null> {
+  const apps = [...new Set(marksOf(stale).filter(mark => mark.stamp !== undefined).map(mark => mark.app))]
+  if (apps.length === 0) return stale
+  const now = Object.fromEntries(await Promise.all(apps.map(async app => [app, stampOf(await answer($, ['project', '--stamp', app === '' ? '.' : app]))] as const)))
+  const generated = marksOf(stale).filter(mark => isGeneratedSince(mark, now))
+  if (generated.length === 0) return stale
+  let left: StaleProject | null = stale
+  await quietly(() => update($, staleState, current => (left = withoutMarks(current, generated))))
+  return left
 }
 
 /** Changes the marks of a stale project; false when the state couldn't be written. */
@@ -1132,18 +1152,27 @@ async function branchLedger($: EngineInterface): Promise<{ head?: Head; ledger?:
   return { head, ...(ledger ? { ledger } : {}) }
 }
 
-/** How long the stale-build guard took before each call, by its tool use id, until the timed hook keeps it. */
-const staleChecks = new Map<string, number>()
+/** The calls the stale-project check refused, by `tool_use_id`, until the hooks around them have read that. */
+const refusedCalls = new Set<string>()
+
+/** The calls the stale-project check let through after a refusal, by `tool_use_id`, with the generates they ran without. */
+const letThrough = new Map<string, string[]>()
+
+/**
+ * Whether a call never ran: denied by a hook around it, or refused by the stale-project check, which Claude Code hands
+ * back as its own permission error.
+ */
+function neverRan(e: { tool_use_id?: string }, result: { deny?: unknown }): boolean {
+  return result.deny !== undefined || (e.tool_use_id !== undefined && refusedCalls.has(e.tool_use_id))
+}
 
 /**
  * Keeps a call's wait before it reached its server when it came to a second or more: the steps timed, the guard's check
  * before them, and the rest as `other`. Bookkeeping: never awaited by the call.
  */
-async function keepWait($: EngineInterface, tool: string, from: number | undefined, steps: Step[], id: string | undefined): Promise<void> {
-  const checked = id === undefined ? undefined : staleChecks.get(id)
-  if (id !== undefined) staleChecks.delete(id)
+async function keepWait($: EngineInterface, tool: string, from: number | undefined, steps: Step[]): Promise<void> {
   const to = await quietly(() => $.clock.now())
-  const wait = waitOf(tool, from, to, checked, steps)
+  const wait = waitOf(tool, from, to, steps)
   if (!wait) return
   const kept = keptTimings(await quietly(() => $.store.get(TIMINGS_KEY)), wait)
   await quietly(() => $.store.set(TIMINGS_KEY, kept))

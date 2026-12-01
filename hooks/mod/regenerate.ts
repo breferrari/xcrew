@@ -5,9 +5,11 @@ import { joined } from './format'
 /**
  * Builds after a manifest edit. The generated project changes only when the generator runs again, so a build before
  * that builds the project as it was, and its errors don't say why. Tuist rewrites only the files whose content changed,
- * so file times can't tell a stale project from a current one (docs/findings.md): the mark comes from what this
- * session did. The first build after an edit is refused once; the next goes through, since the person may have
- * regenerated in their own terminal, which the mod can't see.
+ * so the project's file times can't tell a stale project from a current one (docs/findings.md): the mark comes from
+ * what this session did. A Tuist app also has a generate stamp, which every generate moves, so a generate the mod
+ * doesn't see, from a project's own pre-build hook or the person's terminal, clears the mark too. The decision is made
+ * when Claude Code checks the call, after those hooks ran. The first build after an edit is refused once; the next goes
+ * through, since an app without a stamp may have been generated where the mod can't see.
  */
 
 /** What Claude reads after editing a manifest. */
@@ -58,14 +60,21 @@ export function marksOf(stale: StaleProject | null | undefined): readonly Mark[]
  * The marks after an edit to an app's manifests: one per app, and a build refused again for it. Of two commands for
  * the app, the one that holds the other stays, so an install a dependency edit needs isn't lost to a later edit. The
  * mark keeps each edited file's hash from before its first edit since the last generate (`before`, null when it couldn't
- * be read), so an edit undone can be told.
+ * be read), so an edit undone can be told, and the app's generate stamp as this edit read it, so only a generate after
+ * the latest edit clears it.
  */
-export function marked(stale: StaleProject | null, mark: { app: string; generate: string }, file?: { path: string; before: string | null }): StaleProject {
+export function marked(stale: StaleProject | null, mark: { app: string; generate: string; stamp?: string }, file?: { path: string; before: string | null }): StaleProject {
   const earlier = marksOf(stale).find(other => other.app === mark.app)
   const generate = earlier?.generate.includes(mark.generate) ? earlier.generate : mark.generate
   // An earlier edit without its hash, as an older mod marked one, can't be told undone: nor can the mark, whatever follows.
   const files = earlier && !earlier.files ? (file ? { [file.path]: null } : {}) : { ...(file && { [file.path]: file.before }), ...earlier?.files }
-  const kept = { app: mark.app, generate, ...(Object.keys(files).length > 0 ? { files } : {}), ...(earlier?.wasRefused ? { wasRefused: true as const } : {}) }
+  const kept = {
+    app: mark.app,
+    generate,
+    ...(Object.keys(files).length > 0 ? { files } : {}),
+    ...(mark.stamp === undefined ? {} : { stamp: mark.stamp }),
+    ...(earlier?.wasRefused ? { wasRefused: true as const } : {}),
+  }
   return { marks: [...marksOf(stale).filter(other => other.app !== mark.app), kept], refused: false }
 }
 
@@ -95,11 +104,20 @@ export function refused(stale: StaleProject | null): StaleProject | null {
 }
 
 /**
- * The stale project without the marks found undone, as they were when read: a mark changed since, by an edit meanwhile,
- * stays. Null when none is left.
+ * Whether an app was generated since its mark's latest edit: its stamp, `now` giving the stamps read now, moved from
+ * the one that edit read. An app without a stamp, then or now, tells nothing, and neither does one still empty.
  */
-export function withoutUndone(stale: StaleProject | null, undone: readonly Mark[]): StaleProject | null {
-  const same = (mark: Mark) => undone.some(gone => JSON.stringify(gone) === JSON.stringify(mark))
+export function isGeneratedSince(mark: Mark, now: Readonly<Record<string, string | undefined>>): boolean {
+  const stamp = now[mark.app]
+  return mark.stamp !== undefined && stamp !== undefined && stamp !== '' && stamp !== mark.stamp
+}
+
+/**
+ * The stale project without the marks found undone or generated since, as they were when read: a mark changed since, by
+ * an edit meanwhile, stays. Null when none is left.
+ */
+export function withoutMarks(stale: StaleProject | null, gone: readonly Mark[]): StaleProject | null {
+  const same = (mark: Mark) => gone.some(other => JSON.stringify(other) === JSON.stringify(mark))
   const left = marksOf(stale).filter(mark => !same(mark))
   return left.length > 0 && stale ? { ...stale, marks: left } : null
 }
