@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A long failing test run whose middle Claude Code cut, heading and all, now reaches Claude without its passing tests, counted in one line, as a shorter one does.
+
+## Unreleased
+
 - A build after a manifest edit in a Tuist project is no longer refused when the project was generated since, by a pre-build hook of the project's own or in your terminal: xcrew now sees any generate, not only one Claude ran. Before, Claude ran the generate again, so one edit could cost two or three.
 - A build that another plugin or the project's own pre-build hook refuses is no longer recorded as a failed run, with a report and a red line on the band: it never ran.
 - A run through Xcode that launched the app still shows as passed if a later Xcode reports the app's process id as text rather than a number. A session started in a folder without its own `.git` no longer searches its subfolders to name the app's scheme, as the rest of the session's opening note already didn't.
