@@ -6,8 +6,13 @@ struct AppScheme: Sendable {
     /// Whether a regenerate resets Xcode's selection: Tuist's does, the only generator it's recorded for.
     let resetsOnRegenerate: Bool
 
-    /// The config's `app` profile's scheme; nil without one, as the project's own schemes aren't read for it. `layout` is
-    /// the caller's, walked as far as its reach allows.
+    /// The config's `app` profile's scheme; nil without one, as the project's own schemes aren't read for it. Read while
+    /// an Xcode tool is in use, so its generator is looked for below the root in any folder.
+    static func of(_ project: Project) -> AppScheme? {
+        of(project, layout: project.layout(.anywhereButHome))
+    }
+
+    /// As `of(_:)`, with the generator read from the caller's `layout`, walked as far as its reach allows.
     static func of(_ project: Project, layout: ProjectLayout) -> AppScheme? {
         project.scheme(ofProfile: "app").map { AppScheme(name: $0, resetsOnRegenerate: layout.generator?.generator == .tuist) }
     }

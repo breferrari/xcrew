@@ -14,8 +14,7 @@ import XcrewTestSupport
     }
 
     @Test func theAppProfilesSchemeIsNamed() {
-        let shell = Self.project(appProfile: "Shell")
-        #expect(AppScheme.of(shell, layout: shell.layout(.anywhereButHome))?.name == "Shell")
+        #expect(AppScheme.of(Self.project(appProfile: "Shell"))?.name == "Shell")
     }
 
     /// The project's own schemes aren't read: only the `app` profile names one.
@@ -23,9 +22,9 @@ import XcrewTestSupport
         let project = Self.project(appProfile: nil)
         project.writePBXProj(["App": "application"])
         project.writeScheme("App", building: ["App"], launching: "App")
-        #expect(AppScheme.of(project, layout: project.layout(.anywhereButHome)) == nil)
+        #expect(AppScheme.of(project) == nil)
         try? FileManager.default.removeItem(at: project.mobileBuildMCPConfig)
-        #expect(AppScheme.of(project, layout: project.layout(.anywhereButHome)) == nil)
+        #expect(AppScheme.of(project) == nil)
     }
 
     @Test func theNotesSayWhatRunProjectRunsAndOfferTheSwitch() {
@@ -39,9 +38,9 @@ import XcrewTestSupport
         let tuist = Self.project(), xcodeGen = Self.project(), plain = Self.project()
         tuist.write("import ProjectDescription\n", to: "Tuist.swift")
         xcodeGen.write("name: App\n", to: "project.yml")
-        #expect(AppScheme.of(tuist, layout: tuist.layout(.anywhereButHome))?.resetsOnRegenerate == true)
-        #expect(AppScheme.of(xcodeGen, layout: xcodeGen.layout(.anywhereButHome))?.resetsOnRegenerate == false)
-        #expect(AppScheme.of(plain, layout: plain.layout(.anywhereButHome))?.resetsOnRegenerate == false)
+        #expect(AppScheme.of(tuist)?.resetsOnRegenerate == true)
+        #expect(AppScheme.of(xcodeGen)?.resetsOnRegenerate == false)
+        #expect(AppScheme.of(plain)?.resetsOnRegenerate == false)
     }
 
     @Test func aGeneratedProjectsNotesSayARegenerateResetsTheSelection() {
