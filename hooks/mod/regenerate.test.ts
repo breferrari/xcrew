@@ -120,6 +120,21 @@ test('a generate before an unseen undo of a refused edit is no sign the app is c
   expect(refused).toContain(APPS.b.generate)
 })
 
+/** Let through after a refusal, a build that something else then refuses still never ran. */
+test('a build let through after a refusal and then refused below the mod keeps no run', async ($, on) => {
+  const calls = tuistProject(on)
+  let refusesBelow = false
+  on('tool.check', () => (refusesBelow ? { decision: 'deny', reason: 'not on this machine' } : { decision: 'allow' }))
+  await editManifest($)
+  expect((await build($)).deny).toContain(GENERATE)
+  refusesBelow = true
+  const result = await build($)
+  expect(String(result.text)).toContain('not on this machine')
+  // It never ran, so nothing says it ran without the generate.
+  expect(contextOf(result)).not.toContain('ran without')
+  expect(calls.some(call => call.args[0] === 'report')).toBe(false)
+})
+
 /** A refused build never ran: it has no report, outcome or time to keep. */
 test('a refused build asks the CLI for no report', async ($, on) => {
   const calls = tuistProject(on)

@@ -23,7 +23,10 @@ test('a build a permission rule or another plugin refuses when Claude Code check
   on('tool.check', () => ({ decision: 'deny', reason: 'not on this machine' }))
   on('tool.call', () => ({ result: {}, text: 'done' }))
   const result = await callTool($, BUILD)
-  expect(result.deny).toContain('not on this machine')
+  // Claude reads Claude Code's own refusal, not one in xcrew's name.
+  expect(result.deny).toBeUndefined()
+  expect(result.isError).toBe(true)
+  expect(String(result.text)).toContain('not on this machine')
   expect(calls.some(call => call.args[0] === 'report')).toBe(false)
 })
 
@@ -33,7 +36,9 @@ test('a build the project\'s own PreToolUse hook blocks keeps no run', async ($,
   const calls = stubCli(on, { project: () => ({ isGenerated: false }) })
   const blocked = `PreToolUse:${BUILD} hook error: [bash "$CLAUDE_PROJECT_DIR/.claude/hooks/prebuild.sh"]: a package host is unreachable`
   on('tool.call', () => ({ isError: true, result: `Error: ${blocked}`, text: blocked }))
-  await callTool($, BUILD)
+  const result = await callTool($, BUILD)
+  expect(result.deny).toBeUndefined()
+  expect(result.text).toBe(blocked)
   expect(calls.some(call => call.args[0] === 'report')).toBe(false)
 })
 
