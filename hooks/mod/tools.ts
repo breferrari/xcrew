@@ -210,12 +210,16 @@ export function generatedPart(path: string): string {
 }
 
 /**
- * Whether a call's error is Claude Code's for a call a `PreToolUse` hook blocked (exit 2): `PreToolUse:<tool> hook error: `,
- * as docs/findings.md records it (*A generate the mod doesn't see*).
+ * Whether a call's error is Claude Code's for a call refused before it ran: one a `PreToolUse` hook blocked, by exit 2
+ * or a JSON deny, or one another plugin refused at the check, as docs/findings.md records them (*A generate the mod
+ * doesn't see*).
  */
 export function blockedBeforeRunning(text: string): boolean {
-  return PRETOOLUSE_BLOCK.test(text)
+  return PRETOOLUSE_BLOCK.test(text) || PLUGIN_REFUSAL.test(text)
 }
 
 /** The start of Claude Code's error for a call a `PreToolUse` hook blocked. */
 const PRETOOLUSE_BLOCK = /^PreToolUse:\S+ hook error: /
+
+/** The start of Claude Code's error for a call a plugin refused at the check. */
+const PLUGIN_REFUSAL = /^Permission to use \S+ denied by plugins? /

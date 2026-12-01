@@ -119,7 +119,7 @@ export const register: Register = on => {
     }
     if (call === undefined) return next(e)
     // The marks go once the call has run (`tool.call`), not here: something below may still refuse it.
-    checked.set(call, { letThrough: generates, seesGenerates: marksOf(stale).every(mark => mark.stamp !== undefined) })
+    checked.set(call, { letThrough: generates, marks: marksOf(stale) })
     return next(e)
   }).catch(async ($, e, next) => next(e))
   // A call the check let through without a generate says so once it ran.
@@ -130,9 +130,9 @@ export const register: Register = on => {
     })
     const verdict = takeVerdict(e.tool_use_id, 'letThrough')
     if (!verdict || result.deny !== undefined) return result
-    // It ran without the generate: the marks go, but one an edit left meanwhile, not yet refused for, stays.
-    await markStale($, current => (current?.refused ? null : current))
-    return withContext(result, letThroughNote(verdict.letThrough, verdict.seesGenerates))
+    // It ran without the generate: the marks it ran without go, and one an edit left or changed meanwhile stays.
+    await markStale($, current => withoutMarks(current, verdict.marks))
+    return withContext(result, letThroughNote(verdict.letThrough, verdict.marks.every(mark => mark.stamp !== undefined)))
   }).catch(async ($, e, next) => next(e))
   // The session's first MobileBuildMCP build or test says to offer setup while there's no scheme to build with. The mark
   // is set before the call, so calls started together ask once; a call refused before it ran gives it back, as the
@@ -1208,7 +1208,7 @@ function takeHandedUp(id: string | undefined): ToolCallResult | undefined {
 }
 
 /** A call's verdict when Claude Code checked it: refused by the stale-project check, with its reason, or by something else there; or let through by that check without a generate. */
-type Verdict = { refused: string } | { refusedElsewhere: true } | { letThrough: readonly string[]; seesGenerates: boolean }
+type Verdict = { refused: string } | { refusedElsewhere: true } | { letThrough: readonly string[]; marks: readonly Mark[] }
 
 /** Drops a call's verdict, as when the call ended without its hooks reading it. */
 function forgetVerdict(id: string | undefined): void {

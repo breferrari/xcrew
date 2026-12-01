@@ -50,3 +50,14 @@ test('a build that failed on its own is still reported', async ($, on) => {
   await callTool($, BUILD)
   expect(calls.some(call => call.args[0] === 'report')).toBe(true)
 })
+
+/** Claude Code's text for a call another plugin refused at the check, as docs/findings.md records it: a plugin ahead of xcrew may refuse it before xcrew's check runs. */
+test('a build another plugin refused before xcrew could check it keeps no run', async ($, on) => {
+  timed(on)
+  const calls = stubCli(on, { project: () => ({ isGenerated: false }) })
+  const refused = `Permission to use ${BUILD} denied by plugins other: not on this machine`
+  on('tool.call', () => ({ isError: true, result: `Error: ${refused}`, text: refused }))
+  const result = await callTool($, BUILD)
+  expect(result.text).toBe(refused)
+  expect(calls.some(call => call.args[0] === 'report')).toBe(false)
+})
