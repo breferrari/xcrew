@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- A run through Xcode that launched the app still shows as passed if a later Xcode reports the app's process id as text rather than a number. A session started in a folder that isn't a git repository no longer searches its subfolders to name the app's scheme.
+- A run through Xcode that launched the app still shows as passed if a later Xcode reports the app's process id as text rather than a number. A session started in a folder without its own `.git` no longer searches its subfolders to name the app's scheme, as the rest of the session's opening note already didn't.
 
 ## 0.18.2 — 2026-12-01
 
