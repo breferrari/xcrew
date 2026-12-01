@@ -88,22 +88,29 @@ export const register: Register = on => {
     const stale = dropped?.stale ?? null
     const generates = marksOf(stale).map(mark => mark.generate)
     if (!stale || generates.length === 0) return next(e)
+    // A query with no call behind it is answered as the call would be, and changes nothing.
+    const call = e.tool_use_id
     if (!stale.refused) {
-      // Refused only once the mark says so: a refusal it can't record would repeat for good.
-      if (!(await markStale($, refused))) return next(e)
       const offersRetry = marksOf(stale).some(mark => mark.stamp === undefined)
       const reason = dropped && dropped.undoneAfterRefusal.length > 0 ? refusalAfterUndo(generates) : refusal(generates, offersRetry)
-      if (e.tool_use_id) checked.set(e.tool_use_id, { refused: reason })
+      if (call === undefined) return { decision: 'deny', reason }
+      // Refused only once the mark says so: a refusal it can't record would repeat for good.
+      if (!(await markStale($, refused))) return next(e)
+      checked.set(call, { refused: reason })
       return { decision: 'deny', reason }
     }
+    if (call === undefined) return next(e)
     // An edit meanwhile left a mark not yet refused for, which stays.
     await markStale($, current => (current?.refused ? null : current))
-    if (e.tool_use_id) checked.set(e.tool_use_id, { letThrough: generates })
+    checked.set(call, { letThrough: generates })
     return next(e)
   }).catch(async ($, e, next) => next(e))
   // A call the check let through without a generate says so once it ran.
   on('tool.call', { tool: MCP_TOOL }, async ($, e, next) => {
-    const result = await next(e)
+    const result = await next(e).catch((error: unknown) => {
+      forgetVerdict(e.tool_use_id)
+      throw error
+    })
     const verdict = takeVerdict(e.tool_use_id, 'letThrough')
     return verdict && result.deny === undefined ? withContext(result, letThroughNote(verdict.letThrough)) : result
   }).catch(async ($, e, next) => next(e))
@@ -162,7 +169,7 @@ export const register: Register = on => {
       // Not timed, but its answer may say what the next build will use.
       const result = await next(e)
       const forwarded = forwardedTool(parsed, e as unknown as Record<string, unknown>)
-      if (forwarded) lost(forwarded)
+      if (forwarded && result.deny === undefined) lost(forwarded)
       // MobileBuildMCP answers its session tools in text, which the CLI reads.
       else if (observe(parsed, result.text ?? '').needsReading) await quietly(async () => observeSession(sessionOf(await answer($, ['session'], result.text ?? ''))))
       // A call that failed may have a way around it, which the CLI names: an Xcode MCP call whose connection closed, or a
@@ -217,7 +224,9 @@ export const register: Register = on => {
     let measuredFrom = writesLog ? undefined : started
     let following: Following = {}
     const by = await step('agentDescription', () => quietly(() => agentDescription($, e.agentId)))
-    if (usesBand && started !== undefined) await step('startRun', () => quietly(() => startRun($, { tool: name, target, startedAt: started, ...(usual === undefined ? {} : { usual }), ...(measuredFrom === undefined ? {} : { measuredFrom }), ...(by === undefined ? {} : { by }) })))
+    // What the band showed before, put back if this call is refused before it runs: a refusal comes from below this hook.
+    let shownBefore: BandRun | null = null
+    if (usesBand && started !== undefined) await step('startRun', () => quietly(() => update($, runState, run => ((shownBefore = run ?? null), { tool: name, target, startedAt: started, ...(usual === undefined ? {} : { usual }), ...(measuredFrom === undefined ? {} : { measuredFrom }), ...(by === undefined ? {} : { by }) }))))
     // Moved to the background, the call answers with a handle while its run goes on: its log is followed until it ends.
     let inBackground = false
     const readPhase = async (since: number): Promise<Phase> => {
@@ -296,9 +305,10 @@ export const register: Register = on => {
     try {
     const ended = await quietly(() => $.clock.now())
     if (started === undefined || ended === undefined) return result
-    // A denied call never ran: it has no outcome to show and no time that says how long a run takes.
+    // A denied call never ran: it has no outcome to show and no time that says how long a run takes, and the band shows
+    // what it showed before, unless another run has started since.
     if (result.deny !== undefined) {
-      if (usesBand) await quietly(() => update($, runState, () => null))
+      if (usesBand) await quietly(() => update($, runState, run => (run?.startedAt === started ? shownBefore : run)))
       return result
     }
 
@@ -519,9 +529,13 @@ export const register: Register = on => {
   // Registered last, so it's innermost: a call the stale-project check refused comes back from Claude Code as its own
   // permission error, and every hook above reads it as the refusal it is, a call that never ran.
   on('tool.call', { tool: MCP_TOOL }, async ($, e, next) => {
-    const result = await next(e)
+    const result = await next(e).catch((error: unknown) => {
+      forgetVerdict(e.tool_use_id)
+      throw error
+    })
+    // Claude Code's permission error, never a result of a call that ran: a check above this one may have let it through.
     const verdict = takeVerdict(e.tool_use_id, 'refused')
-    return verdict ? { deny: verdict.refused } : result
+    return verdict && result.isError === true ? { deny: verdict.refused } : result
   }).catch(async ($, e, next) => next(e))
 }
 
@@ -932,11 +946,6 @@ function afterSetup($: EngineInterface): void {
   void quietly(() => loadProblems($))
 }
 
-/** A run has the band while it shows; the problems wait beneath it. */
-function startRun($: EngineInterface, run: BandRun): Promise<unknown> {
-  return update($, runState, () => run)
-}
-
 /**
  * Asks the CLI to drop this checkout's finished test-run bundles, which it does only once setup recorded that choice
  * (`xcrew tidy`). Deleting several gigabytes takes a moment, so it's never awaited, and one runs at a time.
@@ -1161,6 +1170,11 @@ const checked = new Map<string, Verdict>()
 
 /** A call's verdict from the stale-project check. */
 type Verdict = { refused: string } | { letThrough: readonly string[] }
+
+/** Drops a call's verdict, as when the call ended without its hooks reading it. */
+function forgetVerdict(id: string | undefined): void {
+  if (id !== undefined) checked.delete(id)
+}
 
 /** The call's verdict of that kind, taken out of `checked`, or none. */
 function takeVerdict<Kind extends 'refused' | 'letThrough'>(id: string | undefined, kind: Kind): Extract<Verdict, Record<Kind, unknown>> | undefined {

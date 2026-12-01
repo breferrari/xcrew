@@ -1,22 +1,31 @@
 import Foundation
 
-/// What says a Tuist app was generated since a moment, whoever ran the generate: the time of its workspace's
-/// `WorkspaceSettings.xcsettings`, which every `tuist generate` writes anew, even when the manifests didn't change
-/// (docs/findings.md, *When a generated project is stale*). The mod reads it at a manifest edit and again before a build.
+/// What says a Tuist app was generated since a moment, whoever ran the generate: every `tuist generate` writes its
+/// workspace's shared settings and every shared scheme anew, even when the manifests didn't change (docs/findings.md,
+/// *When a generated project is stale*). The mod reads it at a manifest edit and again before a build.
 public enum GenerateStamp {
-    /// The settings file a generate writes, inside a workspace bundle.
-    static let settings = "xcshareddata/WorkspaceSettings.xcsettings"
-
     /// The stamp of the Tuist app in `app`, its folder from the root (empty or `.` for the root): the newest of its
-    /// workspaces' settings times, in seconds since 1970; empty when it has none yet. Nil for any other app: nothing
+    /// workspaces' generate times, in seconds since 1970; empty when it has none yet. Nil for any other app: nothing
     /// records what an XcodeGen generate writes each time.
     public static func of(app: String, in project: Project) -> String? {
         let folder = app.isEmpty || app == "." ? project.root : project.root.appending(path: app)
-        guard ProjectLayout.tuistMarkers.contains(where: { FileManager.default.fileExists(atPath: folder.appending(path: $0).path) }) else { return nil }
         let entries = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        let times = entries.filter { Project.isXcodeWorkspace($0.lastPathComponent) }.compactMap { workspace in
-            (try? workspace.appending(path: settings).resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-        }
-        return times.max().map { String($0.timeIntervalSince1970) } ?? ""
+        let layout = project.layout(.repository)
+        guard entries.contains(where: { layout.isTuistManifest($0, countsByName: true) }) else { return nil }
+        return entries.filter { Project.isXcodeWorkspace($0.lastPathComponent) }.compactMap(generated).max().map { String($0.timeIntervalSince1970) } ?? ""
+    }
+
+    /// When a generate last wrote `workspace`: the oldest of the shared files every generate writes, its settings and its
+    /// shared schemes, so one written alone, as Xcode saves its settings or a scheme, doesn't move it. None without settings.
+    static func generated(_ workspace: URL) -> Date? {
+        let shared = workspace.appending(path: "xcshareddata")
+        guard let settings = modified(shared.appending(path: "WorkspaceSettings.xcsettings")) else { return nil }
+        let schemes = (try? FileManager.default.contentsOfDirectory(at: shared.appending(path: "xcschemes"), includingPropertiesForKeys: nil)) ?? []
+        return ([settings] + schemes.filter { $0.pathExtension == "xcscheme" }.compactMap(modified)).min()
+    }
+
+    /// A file's modification time, or none when it can't be read.
+    static func modified(_ file: URL) -> Date? {
+        (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
     }
 }

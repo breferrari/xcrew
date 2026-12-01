@@ -53,6 +53,14 @@ test('the refusal is decided when Claude Code checks the call, after the project
   expect(checked).toEqual({ decision: 'deny', reason: expect.stringContaining(`\`${GENERATE}\``) })
 })
 
+/** A query of the check, with no call behind it, is answered and changes nothing: the build that follows is still refused. */
+test('a check with no call behind it uses up no refusal', async ($, on) => {
+  tuistProject(on)
+  await editManifest($)
+  expect(await checkTool($, 'mcp__plugin_xcrew_MobileBuildMCP__build_sim', {}, null)).toEqual({ decision: 'deny', reason: expect.stringContaining(GENERATE) })
+  expect((await build($)).deny).toContain(GENERATE)
+})
+
 /** A generate the mod doesn't see, as a project's own pre-build hook or the person's terminal runs, moves the app's stamp. */
 test('a generate the mod did not see since the edit lets the build run, with no note', async ($, on) => {
   const generated = { stamp: '1577836800.5' }

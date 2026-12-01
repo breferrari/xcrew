@@ -26,9 +26,12 @@ export function callTool($: Engine, tool: string, args: Record<string, unknown> 
   return $.tool.call({ tool, ...args } as unknown as ToolCallArgs)
 }
 
-/** Asks Claude Code's check of a call to a tool by its full name, as it runs after the PreToolUse hooks; untyped as `callTool` is. */
-export function checkTool($: Engine, tool: string, input: Record<string, unknown> = {}, toolUseId = 'checked'): ReturnType<Engine['tool']['check']> {
-  return $.tool.check({ tool, input, tool_use_id: toolUseId } as unknown as Parameters<Engine['tool']['check']>[0])
+/**
+ * Asks Claude Code's check of a call to a tool by its full name, as it runs after the PreToolUse hooks; untyped as
+ * `callTool` is. With `toolUseId` null, a query with no call behind it, as a plugin may ask.
+ */
+export function checkTool($: Engine, tool: string, input: Record<string, unknown> = {}, toolUseId: string | null = 'checked'): ReturnType<Engine['tool']['check']> {
+  return $.tool.check({ tool, input, ...(toolUseId === null ? {} : { tool_use_id: toolUseId }) } as unknown as Parameters<Engine['tool']['check']>[0])
 }
 
 /** The value given after `option` in a CLI call's arguments, or none when the option isn't there. */

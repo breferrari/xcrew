@@ -39,6 +39,32 @@ import XcrewTestSupport
         #expect(GenerateStamp.of(app: ".", in: project) == "1577836800.0")
     }
 
+    /// Sets a shared file's time, as a generate or Xcode writing it alone would.
+    static func touch(_ project: Project, _ path: String, at seconds: TimeInterval) {
+        if !FileManager.default.fileExists(atPath: project.root.appending(path: path).path) { project.write("<Scheme/>\n", to: path) }
+        try! FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: seconds)], ofItemAtPath: project.root.appending(path: path).path)
+    }
+
+    /// A generate writes the settings and every shared scheme; Xcode saving one of them alone isn't a generate.
+    @Test func aSharedFileWrittenAloneDoesNotMoveTheStamp() {
+        let project = Self.tuist()
+        project.writeWorkspaceSettings(in: "ios/App.xcworkspace", at: 1_577_836_800)
+        Self.touch(project, "ios/App.xcworkspace/xcshareddata/xcschemes/App.xcscheme", at: 1_577_836_800)
+        #expect(GenerateStamp.of(app: "ios", in: project) == "1577836800.0")
+        Self.touch(project, "ios/App.xcworkspace/xcshareddata/xcschemes/App.xcscheme", at: 1_577_836_900)
+        #expect(GenerateStamp.of(app: "ios", in: project) == "1577836800.0")
+        project.writeWorkspaceSettings(in: "ios/App.xcworkspace", at: 1_577_837_000)
+        #expect(GenerateStamp.of(app: "ios", in: project) == "1577836900.0")
+    }
+
+    /// Tuist's root manifest counts by its name, as the layout counts it, without `Tuist.swift` or `Tuist/`.
+    @Test func anAppWithOnlyARootProjectManifestHasAStamp() {
+        let project = Project.temporary()
+        project.write("import ProjectDescription\n", to: "Project.swift")
+        project.writeWorkspaceSettings(in: "App.xcworkspace", at: 1_577_836_800)
+        #expect(GenerateStamp.of(app: "", in: project) == "1577836800.0")
+    }
+
     /// Nothing records what an XcodeGen generate writes each time, so its apps have none.
     @Test func anXcodeGenAppHasNoStamp() {
         let project = Project.temporary()
