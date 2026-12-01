@@ -158,6 +158,24 @@ func failingRunText(passing: Int) -> String {
         #expect(!compact.contains("test_case20"))
     }
 
+    /// Claude Code may cut a long result where the list's heading was, along with the failures above it, which xcrew then
+    /// writes back from the bundle below the list: the passing tests after the cut are counted all the same.
+    @Test func aListWhoseHeadingClaudeCodeCutIsCountedWhole() {
+        let text = (["🧪 Test", "", "Warnings (1):", "", "  ⚠ unused variable in /work/App/Sources/Feature/Desig", "", "... [33393 characters truncated] ...", "", "elTests/test_partial() (0.003s)"]
+            + (0..<40).map { "  ✅ FormatterTests/test_case\($0)() (0.001s)" }
+            + ["  ❌ FormatterTests/test_symbol() (0.010s)", "  ⏭️ FormatterTests/test_skipped() (0.000s)", "      skipped: waiting on the new API", "",
+               "Test Failures (1):", "", #"  ✗ FormatterTests / test_symbol(): XCTAssertEqual failed: ("4") is not equal to ("3")"#, "",
+               "❌ 1 test failed, 41 passed, 1 skipped (⏱️ 65.0s)"])
+            .joined(separator: "\n")
+        #expect(ToolOutput(text: text, server: .mobileBuildMCP).compactTestText == [
+            "🧪 Test", "", "Warnings (1):", "", "  ⚠ unused variable in /work/App/Sources/Feature/Desig", "", "... [33393 characters truncated] ...", "",
+            "Test Results:", "  (41 passing tests left out: the run's result bundle lists them; failing tests are listed in full below)",
+            "  ⏭️ FormatterTests/test_skipped() (0.000s)", "      skipped: waiting on the new API", "",
+            "Test Failures (1):", "", #"  ✗ FormatterTests / test_symbol(): XCTAssertEqual failed: ("4") is not equal to ("3")"#, "",
+            "❌ 1 test failed, 41 passed, 1 skipped (⏱️ 65.0s)",
+        ].joined(separator: "\n"))
+    }
+
     @Test func skippedTestsKeepTheirLinesAndReasons() {
         let withSkip = failingRunText(passing: 40).replacingOccurrences(of: "  ❌ FormatterTests/test_symbol() (0.010s)", with: "  ⏭️ FormatterTests/test_skipped() (0.000s)\n      skipped: waiting on the new API\n  ❌ FormatterTests/test_symbol() (0.010s)")
         #expect(ToolOutput(text: withSkip, server: .mobileBuildMCP).compactTestText?.contains("  (40 passing tests left out: the run's result bundle lists them; failing tests are listed in full above)\n  ⏭️ FormatterTests/test_skipped() (0.000s)\n      skipped: waiting on the new API\n\n❌") == true)

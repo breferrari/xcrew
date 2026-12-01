@@ -259,9 +259,11 @@ struct MobileText: Sendable {
     /// This keeps the failures, the failing and skipped tests' lines and the summary, and counts the
     /// passing ones. Nil when the list is short or the text is another shape.
     func compacted() -> MobileText? {
-        guard header.map({ MobileBuildMCPLine.isTestHeader($0.text) }) == true, let start = testResultsStart else { return nil }
-        // The list runs to the summary line; a blank line inside it is where Claude Code cut a long one.
-        let summary = lines.indices.first { $0 > start && lines[$0].isSummary }
+        guard header.map({ MobileBuildMCPLine.isTestHeader($0.text) }) == true, let start = testResultsStart ?? cutListStart else { return nil }
+        let headingWasCut = testResultsStart == nil
+        // The list runs to the summary line, or to the Test Failures xcrew writes back below it when Claude Code cut the
+        // section above; a blank line inside it is where Claude Code cut a long one.
+        let summary = lines.indices.first { $0 > start && (lines[$0].isSummary || lines[$0].isHeading(.testFailures)) }
         var end = summary ?? start + 1
         if summary == nil { while end < lines.count, !lines[end].isBlank { end += 1 } }
         while end > start + 1, lines[end - 1].isBlank { end -= 1 }
@@ -272,15 +274,17 @@ struct MobileText: Sendable {
         let passed = counts?.passed ?? listed
         // Failing tests are listed in full under Test Failures, while this list's ❌ lines come from the
         // parallel runners' log and can miss some, so only skipped tests (⏭️) keep their lines here.
-        let listedAbove = lines.contains { $0.isHeading(.testFailures) }
+        let failuresAt = lines.firstIndex { $0.isHeading(.testFailures) }
         let kept = section.filter { line in
             switch line.kind {
             case .skipped, .skipReason: true
-            default: !listedAbove && MobileBuildMCPLine.isFailed(line.text)
+            default: failuresAt == nil && MobileBuildMCPLine.isFailed(line.text)
             }
         }
-        let note = "  (\(passed) passing tests left out: the run's result bundle lists them" + (listedAbove ? "; failing tests are listed in full above)" : ")")
-        return MobileText(lines: Array(lines[...start]) + [Line(note)] + kept + Array(lines[end...]))
+        let whereFailures = failuresAt.map { "; failing tests are listed in full \($0 < start ? "above" : "below"))" } ?? ")"
+        let note = "  (\(passed) passing tests left out: the run's result bundle lists them" + whereFailures
+        let heading = headingWasCut ? [Line(""), Line("Test Results:")] : []
+        return MobileText(lines: Array(lines[...start]) + heading + [Line(note)] + kept + Array(lines[end...]))
     }
 
     /// A Test Failures section for failures the text doesn't list, as a repeated run's, before its Test Results or its
@@ -422,6 +426,14 @@ struct MobileText: Sendable {
 
     /// Where the Test Results section starts, nil when the text has none.
     var testResultsStart: Int? { lines.firstIndex(where: { $0.isHeading(.testResults) }) }
+
+    /// Where Claude Code cut a long result, `... [N characters truncated] ...`, when the cut took the Test Results
+    /// heading: passing tests follow it before the summary. Nil for any other cut.
+    var cutListStart: Int? {
+        guard let cut = lines.firstIndex(where: { $0.text.hasPrefix("... [") && $0.text.hasSuffix(" characters truncated] ...") }) else { return nil }
+        let after = lines[(cut + 1)...].prefix { !$0.isSummary && !$0.isHeading(.testFailures) }
+        return after.contains(where: \.isPassed) ? cut : nil
+    }
 
     /// With `showTestTiming`, a repeated run's Test Results list each test once for each of its runs: this lists each test
     /// once, a repeated one with its runs counted, as `✅ Suite/test(): passed 5 of 5 runs`. Nil when nothing repeats.
