@@ -401,8 +401,9 @@ import XcrewTestSupport
         let machineNotes: [String] = simulatorNotes + spaceNotes + [ProjectConfigCheck.legacyFolder("/work/App/.xcodebuildmcp"), ClosedConnection.note, UnsignedAgents.accepted, Why.prefix, CorruptModuleCache.fix(derivedData: nil), CorruptModuleCache.fix(derivedData: "/d"), MissingSimulator.explanation(missing: "iPhone 18")]
         let modTools: [String] = try Self.modTools.map { try toolDescription($0.constant, in: $0.file) }
         let regenerate = try text("hooks/mod/regenerate.ts")
-        let staleNotes: [String] = try [/export function editedNote[\s\S]*?\n}/, /export const UNDONE_NOTE = [^\n]*/, /export function refusal\([\s\S]*?\n}/, /export function refusalAfterUndo[\s\S]*?\n}/, /export function letThroughNote[\s\S]*?\n}/]
-            .map { String(try #require(regenerate.firstMatch(of: $0)).output) }
+        // Every note the stale-project guard exports, a function returning a string or a string constant, so a new one is read too.
+        let staleNotes = regenerate.matches(of: /export (?:function \w+\([^)]*\): string \{[\s\S]*?\n}|const [A-Z_]+ = "[^\n]*)/).map { String($0.output) }
+        #expect(staleNotes.count >= 5, "the stale notes are read from regenerate.ts")
         return briefing + runNotes + expectedFailureNotes.compactMap { $0 } + buildDatabase + toolErrors + xcodeNotes + machineNotes + modTools + staleNotes
     }
 

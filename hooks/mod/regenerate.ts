@@ -24,8 +24,8 @@ export function editedNote(generate: string): string {
 export function refusal(generates: readonly string[], offersRetry: boolean): string {
   return (
     `xcrew: the project's manifests changed since it was last generated, so this would build the project as it was. ` +
-    `Run ${listed(generates)} from the project's root, then try again.` +
-    (offersRetry ? ' If the person regenerated it already, try again: it goes through.' : '')
+    `It builds as the manifests are once ${listed(generates)} ${generates.length > 1 ? 'have' : 'has'} run from the project's root` +
+    (offersRetry ? '; if the person regenerated it already, the next try goes through.' : '.')
   )
 }
 
@@ -36,7 +36,7 @@ export function refusal(generates: readonly string[], offersRetry: boolean): str
 export function refusalAfterUndo(generates: readonly string[]): string {
   return (
     `xcrew: the manifest edit a build was refused for is undone, but the project may have been generated from that edit since, in the person's own terminal, so the generated project may still hold it. ` +
-    `Run ${listed(generates)} from the project's root, then try again. If it wasn't generated, try again: it goes through.`
+    `It builds as the manifests are once ${listed(generates)} ${generates.length > 1 ? 'have' : 'has'} run from the project's root; if it wasn't generated, the next try goes through.`
   )
 }
 

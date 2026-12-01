@@ -98,7 +98,7 @@ test('an app never generated before the edit counts as generated once it has a s
 test('a Tuist app with a generate stamp is refused with the command alone', async ($, on) => {
   tuistProject(on, [], {}, { stamp: '1577836800.5' })
   await editManifest($)
-  expect((await build($)).deny).toBe(`xcrew: the project's manifests changed since it was last generated, so this would build the project as it was. Run \`${GENERATE}\` from the project's root, then try again.`)
+  expect((await build($)).deny).toBe(`xcrew: the project's manifests changed since it was last generated, so this would build the project as it was. It builds as the manifests are once \`${GENERATE}\` has run from the project's root.`)
 })
 
 /**
@@ -133,6 +133,15 @@ test('after a manifest edit the first build is refused with the command that reg
   await editManifest($)
   const refused = await build($)
   expect(refused.deny).toContain(`\`${GENERATE}\``)
+})
+
+/** Without a stamp, a generate elsewhere goes unseen, so the refusal says the next try goes through. */
+test('an app without a generate stamp is refused with the retry it offers', async ($, on) => {
+  tuistProject(on)
+  await editManifest($)
+  expect((await build($)).deny).toBe(
+    `xcrew: the project's manifests changed since it was last generated, so this would build the project as it was. It builds as the manifests are once \`${GENERATE}\` has run from the project's root; if the person regenerated it already, the next try goes through.`,
+  )
 })
 
 test('a build MobileBuildMCP forwards to the Xcode MCP is refused after a manifest edit too', async ($, on) => {
@@ -178,7 +187,7 @@ test('a build held back after an undo says the edit was refused for, so a genera
   await undoEdit($)
   const refused = await build($)
   expect(refused.deny).toBe(
-    `xcrew: the manifest edit a build was refused for is undone, but the project may have been generated from that edit since, in the person's own terminal, so the generated project may still hold it. Run \`${GENERATE}\` from the project's root, then try again. If it wasn't generated, try again: it goes through.`,
+    `xcrew: the manifest edit a build was refused for is undone, but the project may have been generated from that edit since, in the person's own terminal, so the generated project may still hold it. It builds as the manifests are once \`${GENERATE}\` has run from the project's root; if it wasn't generated, the next try goes through.`,
   )
   expect((await build($)).deny).toBeUndefined()
 })
@@ -235,7 +244,6 @@ test('a second build without a generate goes through, says why, and the next one
   await build($)
   const second = await build($)
   expect(second.deny).toBeUndefined()
-  // A fact, as every note to Claude is: what ran without which command, and what that may mean.
   expect(contextOf(second)).toBe(
     `xcrew: this ran without \`${GENERATE}\` since a manifest edit, taken as regenerated where xcrew can't see, so it may have built the project as it was.`,
   )
@@ -245,7 +253,6 @@ test('a second build without a generate goes through, says why, and the next one
   expect(contextOf(third)).not.toContain(GENERATE)
 })
 
-/** A fact, not an instruction: a project's own hook or script may run the generate, which xcrew then sees by its stamp. */
 test('the edit itself says the generated project changes only once the command runs', async ($, on) => {
   tuistProject(on)
   const edited = await editManifest($)
