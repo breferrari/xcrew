@@ -235,17 +235,23 @@ test('a second build without a generate goes through, says why, and the next one
   await build($)
   const second = await build($)
   expect(second.deny).toBeUndefined()
-  expect(contextOf(second)).toContain(GENERATE)
+  // A fact, as every note to Claude is: what ran without which command, and what that may mean.
+  expect(contextOf(second)).toBe(
+    `xcrew: this ran without \`${GENERATE}\` since a manifest edit, taken as regenerated where xcrew can't see, so it may have built the project as it was.`,
+  )
   // The mark is gone: the person may have generated in their own terminal, which the mod can't see.
   const third = await build($)
   expect(third.deny).toBeUndefined()
   expect(contextOf(third)).not.toContain(GENERATE)
 })
 
-test('the edit itself says the generated project changes only after the command', async ($, on) => {
+/** A fact, not an instruction: a project's own hook or script may run the generate, which xcrew then sees by its stamp. */
+test('the edit itself says the generated project changes only once the command runs', async ($, on) => {
   tuistProject(on)
   const edited = await editManifest($)
-  expect(contextOf(edited)).toContain(`\`${GENERATE}\``)
+  expect(contextOf(edited)).toBe(
+    `xcrew: this is one of the project's manifests, so the generated project changes only once \`${GENERATE}\` runs from the project's root. A project's own hook or script may run it when a build starts.`,
+  )
 })
 
 test('a generate that succeeds clears the mark, so the build runs', async ($, on) => {
