@@ -19,7 +19,7 @@ export function editedNote(generate: string): string {
 export const UNDONE_NOTE = "xcrew: this edit puts the project's manifests back as the last generate read them, so the next build or test needs no generate."
 
 /** What Claude reads with the first build after a manifest edit when no generate was seen. */
-export function letThroughNote(generates: readonly string[]): string {
+export function unseenGenerateNote(generates: readonly string[]): string {
   return `xcrew: this ran without ${listed(generates)} after a manifest edit, taken as regenerated outside this session; if its errors name what the edit changed, run ${generates.length > 1 ? 'them' : 'it'}.`
 }
 

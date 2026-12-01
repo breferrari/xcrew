@@ -186,7 +186,7 @@ Every session in an Apple-platform project starts with this routing, plus anythi
 - **In a Tuist or XcodeGen project:** the Xcode MCP's `XcodeWrite` re-saves the whole generated `.pbxproj`, so Xcrew asks you before it runs, and points Claude at its own Write tool if you say no.
 - **Edits to what a generator writes:** before Claude edits a file inside a generated `.xcodeproj` or `.xcworkspace`, or in Tuist's `Derived` folder, Xcrew asks you: the next generate overwrites the edit. Say no, and Claude is told to edit the manifest instead, named, and the generate command to run. Where nobody can be asked, as in `claude -p`, the edit is refused with that reason.
 - **In a classic Xcode project:** it stays allowed, since that's how a new file joins its target.
-- **After Claude edits a manifest** (`Project.swift`, `Tuist.swift`, `project.yml` and the like): the edit's result names the command that regenerates the project, such as `tuist generate --no-open`. If no such command has succeeded in Claude's shell by the next build or test, or a run that builds first, that call still runs, and its result says so once. A regenerate in your own terminal, or in your project's own hook or script, doesn't show to xcrew.
+- **After Claude edits a manifest** (`Project.swift`, `Tuist.swift`, `project.yml` and the like): the edit's result names the command that regenerates the project, such as `tuist generate --no-open`. If none has succeeded in Claude's shell since the edit, the next build or test, or a run that builds first, says so once in its result. A regenerate in your own terminal, or in your project's own hook or script, isn't seen by xcrew.
 
 ### Setup and doctor
 

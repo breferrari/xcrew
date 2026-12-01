@@ -10,15 +10,16 @@ const DEPENDENCIES = '/work/App/ios/Tuist/Package.swift'
 /**
  * A Tuist project whose CLI names `GENERATE` for an edit to `MANIFEST` and nothing for any other file, and gives each
  * file's hash by how far edits have moved it: an edit from `a` to `b` or a Write moves it on, one from `b` to `a` back. Beneath
- * the mod, every tool answers, and a Bash command fails when `failing` holds it.
+ * the mod, every tool answers, a Bash command fails when `failing` holds it, a call is refused when `beneath.denies` says
+ * so, and a build waits on `beneath.building`.
  */
-function tuistProject(on: On, failing: string[] = [], hashes: { hold?: () => Promise<void> } = {}): CliCall[] {
+function tuistProject(on: On, failing: string[] = [], beneath: { hold?: () => Promise<void>; denies?: (tool: string) => boolean; building?: () => Promise<void> } = {}): CliCall[] {
   mock.store(on)
   const versions = new Map<string, number>()
   const hashArgument = (args: readonly string[]) => args[args.indexOf('--hash') + 1] ?? ''
   const calls = stubCli(on, {
     project: async args => {
-      if (args.includes('--hash')) await hashes.hold?.()
+      if (args.includes('--hash')) await beneath.hold?.()
       return {
         isGenerated: true,
         ...(args.includes('--manifest') && [MANIFEST, DEPENDENCIES].some(file => args.includes(file)) ? { generate: GENERATE, app: 'ios' } : {}),
@@ -26,7 +27,9 @@ function tuistProject(on: On, failing: string[] = [], hashes: { hold?: () => Pro
       }
     },
   })
-  on('tool.call', (_, e) => {
+  on('tool.call', async (_, e) => {
+    if (beneath.denies?.(e.tool)) return { deny: 'The person denied this call.' }
+    if (e.tool.endsWith('build_sim')) await beneath.building?.()
     if (e.tool === 'Bash' && failing.includes(e.command)) return { isError: true, result: 'Exit code 1', text: 'Exit code 1' }
     // An undo the edit tools don't see, as git makes one.
     if (e.tool === 'Bash' && e.command === RESTORE) versions.set(MANIFEST, 0)
@@ -47,6 +50,7 @@ test('a build MobileBuildMCP forwards to the Xcode MCP is noted after a manifest
   tuistProject(on)
   await editManifest($)
   const built = await callTool($, 'mcp__MobileBuildMCP__xcode_ide_call_tool', { remoteTool: 'BuildProject', arguments: '{}' })
+  expect(built.deny).toBeUndefined()
   expect(contextOf(built)).toContain(`\`${GENERATE}\``)
 })
 
@@ -88,7 +92,7 @@ test('an app with one of two edits undone is still noted', async ($, on) => {
  * An edit made while a build reads the hashes is kept: what was undone goes, not what the build read before. The undo is
  * one the edit tools don't see, so the build is what finds it.
  */
-test('an edit made while a build reads the hashes keeps its mark', async ($, on) => {
+test('an edit made while a build reads the hashes is noted on that build', async ($, on) => {
   let release = () => {}
   let reached = () => {}
   let holding = false
@@ -118,7 +122,7 @@ test('the first build after an edit runs, says why, and the next one runs plainl
   await editManifest($)
   const first = await build($)
   expect(first.deny).toBeUndefined()
-  expect(contextOf(first)).toContain(`\`${GENERATE}\``)
+  expect(contextOf(first)).toContain(`xcrew: this ran without \`${GENERATE}\` after a manifest edit, taken as regenerated outside this session; if its errors name what the edit changed, run it.`)
   // The mark is gone: the person may have generated in their own terminal, which the mod can't see.
   expect(contextOf(await build($))).not.toContain(GENERATE)
 })
@@ -214,6 +218,34 @@ test('running the app through the Xcode MCP builds it first, so it is noted once
   expect(contextOf(await callTool($, 'mcp__xcode__RunProject'))).toContain(GENERATE)
   await editManifest($)
   expect(contextOf(await callTool($, 'mcp__MobileBuildMCP__launch_app_sim'))).not.toContain(GENERATE)
+  expect(contextOf(await build($))).toContain(GENERATE)
+})
+
+/** Refused beneath the mod, as by a project's own hook or the person, the build said nothing: the next one carries the line. */
+test('a build refused beneath the mod keeps the mark, so the next build carries the line', async ($, on) => {
+  let denies = true
+  tuistProject(on, [], { denies: tool => denies && tool.endsWith('build_sim') })
+  await editManifest($)
+  const refused = await build($)
+  expect(refused.deny).toBe('The person denied this call.')
+  denies = false
+  expect(contextOf(await build($))).toContain(GENERATE)
+})
+
+test('an edit made while a build runs keeps its mark for the next build', async ($, on) => {
+  let release = () => {}
+  let reached = () => {}
+  let holding = true
+  const held = new Promise<void>(resolve => (release = resolve))
+  const running = new Promise<void>(resolve => (reached = resolve))
+  tuistProject(on, [], { building: () => (holding ? ((holding = false), reached(), held) : Promise.resolve()) })
+  await editManifest($)
+  const building = build($)
+  await running
+  await callTool($, 'Edit', { file_path: DEPENDENCIES, old_string: 'a', new_string: 'b' })
+  release()
+  expect(contextOf(await building)).toContain(GENERATE)
+  expect(contextOf(await build($))).toContain(GENERATE)
 })
 
 // MARK: Two Tuist apps in one repository
@@ -257,6 +289,16 @@ test('generating one app leaves the other\'s mark', async ($, on) => {
   await callTool($, 'Bash', { command: APPS.b.generate })
   const built = await build($)
   expect(contextOf(built)).toContain(APPS.a.generate)
+  expect(contextOf(built)).not.toContain(APPS.b.generate)
+})
+
+test('generating each app in turn clears both marks', async ($, on) => {
+  twoApps(on)
+  await editBoth($)
+  await callTool($, 'Bash', { command: APPS.b.generate })
+  await callTool($, 'Bash', { command: APPS.a.generate })
+  const built = await build($)
+  expect(contextOf(built)).not.toContain(APPS.a.generate)
   expect(contextOf(built)).not.toContain(APPS.b.generate)
 })
 

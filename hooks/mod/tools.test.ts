@@ -86,7 +86,7 @@ test('a generate counts only when its exit status is the command\'s, by any path
   }
 })
 
-test('only tools that build the project are held back after a manifest edit', () => {
+test('only tools that build the project are noted after a manifest edit', () => {
   const builds = (name: string) => {
     const tool = parseTool(name)
     return tool ? buildsProject(tool) : 'not an Xcode tool'

@@ -20,7 +20,7 @@ import { FailedReads } from './failedreads'
 import { average } from './format'
 import { decided, describedForGenerated, editQuestion, editRefusal, type Question, XCODE_WRITE_QUESTION, xcodeWriteRefusal } from './guard'
 import { mostSerious, noticed, visible, WARNING_FOR_MS } from './problems'
-import { afterGenerate, editedNote, isUndone, letThroughNote, marked, marksOf, UNDONE_NOTE, withoutMarks } from './regenerate'
+import { afterGenerate, editedNote, isUndone, marked, marksOf, UNDONE_NOTE, unseenGenerateNote, withoutMarks } from './regenerate'
 import { DURATIONS_PREFIX, drawsBand, endingOf, failedKey, type Following, historyKey, historyScopes, HISTORY, isStale, keepsScope, keyParts, labelOf, LONG_RUN_MS, logsKey, phaseStep, quietly, resultFor, SCOPE_PREFIXES, scopeKey, statusLine, storedScopes, testsKey, updatedKey, withContext } from './timing'
 import { drawsRow, rowOf } from './rows'
 import { keptTimings, type Step, TIMINGS_KEY, timingsText, waitOf } from './timings'
@@ -75,7 +75,8 @@ export const register: Register = on => {
     const described = await next(e)
     return (await isGeneratedProject($)) ? { ...described, description: describedForGenerated(described.description) } : described
   })
-  // After a manifest edit, the first call that builds the project carries a line naming the generate command, and the marks it read clear.
+  // After a manifest edit, the first call that builds the project carries a line naming the generate command, and
+  // clears the marks it read.
   on('tool.call', { tool: MCP_TOOL }, async ($, e, next) => {
     const parsed = parseTool(e.tool)
     const target = parsed && (forwardedTool(parsed, e as unknown as Record<string, unknown>) ?? parsed)
@@ -90,10 +91,12 @@ export const register: Register = on => {
     if (e.tool_use_id && checkedFrom !== undefined && checkedTo !== undefined) staleChecks.set(e.tool_use_id, checkedTo - checkedFrom)
     const marks = marksOf(dropped)
     if (marks.length === 0) return next(e)
+    const result = await next(e)
+    // A call refused beneath, by a project's own hook or the person, said nothing: its marks stay for the next.
+    if (result.deny !== undefined) return result
     // A mark an edit changed meanwhile stays.
     await markStale($, current => withoutMarks(current, marks))
-    const result = await next(e)
-    return result.deny === undefined ? withContext(result, letThroughNote(marks.map(mark => mark.generate))) : result
+    return withContext(result, unseenGenerateNote(marks.map(mark => mark.generate)))
   }).catch(async ($, e, next) => next(e))
   // The session's first MobileBuildMCP build or test says to offer setup while there's no scheme to build with. The mark
   // is set before the call, so calls started together ask once; the line is bookkeeping, so the call's result stands.
