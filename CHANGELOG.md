@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.18.2 — 2026-12-01
 
 - Device runs through Xcode now show as failed when they fail to build or launch, and Claude is told the app scheme your `app` profile names, so a regenerate that resets Xcode's selection doesn't leave it running a module.
 
