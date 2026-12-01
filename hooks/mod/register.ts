@@ -102,7 +102,7 @@ export const register: Register = on => {
     if (call === undefined) return next(e)
     // An edit meanwhile left a mark not yet refused for, which stays.
     await markStale($, current => (current?.refused ? null : current))
-    checked.set(call, { letThrough: generates })
+    checked.set(call, { letThrough: generates, seesGenerates: marksOf(stale).every(mark => mark.stamp !== undefined) })
     return next(e)
   }).catch(async ($, e, next) => next(e))
   // A call the check let through without a generate says so once it ran.
@@ -112,7 +112,7 @@ export const register: Register = on => {
       throw error
     })
     const verdict = takeVerdict(e.tool_use_id, 'letThrough')
-    return verdict && result.deny === undefined ? withContext(result, letThroughNote(verdict.letThrough)) : result
+    return verdict && result.deny === undefined ? withContext(result, letThroughNote(verdict.letThrough, verdict.seesGenerates)) : result
   }).catch(async ($, e, next) => next(e))
   // The session's first MobileBuildMCP build or test says to offer setup while there's no scheme to build with. The mark
   // is set before the call, so calls started together ask once; a call refused before it ran gives it back, as the
@@ -157,7 +157,7 @@ export const register: Register = on => {
     const after = await quietly(() => read($, staleState))
     const dropped = after ? await dropCurrent($, after, { stamps: false }) : undefined
     const isCleared = dropped !== undefined && !marksOf(dropped.stale).some(mark => mark.app === edit.app)
-    return withContext(result, isCleared ? UNDONE_NOTE : editedNote(edit.generate))
+    return withContext(result, isCleared ? UNDONE_NOTE : editedNote(edit.generate, edit.stamp !== undefined))
   }).catch(async ($, e, next) => next(e))
   on('tool.call', async ($, e, next) => {
     const parsed = parseTool(e.tool)
@@ -1169,7 +1169,7 @@ async function branchLedger($: EngineInterface): Promise<{ head?: Head; ledger?:
 const checked = new Map<string, Verdict>()
 
 /** A call's verdict from the stale-project check. */
-type Verdict = { refused: string } | { letThrough: readonly string[] }
+type Verdict = { refused: string } | { letThrough: readonly string[]; seesGenerates: boolean }
 
 /** Drops a call's verdict, as when the call ended without its hooks reading it. */
 function forgetVerdict(id: string | undefined): void {

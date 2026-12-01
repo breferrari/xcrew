@@ -12,9 +12,13 @@ import { joined } from './format'
  * through, since an app without a stamp may have been generated where the mod can't see.
  */
 
-/** What Claude reads after editing a manifest. */
-export function editedNote(generate: string): string {
-  return `xcrew: this is one of the project's manifests, so the generated project changes only once \`${generate}\` runs from the project's root. A project's own hook or script may run it when a build starts.`
+/**
+ * What Claude reads after editing a manifest. `seesGenerates` when the app has a generate stamp: then a project's own
+ * hook running the generate is seen, and the note says one may.
+ */
+export function editedNote(generate: string, seesGenerates: boolean): string {
+  const hook = seesGenerates ? " A project's own hook or script may run it when a build starts." : ''
+  return `xcrew: this is one of the project's manifests, so the generated project changes only once \`${generate}\` runs from the project's root.${hook}`
 }
 
 /**
@@ -25,7 +29,7 @@ export function refusal(generates: readonly string[], offersRetry: boolean): str
   return (
     `xcrew: the project's manifests changed since it was last generated, so this would build the project as it was. ` +
     `It builds as the manifests are once ${listed(generates)} ${generates.length > 1 ? 'have' : 'has'} run from the project's root` +
-    (offersRetry ? '; if the person regenerated it already, the next try goes through.' : '.')
+    (offersRetry ? `; if the person regenerated ${generates.length > 1 ? 'them' : 'it'} already, the next try goes through.` : '.')
   )
 }
 
@@ -43,8 +47,12 @@ export function refusalAfterUndo(generates: readonly string[]): string {
 /** What Claude reads after an edit that puts the manifests back as the last generate read them. */
 export const UNDONE_NOTE = "xcrew: this edit puts the project's manifests back as the last generate read them, so the next build or test needs no generate."
 
-/** What Claude reads after the build it tried again without a generate. */
-export function letThroughNote(generates: readonly string[]): string {
+/**
+ * What Claude reads after the build it tried again without a generate. `seesGenerates` when every app has a generate
+ * stamp: then none ran, and the build used the project as it was.
+ */
+export function letThroughNote(generates: readonly string[], seesGenerates: boolean): string {
+  if (seesGenerates) return `xcrew: ${listed(generates)} ${generates.length > 1 ? "haven't" : "hasn't"} run since a manifest edit, so this built the project as it was.`
   return `xcrew: this ran without ${listed(generates)} since a manifest edit, taken as regenerated where xcrew can't see, so it may have built the project as it was.`
 }
 

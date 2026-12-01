@@ -256,9 +256,24 @@ test('a second build without a generate goes through, says why, and the next one
 test('the edit itself says the generated project changes only once the command runs', async ($, on) => {
   tuistProject(on)
   const edited = await editManifest($)
+  expect(contextOf(edited)).toBe(`xcrew: this is one of the project's manifests, so the generated project changes only once \`${GENERATE}\` runs from the project's root.`)
+})
+
+/** With a generate stamp, a project's own hook running the generate is seen, so the note says it may. */
+test('the edit of a stamped app says a project hook may run the command', async ($, on) => {
+  tuistProject(on, [], {}, { stamp: '1577836800.5' })
+  const edited = await editManifest($)
   expect(contextOf(edited)).toBe(
     `xcrew: this is one of the project's manifests, so the generated project changes only once \`${GENERATE}\` runs from the project's root. A project's own hook or script may run it when a build starts.`,
   )
+})
+
+/** A stamped app let through had no generate since the edit, which xcrew would have seen: it built the project as it was. */
+test('a stamped app built again without a generate is told it built the project as it was', async ($, on) => {
+  tuistProject(on, [], {}, { stamp: '1577836800.5' })
+  await editManifest($)
+  await build($)
+  expect(contextOf(await build($))).toBe(`xcrew: \`${GENERATE}\` hasn't run since a manifest edit, so this built the project as it was.`)
 })
 
 test('a generate that succeeds clears the mark, so the build runs', async ($, on) => {
@@ -396,6 +411,12 @@ test('with both apps edited, the refusal names each app\'s generate', async ($, 
   const refused = await build($)
   expect(refused.deny).toContain(`\`${APPS.a.generate}\``)
   expect(refused.deny).toContain(`\`${APPS.b.generate}\``)
+})
+
+test('with two apps refused, the retry names them both', async ($, on) => {
+  twoApps(on)
+  await editBoth($)
+  expect((await build($)).deny).toContain('if the person regenerated them already, the next try goes through.')
 })
 
 test('generating one app leaves the other\'s mark, and generating that one too lets the build run', async ($, on) => {
