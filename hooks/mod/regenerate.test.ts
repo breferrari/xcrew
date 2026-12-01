@@ -120,6 +120,46 @@ test('a generate before an unseen undo of a refused edit is no sign the app is c
   expect(refused).toContain(APPS.b.generate)
 })
 
+/** Let through after a refusal, a build that something else then refuses still never ran. */
+test('a build let through after a refusal and then refused below the mod keeps no run', async ($, on) => {
+  const calls = tuistProject(on)
+  let refusesElsewhere = false
+  on('tool.check', () => (refusesElsewhere ? { decision: 'deny', reason: 'not on this machine' } : { decision: 'allow' }))
+  await editManifest($)
+  expect((await build($)).deny).toContain(GENERATE)
+  refusesElsewhere = true
+  const result = await build($)
+  expect(String(result.text)).toContain('not on this machine')
+  // It never ran, so nothing says it ran without the generate, and the build that does run next still says it.
+  expect(contextOf(result)).not.toContain('ran without')
+  expect(calls.some(call => call.args[0] === 'report')).toBe(false)
+  refusesElsewhere = false
+  const ran = await build($)
+  expect(ran.deny).toBeUndefined()
+  expect(contextOf(ran)).toContain('ran without')
+})
+
+/** A build let through runs while another app's manifest is edited: only the marks it ran without go. */
+test('an edit made while a let-through build runs keeps only the new mark', async ($, on) => {
+  let release = () => {}
+  let reached = () => {}
+  let holding: Promise<void> | undefined
+  twoApps(on, { builds: () => (reached(), holding ?? Promise.resolve()) })
+  await edit($, 'a')
+  expect((await build($)).deny).toContain(APPS.a.generate)
+  holding = new Promise<void>(resolve => (release = resolve))
+  const atServer = new Promise<void>(resolve => (reached = resolve))
+  const running = build($)
+  await atServer
+  await edit($, 'b')
+  holding = undefined
+  release()
+  expect((await running).deny).toBeUndefined()
+  const refused = (await build($)).deny
+  expect(refused).toContain(APPS.b.generate)
+  expect(refused).not.toContain(APPS.a.generate)
+})
+
 /** A refused build never ran: it has no report, outcome or time to keep. */
 test('a refused build asks the CLI for no report', async ($, on) => {
   const calls = tuistProject(on)
@@ -377,7 +417,7 @@ const APPS = {
  * each app's generate stamp, given as it is when asked; with `hashes`, each file's hash, which an Edit moves on and the
  * `restore` command, standing for git, moves back.
  */
-function twoApps(on: On, { stamps, hashes, restore }: { stamps?: Record<string, string>; hashes?: Record<string, string>; restore?: { command: string; file: string } } = {}): void {
+function twoApps(on: On, { stamps, hashes, restore, builds }: { stamps?: Record<string, string>; hashes?: Record<string, string>; restore?: { command: string; file: string }; builds?: () => Promise<void> } = {}): void {
   mock.store(on)
   stubCli(on, {
     project: args => {
@@ -392,7 +432,8 @@ function twoApps(on: On, { stamps, hashes, restore }: { stamps?: Record<string, 
       }
     },
   })
-  on('tool.call', (_, e) => {
+  on('tool.call', async (_, e) => {
+    if (builds && e.tool.startsWith('mcp__')) await builds()
     if (hashes && e.tool === 'Edit') hashes[e.file_path] = 'v1'
     if (hashes && restore && e.tool === 'Bash' && e.command === restore.command) hashes[restore.file] = 'v0'
     return { result: {}, text: 'done' }
