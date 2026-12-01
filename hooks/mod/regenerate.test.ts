@@ -122,7 +122,7 @@ test('the first build after an edit runs, says why, and the next one runs plainl
   await editManifest($)
   const first = await build($)
   expect(first.deny).toBeUndefined()
-  expect(contextOf(first)).toContain(`xcrew: \`${GENERATE}\` hasn't run in this session since a manifest edit, so this may have built the project as it was, unless the person or a project's own hook regenerated it.`)
+  expect(contextOf(first)).toContain(`xcrew: \`${GENERATE}\` hasn't run in this session since a manifest edit, so this may have built the project as it was, unless the person or a project's own hook or script regenerated it.`)
   // The mark is gone: the person may have generated in their own terminal, which the mod can't see.
   expect(contextOf(await build($))).not.toContain(GENERATE)
 })
@@ -279,8 +279,7 @@ test('with both apps edited, the line names each app\'s generate', async ($, on)
   twoApps(on)
   await editBoth($)
   const built = await build($)
-  expect(contextOf(built)).toContain(`\`${APPS.a.generate}\``)
-  expect(contextOf(built)).toContain(`\`${APPS.b.generate}\``)
+  expect(contextOf(built)).toContain(`xcrew: \`${APPS.a.generate}\` and \`${APPS.b.generate}\` haven't run in this session since a manifest edit, so this may have built the project as it was, unless the person or a project's own hook or script regenerated it.`)
 })
 
 test('generating one app leaves the other\'s mark', async ($, on) => {

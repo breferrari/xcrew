@@ -20,7 +20,7 @@ export const UNDONE_NOTE = "xcrew: this edit puts the project's manifests back a
 
 /** What Claude reads with the first build after a manifest edit when no generate was seen. */
 export function unseenGenerateNote(generates: readonly string[]): string {
-  return `xcrew: ${listed(generates)} ${generates.length > 1 ? "haven't" : "hasn't"} run in this session since a manifest edit, so this may have built the project as it was, unless the person or a project's own hook regenerated it.`
+  return `xcrew: ${listed(generates)} ${generates.length > 1 ? "haven't" : "hasn't"} run in this session since a manifest edit, so this may have built the project as it was, unless the person or a project's own hook or script regenerated it.`
 }
 
 /** The commands in code, one after another: `a`, `b` and `c`. */
