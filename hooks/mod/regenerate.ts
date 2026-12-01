@@ -53,7 +53,13 @@ function listed(generates: readonly string[]): string {
   return joined(generates.map(generate => `\`${generate}\``))
 }
 
-type Mark = StaleProject['marks'][number]
+/** One app's stale mark. */
+export type Mark = StaleProject['marks'][number]
+
+/** Whether two marks are the same, as they were when read. */
+export function sameMark(a: Mark, b: Mark): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
 
 /** The marks of a stale project, or none: a session that began on an older mod may hold another shape. */
 export function marksOf(stale: StaleProject | null | undefined): readonly Mark[] {
@@ -121,8 +127,7 @@ export function isGeneratedSince(mark: Mark, now: Readonly<Record<string, string
  * an edit meanwhile, stays. Null when none is left.
  */
 export function withoutMarks(stale: StaleProject | null, gone: readonly Mark[]): StaleProject | null {
-  const same = (mark: Mark) => gone.some(other => JSON.stringify(other) === JSON.stringify(mark))
-  const left = marksOf(stale).filter(mark => !same(mark))
+  const left = marksOf(stale).filter(mark => !gone.some(other => sameMark(other, mark)))
   return left.length > 0 && stale ? { ...stale, marks: left } : null
 }
 

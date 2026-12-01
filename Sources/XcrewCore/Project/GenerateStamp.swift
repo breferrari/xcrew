@@ -14,7 +14,7 @@ public enum GenerateStamp {
         let folder = app.isEmpty || app == "." ? project.root : project.root.appending(path: app)
         guard ProjectLayout.tuistMarkers.contains(where: { FileManager.default.fileExists(atPath: folder.appending(path: $0).path) }) else { return nil }
         let entries = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        let times = entries.filter { $0.pathExtension == "xcworkspace" }.compactMap { workspace in
+        let times = entries.filter { Project.isXcodeWorkspace($0.lastPathComponent) }.compactMap { workspace in
             (try? workspace.appending(path: settings).resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
         }
         return times.max().map { String($0.timeIntervalSince1970) } ?? ""

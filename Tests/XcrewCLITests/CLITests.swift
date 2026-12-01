@@ -868,8 +868,7 @@ import XcrewTestSupport
     @Test func projectGivesAnAppsGenerateStamp() async {
         let project = Project.temporary()
         project.write("import ProjectDescription\n", to: "ios/Tuist.swift")
-        project.write("<plist/>\n", to: "ios/App.xcworkspace/xcshareddata/WorkspaceSettings.xcsettings")
-        try? FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_577_836_800.5)], ofItemAtPath: project.root.appending(path: "ios/App.xcworkspace/xcshareddata/WorkspaceSettings.xcsettings").path)
+        project.writeWorkspaceSettings(in: "ios/App.xcworkspace", at: 1_577_836_800.5)
         #expect(await Run("project", "--stamp", "ios", context: .fake(project: project)).text == #"{"isGenerated":true,"stamp":"1577836800.5"}"#)
         project.write("import ProjectDescription\n", to: "ios/Project.swift")
         let edited = await Run("project", "--manifest", "ios/Project.swift", context: .fake(project: project)).text

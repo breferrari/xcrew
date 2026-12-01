@@ -20,7 +20,7 @@ import { FailedReads } from './failedreads'
 import { average } from './format'
 import { decided, describedForGenerated, editQuestion, editRefusal, type Question, XCODE_WRITE_QUESTION, xcodeWriteRefusal } from './guard'
 import { mostSerious, noticed, visible, WARNING_FOR_MS } from './problems'
-import { afterGenerate, editedNote, isGeneratedSince, isUndone, isUndoneAfterRefusal, letThroughNote, marked, marksOf, refusal, refusalAfterUndo, refused, UNDONE_NOTE, withoutMarks } from './regenerate'
+import { afterGenerate, editedNote, isGeneratedSince, isUndone, isUndoneAfterRefusal, letThroughNote, type Mark, marked, marksOf, refusal, refusalAfterUndo, refused, sameMark, UNDONE_NOTE, withoutMarks } from './regenerate'
 import { DURATIONS_PREFIX, drawsBand, endingOf, failedKey, type Following, historyKey, historyScopes, HISTORY, isStale, keepsScope, keyParts, labelOf, LONG_RUN_MS, logsKey, phaseStep, quietly, resultFor, SCOPE_PREFIXES, scopeKey, statusLine, storedScopes, testsKey, updatedKey, withContext } from './timing'
 import { drawsRow, rowOf } from './rows'
 import { keptTimings, type Step, TIMINGS_KEY, timingsText, waitOf } from './timings'
@@ -84,31 +84,30 @@ export const register: Register = on => {
     if (target === undefined || !buildsProject(target)) return next(e)
     const stored = await quietly(() => read($, staleState))
     // Edits undone since leave the manifests as the last generate read them, and an app generated since is current: those marks go.
-    const dropped = stored ? await dropUndone($, stored) : undefined
-    const stale = dropped?.stale ? await dropGenerated($, dropped.stale, dropped.undoneAfterRefusal) : null
+    const dropped = stored ? await dropCurrent($, stored, { stamps: true }) : undefined
+    const stale = dropped?.stale ?? null
     const generates = marksOf(stale).map(mark => mark.generate)
     if (!stale || generates.length === 0) return next(e)
     if (!stale.refused) {
       // Refused only once the mark says so: a refusal it can't record would repeat for good.
       if (!(await markStale($, refused))) return next(e)
-      if (e.tool_use_id) refusedCalls.add(e.tool_use_id)
       const offersRetry = marksOf(stale).some(mark => mark.stamp === undefined)
-      return { decision: 'deny', reason: dropped && dropped.undoneAfterRefusal.length > 0 ? refusalAfterUndo(generates) : refusal(generates, offersRetry) }
+      const reason = dropped && dropped.undoneAfterRefusal.length > 0 ? refusalAfterUndo(generates) : refusal(generates, offersRetry)
+      if (e.tool_use_id) checked.set(e.tool_use_id, { refused: reason })
+      return { decision: 'deny', reason }
     }
     // An edit meanwhile left a mark not yet refused for, which stays.
     await markStale($, current => (current?.refused ? null : current))
-    if (e.tool_use_id) letThrough.set(e.tool_use_id, generates)
+    if (e.tool_use_id) checked.set(e.tool_use_id, { letThrough: generates })
     return next(e)
   }).catch(async ($, e, next) => next(e))
-  // Wraps the hooks below it, so it hears last how a call the check let through without a generate ended, and forgets a
-  // call it refused once they've all read that.
+  // A call the check let through without a generate says so once it ran.
   on('tool.call', { tool: MCP_TOOL }, async ($, e, next) => {
     const result = await next(e)
-    if (!e.tool_use_id) return result
-    refusedCalls.delete(e.tool_use_id)
-    const generates = letThrough.get(e.tool_use_id)
-    letThrough.delete(e.tool_use_id)
-    return generates && result.deny === undefined ? withContext(result, letThroughNote(generates)) : result
+    const verdict = e.tool_use_id === undefined ? undefined : checked.get(e.tool_use_id)
+    if (!verdict || !('letThrough' in verdict)) return result
+    checked.delete(e.tool_use_id as string)
+    return result.deny === undefined ? withContext(result, letThroughNote(verdict.letThrough)) : result
   }).catch(async ($, e, next) => next(e))
   // The session's first MobileBuildMCP build or test says to offer setup while there's no scheme to build with. The mark
   // is set before the call, so calls started together ask once; the line is bookkeeping, so the call's result stands.
@@ -119,7 +118,7 @@ export const register: Register = on => {
     await quietly(() => update($, setupState, looked => ((isFirst = !looked), true)))
     if (!isFirst) return next(e)
     const result = await next(e)
-    if (neverRan(e, result)) return result
+    if (result.deny !== undefined) return result
     const offer = setupOfferOf(await answer($, ['project', '--profiles']))
     return offer === undefined ? result : withContext(result, offer)
   }).catch(async ($, e, next) => next(e))
@@ -147,7 +146,7 @@ export const register: Register = on => {
     if (!(await markStale($, stale => marked(stale, edit, { path, before: before ?? null })))) return result
     // An edit that puts the manifests back clears the app's mark, and needs no generate.
     const after = await quietly(() => read($, staleState))
-    const dropped = after ? await dropUndone($, after) : undefined
+    const dropped = after ? await dropCurrent($, after, { stamps: false }) : undefined
     const isCleared = dropped !== undefined && !marksOf(dropped.stale).some(mark => mark.app === edit.app)
     return withContext(result, isCleared ? UNDONE_NOTE : editedNote(edit.generate))
   }).catch(async ($, e, next) => next(e))
@@ -167,7 +166,7 @@ export const register: Register = on => {
       // A call that failed may have a way around it, which the CLI names: an Xcode MCP call whose connection closed, or a
       // MobileBuildMCP error with another route. Not an Xcode MCP tool MobileBuildMCP proxies, through a bridge of its own
       // that reconnecting the plugin's server doesn't restart.
-      if (parsed.proxied || result.isError !== true || neverRan(e, result)) return result
+      if (parsed.proxied || result.isError !== true) return result
       const notes = notesOf(await answer($, ['note', '--server', parsed.server, '--error'], result.text ?? ''))
       return notes.length > 0 ? withContext(result, ...notes) : result
     }
@@ -296,7 +295,7 @@ export const register: Register = on => {
     const ended = await quietly(() => $.clock.now())
     if (started === undefined || ended === undefined) return result
     // A denied call never ran: it has no outcome to show and no time that says how long a run takes.
-    if (neverRan(e, result)) {
+    if (result.deny !== undefined) {
       if (usesBand) await quietly(() => update($, runState, () => null))
       return result
     }
@@ -515,6 +514,15 @@ export const register: Register = on => {
     if (runsGenerate(e.command) && !e.run_in_background && result.deny === undefined && !result.isError) await markStale($, stale => afterGenerate(stale, e.command))
     return result
   }).catch(async ($, e, next) => next(e))
+  // Registered last, so it's innermost: a call the stale-project check refused comes back from Claude Code as its own
+  // permission error, and every hook above reads it as the refusal it is, a call that never ran.
+  on('tool.call', { tool: MCP_TOOL }, async ($, e, next) => {
+    const result = await next(e)
+    const verdict = e.tool_use_id === undefined ? undefined : checked.get(e.tool_use_id)
+    if (!verdict || !('refused' in verdict)) return result
+    checked.delete(e.tool_use_id as string)
+    return { deny: verdict.refused }
+  }).catch(async ($, e, next) => next(e))
 }
 
 /** A finished build, test or run call, as its ending is recorded. */
@@ -627,37 +635,27 @@ async function anotherRunGoing($: EngineInterface, startedAt?: number): Promise<
 }
 
 /**
- * The stale project without the marks whose edits are undone, each edited file back to its hash from before, and
- * whether a mark a build was refused for is undone too: that one stays.
+ * The stale project without the marks found current, as they were when read: each edited file back to its hash from
+ * before its first edit (`xcrew project --hash`), or, with `stamps`, the app generated since its latest edit by its
+ * generate stamp (`xcrew project --stamp`), whoever ran the generate. Both are read at once. A mark whose files are back
+ * after its build was refused stays, and is named in `undoneAfterRefusal`: the person may have generated from the edit,
+ * before an undo the stamp can't order. A hash or stamp that can't be read keeps the mark.
  */
-async function dropUndone($: EngineInterface, stale: StaleProject): Promise<{ stale: StaleProject | null; undoneAfterRefusal: readonly Mark[] }> {
-  const files = [...new Set(marksOf(stale).flatMap(mark => Object.keys(mark.files ?? {})))]
-  if (files.length === 0) return { stale, undoneAfterRefusal: [] }
-  const now = Object.fromEntries(await Promise.all(files.map(async file => [file, hashOf(await answer($, ['project', '--hash', file]))] as const)))
-  const undoneAfterRefusal = marksOf(stale).filter(mark => isUndoneAfterRefusal(mark, now))
-  const undone = marksOf(stale).filter(mark => isUndone(mark, now))
-  if (undone.length === 0) return { stale, undoneAfterRefusal }
+async function dropCurrent($: EngineInterface, stale: StaleProject, { stamps }: { stamps: boolean }): Promise<{ stale: StaleProject | null; undoneAfterRefusal: readonly Mark[] }> {
+  const marks = marksOf(stale)
+  const files = [...new Set(marks.flatMap(mark => Object.keys(mark.files ?? {})))]
+  const apps = stamps ? [...new Set(marks.filter(mark => mark.stamp !== undefined).map(mark => mark.app))] : []
+  const [hashes, stampsNow] = await Promise.all([
+    Promise.all(files.map(async file => [file, hashOf(await answer($, ['project', '--hash', file]))] as const)).then(Object.fromEntries),
+    Promise.all(apps.map(async app => [app, stampOf(await answer($, ['project', '--stamp', app === '' ? '.' : app]))] as const)).then(Object.fromEntries),
+  ])
+  const undoneAfterRefusal = marks.filter(mark => isUndoneAfterRefusal(mark, hashes))
+  const kept = (mark: Mark) => undoneAfterRefusal.some(other => sameMark(other, mark))
+  const gone = marks.filter(mark => isUndone(mark, hashes) || (!kept(mark) && isGeneratedSince(mark, stampsNow)))
+  if (gone.length === 0) return { stale, undoneAfterRefusal }
   let left: StaleProject | null = stale
-  await quietly(() => update($, staleState, current => (left = withoutMarks(current, undone))))
+  await quietly(() => update($, staleState, current => (left = withoutMarks(current, gone))))
   return { stale: left, undoneAfterRefusal }
-}
-
-/**
- * The stale project without the marks of apps generated since their latest edit, by each app's generate stamp read now
- * (`xcrew project --stamp`): a generate the mod didn't see, as a project's own pre-build hook runs. An app whose stamp
- * can't be read keeps its mark, and so does one in `undone`: a refused edit undone where the edit tools don't see may
- * have been generated from before the undo, which the stamp can't order.
- */
-async function dropGenerated($: EngineInterface, stale: StaleProject, undone: readonly Mark[]): Promise<StaleProject | null> {
-  const candidates = marksOf(stale).filter(mark => mark.stamp !== undefined && !undone.some(other => JSON.stringify(other) === JSON.stringify(mark)))
-  const apps = [...new Set(candidates.map(mark => mark.app))]
-  if (apps.length === 0) return stale
-  const now = Object.fromEntries(await Promise.all(apps.map(async app => [app, stampOf(await answer($, ['project', '--stamp', app === '' ? '.' : app]))] as const)))
-  const generated = candidates.filter(mark => isGeneratedSince(mark, now))
-  if (generated.length === 0) return stale
-  let left: StaleProject | null = stale
-  await quietly(() => update($, staleState, current => (left = withoutMarks(current, generated))))
-  return left
 }
 
 /** Changes the marks of a stale project; false when the state couldn't be written. */
@@ -1155,26 +1153,15 @@ async function branchLedger($: EngineInterface): Promise<{ head?: Head; ledger?:
   return { head, ...(ledger ? { ledger } : {}) }
 }
 
-/** One app's stale mark. */
-type Mark = StaleProject['marks'][number]
-
-/** The calls the stale-project check refused, by `tool_use_id`, until the hooks around them have read that. */
-const refusedCalls = new Set<string>()
-
-/** The calls the stale-project check let through after a refusal, by `tool_use_id`, with the generates they ran without. */
-const letThrough = new Map<string, string[]>()
-
 /**
- * Whether a call never ran: denied by a hook around it, or refused by the stale-project check, which Claude Code hands
- * back as its own permission error.
+ * What the stale-project check decided for a call, by `tool_use_id`, until the call's hooks read it: refused, with the
+ * reason, or let through without the generates it names.
  */
-function neverRan(e: { tool_use_id?: string }, result: { deny?: unknown }): boolean {
-  return result.deny !== undefined || (e.tool_use_id !== undefined && refusedCalls.has(e.tool_use_id))
-}
+const checked = new Map<string, { refused: string } | { letThrough: readonly string[] }>()
 
 /**
- * Keeps a call's wait before it reached its server when it came to a second or more: the steps timed, the guard's check
- * before them, and the rest as `other`. Bookkeeping: never awaited by the call.
+ * Keeps a call's wait before it reached its server when it came to a second or more: the steps timed, and the rest as
+ * `other`. Bookkeeping: never awaited by the call.
  */
 async function keepWait($: EngineInterface, tool: string, from: number | undefined, steps: Step[]): Promise<void> {
   const to = await quietly(() => $.clock.now())

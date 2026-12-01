@@ -13,23 +13,16 @@ import XcrewTestSupport
         return project
     }
 
-    /// Writes a workspace's settings file, last modified at `seconds` since 1970.
-    static func settings(in project: Project, workspace: String, at seconds: TimeInterval) {
-        let path = "\(workspace)/xcshareddata/WorkspaceSettings.xcsettings"
-        project.write("<plist/>\n", to: path)
-        try! FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: seconds)], ofItemAtPath: project.root.appending(path: path).path)
-    }
-
     @Test func aTuistAppsStampIsItsWorkspaceSettingsTime() {
         let project = Self.tuist()
-        Self.settings(in: project, workspace: "ios/App.xcworkspace", at: 1_577_836_800.5)
+        project.writeWorkspaceSettings(in: "ios/App.xcworkspace", at: 1_577_836_800.5)
         #expect(GenerateStamp.of(app: "ios", in: project) == "1577836800.5")
     }
 
     @Test func theNewestOfAnAppsWorkspacesIsItsStamp() {
         let project = Self.tuist()
-        Self.settings(in: project, workspace: "ios/App.xcworkspace", at: 1_577_836_800)
-        Self.settings(in: project, workspace: "ios/Other.xcworkspace", at: 1_577_836_900)
+        project.writeWorkspaceSettings(in: "ios/App.xcworkspace", at: 1_577_836_800)
+        project.writeWorkspaceSettings(in: "ios/Other.xcworkspace", at: 1_577_836_900)
         #expect(GenerateStamp.of(app: "ios", in: project) == "1577836900.0")
     }
 
@@ -41,7 +34,7 @@ import XcrewTestSupport
     /// The root's app is named by an empty path, as the mod's marks name it, or by `.` on the command line.
     @Test func theRootsAppIsNamedByAnEmptyPathOrADot() {
         let project = Self.tuist(app: "")
-        Self.settings(in: project, workspace: "App.xcworkspace", at: 1_577_836_800)
+        project.writeWorkspaceSettings(in: "App.xcworkspace", at: 1_577_836_800)
         #expect(GenerateStamp.of(app: "", in: project) == "1577836800.0")
         #expect(GenerateStamp.of(app: ".", in: project) == "1577836800.0")
     }
@@ -50,7 +43,7 @@ import XcrewTestSupport
     @Test func anXcodeGenAppHasNoStamp() {
         let project = Project.temporary()
         project.write("name: App\n", to: "ios/project.yml")
-        Self.settings(in: project, workspace: "ios/App.xcworkspace", at: 1_577_836_800)
+        project.writeWorkspaceSettings(in: "ios/App.xcworkspace", at: 1_577_836_800)
         #expect(GenerateStamp.of(app: "ios", in: project) == nil)
     }
 }
