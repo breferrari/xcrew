@@ -3,14 +3,18 @@ identifier: xcrew
 displayName: Xcrew
 description: "Your Xcode crew inside Claude Code: three MCP servers working as one, with live build progress and test reports Claude can act on."
 author: Brenno Ferrari
-minMCSVersion: "2026.10.31"
+# The release that turns on auto-update for a marketplace mcs registers, so the plugin follows its releases between
+# mcs update runs.
+minMCSVersion: "2026.10.30"
 
-# The Claude Code plugin carries the servers, hooks, skills and mod; this pack installs it with
-# the Homebrew package it needs, asks which workspace to build, and runs the checks. The
-# simulator defaults to the newest iPhone installed; /xcrew:setup finds the schemes.
+# The plugin installs from this repo's marketplace as xcrew@breferrari, the id a direct install
+# uses, and updates with its releases, not with the pack's ref. The pack adds the Homebrew package
+# the plugin needs, asks which workspace to build and runs the checks, all through the checkout's
+# bin/xcrew. The simulator defaults to the newest iPhone installed; /xcrew:setup finds the schemes.
 # Tests/ManifestTests keeps the prompts and checks in step with the Swift CLI.
 ignore:
-  # Nothing the plugin runs belongs here: mcs never announces an update for a change under an ignored path.
+  # Only what the pack runs itself matters here: mcs/, bin/, Package.swift and Sources/. The plugin
+  # updates through its marketplace.
   - Tests/
   - docs/
   - CONTRIBUTING.md
@@ -19,6 +23,12 @@ ignore:
   - CLAUDE.md
   - tsconfig.json
   - scripts/
+  - .claude-plugin/
+  - hooks/
+  - skills/
+  - context/
+  - types/
+  - libexec/
 
 prompts:
   - key: PROJECT
@@ -37,7 +47,7 @@ components:
   - id: plugin
     displayName: xcrew plugin
     description: The MCP servers, hooks, skills and mod
-    plugin: "xcrew@pack"
+    plugin: "xcrew@breferrari/xcrew"
 
   - id: gitignore
     description: MobileBuildMCP's per-project config folder
@@ -85,10 +95,6 @@ supplementaryDoctorChecks:
     name: Claude Code approved in Xcode
     section: xcrew
     command: mcs/checks/xcode-mcp--claude-approved.sh
-  - type: shellScript
-    name: This session has the running xcrew's rules
-    section: xcrew
-    command: mcs/checks/xcrew--briefing-current.sh
   - type: shellScript
     name: xcrew's mod is loaded in this session
     section: xcrew
