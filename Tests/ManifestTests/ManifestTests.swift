@@ -1480,11 +1480,18 @@ import XcrewTestSupport
         }
     }
 
+    /// `xcrew/briefing-current` compares the session with the CLI that runs it, and under mcs that CLI is the pack's
+    /// checkout, which can be a release behind the plugin the marketplace auto-updated.
     @Test func techpackHasEveryDoctorCheck() async throws {
         let techpack = try text("techpack.yaml")
         let listed = techpack.matches(of: /command: (mcs\/checks\/[\w.-]+\.sh)/).map { String($0.1) }
-        let checks = Doctor.checks
+        let pluginOnly: Set = ["xcrew/briefing-current"]
+        let checks = Doctor.checks.filter { !pluginOnly.contains($0.id) }
+        #expect(checks.count == Doctor.checks.count - pluginOnly.count)
         #expect(listed.count == checks.count)
+        for id in pluginOnly {
+            #expect(!FileManager.default.fileExists(atPath: Self.repository.appending(path: "mcs/checks/\(id.replacingOccurrences(of: "/", with: "--")).sh").path), "\(id)")
+        }
         for check in checks {
             let wrapper = "mcs/checks/\(check.id.replacingOccurrences(of: "/", with: "--")).sh"
             #expect(listed.contains(wrapper), "\(check.id) missing from techpack.yaml")

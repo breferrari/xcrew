@@ -96,10 +96,6 @@ supplementaryDoctorChecks:
     section: xcrew
     command: mcs/checks/xcode-mcp--claude-approved.sh
   - type: shellScript
-    name: This session has the running xcrew's rules
-    section: xcrew
-    command: mcs/checks/xcrew--briefing-current.sh
-  - type: shellScript
     name: xcrew's mod is loaded in this session
     section: xcrew
     command: mcs/checks/xcrew--mod-loaded.sh
