@@ -1529,6 +1529,24 @@ import XcrewTestSupport
         #expect(try text("CHANGELOG.md").contains("\n## \(version)"))
     }
 
+    /// CHANGELOG.md holds `## Unreleased` at most once and on top, then each release once, dated, newest first. The
+    /// release workflow publishes the section under the tag's heading, so an entry filed under the wrong heading ships
+    /// as another release's notes.
+    @Test func changelogListsEachReleaseOnceNewestFirst() throws {
+        let headings = try text("CHANGELOG.md").matches(of: /\n## (.+)/).map { String($0.1) }
+        let releases = headings.first == "Unreleased" ? Array(headings.dropFirst()) : headings
+        #expect(!releases.contains("Unreleased"), "\(headings)")
+        let versions = releases.map { heading in
+            heading.wholeMatch(of: /(\d+)\.(\d+)\.(\d+) — \d{4}-\d{2}-\d{2}/).map { [Int($0.1)!, Int($0.2)!, Int($0.3)!] }
+        }
+        #expect(!versions.contains(nil), "\(releases)")
+        let misplaced = zip(releases, zip(versions, versions.dropFirst())).filter { _, pair in
+            guard let newer = pair.0, let older = pair.1 else { return false }
+            return !older.lexicographicallyPrecedes(newer)
+        }.map(\.0)
+        #expect(misplaced.isEmpty, "\(misplaced)")
+    }
+
     /// The shim states the first build's time; the measurements behind it are in docs/findings.md, *Toolchains*.
     @Test func listingAgreesWithTheShimOnTheFirstBuildTime() throws {
         let range = try #require(try text("bin/xcrew").firstMatch(of: /building the CLI for this version \(once, (.+) s\)/)?.1)
