@@ -7,8 +7,8 @@ import XcrewTestSupport
 @Suite struct SessionStampTests {
     static let session = "5f0c1a2b-0000-4000-8000-000000000001"
 
-    func context(_ stamp: SessionStamp?, project: Project = .temporary(), session: String? = Self.session) -> CheckContext {
-        let context = CheckContext.fake(project: project, environment: session.map { ["CLAUDE_CODE_SESSION_ID": $0] } ?? [:])
+    func context(_ stamp: SessionStamp?, session: String? = Self.session) -> CheckContext {
+        let context = CheckContext.fake(project: .temporary(), environment: session.map { ["CLAUDE_CODE_SESSION_ID": $0] } ?? [:])
         if let briefing = stamp?.briefing { SessionStamp.record(Self.session, on: context.machine, .briefing, version: briefing) }
         if let mod = stamp?.mod { SessionStamp.record(Self.session, on: context.machine, .mod, version: mod) }
         return context
@@ -96,9 +96,6 @@ import XcrewTestSupport
     @Test func aModThatHasntReportedWarnsAndSaysItMayBeStarting() async {
         let unreported = "xcrew's mod hasn't reported in this session: it isn't loaded, so its notes, its tools and the line above the prompt are off, or it's still starting and the doctor ran first"
         #expect(await ModLoadedCheck().run(context(SessionStamp(briefing: XcrewVersion.current))) == .warn("\(unreported): restart Claude Code"))
-        let mcs = Project.temporary()
-        mcs.write(#"{"configuredPacks":["xcrew"],"mcsVersion":"2026.10.30"}"#, to: ".claude/.mcs-project")
-        #expect(await ModLoadedCheck().run(context(SessionStamp(briefing: XcrewVersion.current), project: mcs)) == .warn("\(unreported): with mcs, update it to \(ModLoadedCheck.minMCSVersion) or later and run mcs sync"))
     }
 
     /// No stamp at all, as where the start hook was passed over: nothing to say.

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- With mcs, the plugin installs from the marketplace as `xcrew@breferrari`, as a direct install does, and updates with each release. The next `mcs sync` replaces `xcrew@mcs-xcrew`, so the plugin starts with empty plugin data. Requires mcs 2026.10.30. Keep adding the pack with `mcs pack add breferrari/xcrew --ref stable`, so its doctor checks and setup reach the plugin's release at each `mcs update`.
+
 ## 0.18.3 — 2026-12-01
 
 - A long failing test run whose middle Claude Code cut, heading and all, now reaches Claude without its passing tests, counted in one line, as a shorter one does.

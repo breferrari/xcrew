@@ -104,15 +104,12 @@ import XcrewTestSupport
         #expect(stamp.contains(#"cacheFolder.appending(path: "sessions/\(fileName(session))")"#))
     }
 
-    /// The mod-loaded check names the mcs that loads a pack's mod, as the techpack requires it.
-    @Test func techpackMinimumMCSIsTheOneTheModLoadedCheckNames() throws {
-        #expect(try text("techpack.yaml").contains("minMCSVersion: \"\(ModLoadedCheck.minMCSVersion)\""))
-    }
-
-    /// The README names the mcs the mod-loaded check names: the one a pack's mod needs.
-    @Test func readmeMinimumMCSIsTheOneTheModLoadedCheckNames() throws {
+    /// The first mcs that turns on auto-update for a marketplace it registers.
+    @Test func techpackAndReadmeNameTheSameMinimumMCS() throws {
+        let required = try #require(try text("techpack.yaml").firstMatch(of: /\nminMCSVersion: "([^"]+)"/)?.1)
         let named = try #require(try text("README.md").firstMatch(of: /\[mcs CLI\]\([^)]*\) (\d{4}\.\d{1,2}\.\d{1,2}) or later/)?.1, "the README no longer says \"[mcs CLI](…) <version> or later\"; this test reads the version there")
-        #expect(String(named) == ModLoadedCheck.minMCSVersion)
+        #expect(String(required) == "2026.10.30")
+        #expect(named == required)
     }
 
     @Test func hooksLoadTheMod() async throws {
@@ -1531,28 +1528,34 @@ import XcrewTestSupport
         #expect(try text("README.md").contains("builds Xcrew's small Swift CLI, \(range) seconds, once per version"))
     }
 
-    /// mcs loads the plugin in place from the pack's checkout, at the root, and refuses it unless plugin.json names it
-    /// as `pluginAndMarketplaceAgree` requires.
-    @Test func techpackLoadsThePluginFromThePack() throws {
-        #expect(try text("techpack.yaml").contains("plugin: \"xcrew@pack\"\n"))
+    /// mcs adds the marketplace from the plugin's repository and installs the plugin by the name its marketplace declares,
+    /// the id a direct install gets.
+    @Test func techpackInstallsThePluginFromTheMarketplace() throws {
+        let manifest = try json(".claude-plugin/plugin.json")
+        let name = try #require(manifest["name"] as? String)
+        let repository = try #require((manifest["repository"] as? String)?.replacing("https://github.com/", with: ""))
+        #expect(try text("techpack.yaml").contains("plugin: \"\(name)@\(repository)\"\n"))
     }
 
-    /// mcs reads a change under an `ignore:` entry as noise and never says an update is out for it.
-    @Test func techpackNoticesEveryChangeToWhatThePluginRuns() throws {
-        let ignored = try text("techpack.yaml").firstMatch(of: /\nignore:\n((?:\s+(?:-|#).*\n)+)/).map { String($0.1) } ?? ""
+    /// mcs reads a change under an `ignore:` entry as noise and never says an update is out for it. The plugin-only paths
+    /// update through the marketplace, so a change there announces no pack update.
+    @Test func techpackNoticesEveryChangeToWhatThePackRuns() throws {
+        let techpack = try text("techpack.yaml")
+        let ignored = techpack.firstMatch(of: /\nignore:\n((?:\s+(?:-|#).*\n)+)/).map { String($0.1) } ?? ""
         let entries = ignored.matches(of: /- (\S+)/).map { String($0.1) }
-        #expect(!entries.isEmpty)
+        func isIgnored(_ path: String) -> Bool { entries.contains { path.hasPrefix($0) || $0.hasPrefix(path) } }
         let manifests = try [".claude-plugin/plugin.json", "hooks/hooks.json"].map(text).joined()
         let launched = manifests.matches(of: /\$\{CLAUDE_PLUGIN_ROOT\}\/([\w.-]+\/)/).map { String($0.1) }
         let types = try #require((try json(".claude-plugin/plugin.json")["types"] as? String)?.split(separator: "/").dropFirst().first)
-        let packScripts = try text("techpack.yaml").matches(of: /(?:script|command): ([\w.-]+\/)/).map { String($0.1) }
-        // Claude Code's plugin layout, and what bin/xcrew builds from.
-        let fixed = [".claude-plugin/", "hooks/", "skills/", "Package.swift", "Sources/", "context/"]
-        let runs = Set(fixed + launched + packScripts + ["\(types)/"])
-        #expect(runs.isSuperset(of: ["bin/", "libexec/", "types/", "mcs/"]))
-        for path in runs {
-            #expect(!entries.contains { path.hasPrefix($0) || $0.hasPrefix(path) }, "\(path)")
-        }
+        // Claude Code's plugin layout.
+        let plugin = Set([".claude-plugin/", "hooks/", "skills/", "context/", "\(types)/"] + launched)
+        let scripts = techpack.matches(of: /(?:script|command): ([\w.\/-]+\.sh)/).map { String($0.1) }
+        let invoked = try scripts.map(text).joined().matches(of: /\.\.\/(?:\.\.\/)*([\w.-]+\/)/).map { String($0.1) }
+        // What bin/xcrew builds from.
+        let pack = Set(scripts.compactMap { $0.split(separator: "/").first.map { "\($0)/" } } + invoked + ["Package.swift", "Sources/"])
+        #expect(pack.isSuperset(of: ["mcs/", "bin/"]) && plugin.isSuperset(of: ["bin/", "libexec/", "types/"]))
+        for path in pack { #expect(!isIgnored(path), "\(path)") }
+        for path in plugin.subtracting(pack) { #expect(isIgnored(path), "\(path)") }
     }
 
     /// The branch the marketplace installs, which releases move.
@@ -1561,7 +1564,8 @@ import XcrewTestSupport
         return try #require((plugins.first?["source"] as? [String: String])?["ref"])
     }
 
-    /// An mcs install runs the pack's checkout, so it follows the branch the marketplace installs only when added at it.
+    /// The pack's checkout runs the doctor checks and setup; added at the branch the marketplace installs, it reaches the
+    /// release the plugin auto-updated to at the next mcs update.
     @Test func techpackInstallsFollowTheBranchTheMarketplaceDoes() throws {
         let branch = try installedBranch()
         #expect(try text("README.md").contains("mcs pack add breferrari/xcrew --ref \(branch) && mcs sync"))
