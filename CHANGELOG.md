@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.19.0 — 2026-12-08
 
 - With mcs, the plugin installs from the marketplace as `xcrew@breferrari`, as a direct install does, and updates with each release. `mcs pack update xcrew && mcs sync` replaces `xcrew@mcs-xcrew`, so the plugin starts with empty plugin data. `mcs doctor` no longer checks that the session has the running xcrew's rules, since its copy of xcrew can be a release behind the plugin; `xcrew doctor` still does. Requires mcs 2026.10.30. Keep adding the pack with `mcs pack add breferrari/xcrew --ref stable`, so its doctor checks and setup reach the plugin's release at each `mcs update`.
 
