@@ -11,10 +11,19 @@ public enum Worktree {
     /// `takesMainConfig`: a fact and the setup that copies the main checkout's config, never an instruction.
     public static let setupOffer = "This worktree has no MobileBuildMCP config of its own yet; `\(setupCommand)` writes one from the main checkout's."
 
+    /// Said where `setupOffer` would be when the main checkout's config is xcrew's and unedited, which the session's
+    /// start copies on its own (`WorktreeAutoSetup`): a setup run beside it would make a second simulator.
+    public static let settingUp = "This worktree has no MobileBuildMCP config yet; this session's start is copying the main checkout's in the background, with simulators of its own for those it names, and says what it wrote."
+
     /// Whether `project` is a linked worktree with no config whose main checkout has one that names a scheme to build.
     public static func takesMainConfig(_ project: Project, using runner: any CommandRunning) async -> Bool {
-        guard !project.hasMobileBuildMCPConfig, let main = await mainCheckout(of: project, using: runner) else { return false }
-        return Project(root: main).hasSchemeToBuild
+        await mainConfigTaken(by: project, using: runner) != nil
+    }
+
+    /// The main checkout's folder, where `takesMainConfig`.
+    public static func mainConfigTaken(by project: Project, using runner: any CommandRunning) async -> Project? {
+        guard !project.hasMobileBuildMCPConfig, let main = await mainCheckout(of: project, using: runner).map({ Project(root: $0) }) else { return nil }
+        return main.hasSchemeToBuild ? main : nil
     }
 
     /// The folder in the main checkout that matches `project`'s in its linked worktree: the main checkout's top level, and

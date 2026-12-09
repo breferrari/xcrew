@@ -29,10 +29,11 @@ public enum WorktreeSimulator {
     /// with its apps and data, else one made fresh on its device type and runtime, as always with `fresh`; one made
     /// earlier is used again, found by `record` before its name; none is made for one this Mac doesn't have. A mapping
     /// that named its simulator twice, by name and by id, names its own once, by id. Each it uses is added to `record`.
-    public static func make(for worktree: URL, main: URL, config yaml: String, fresh: Bool, record file: URL? = nil, using runner: any CommandRunning) async -> (yaml: String, lines: [String]) {
+    /// What it says of the simulators it couldn't make, which a later run may, comes back apart too.
+    public static func make(for worktree: URL, main: URL, config yaml: String, fresh: Bool, record file: URL? = nil, using runner: any CommandRunning) async -> (yaml: String, lines: [String], notMade: [String]) {
         var lines = yaml.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         let mappings = mappings(in: lines)
-        guard !mappings.isEmpty else { return (yaml, []) }
+        guard !mappings.isEmpty else { return (yaml, [], []) }
         let catalog = await SimulatorCatalog.load(using: runner)
         // Each mapping's simulator, by the id it names when it names one: a name may be on two runtimes.
         let sources = mappings.map { mapping in
@@ -48,8 +49,9 @@ public enum WorktreeSimulator {
         for case let source? in sources where !distinct.contains(where: { $0.udid == source.udid }) { distinct.append(source) }
         let base = name(main: main, worktree: worktree)
         var record = file.map(WorktreeSimulatorRecord.read) ?? WorktreeSimulatorRecord()
-        let recorded = Set(record.entries.filter { $0.worktree == ProjectLayout.canonical(worktree) }.map(\.udid))
+        let recorded = record.udids(for: worktree)
         var made: [String: String] = [:]
+        var notMade: [String] = []
         defer {
             if let file, !made.isEmpty {
                 for udid in Set(made.values) { record = record.adding(udid, for: worktree) }
@@ -87,7 +89,9 @@ public enum WorktreeSimulator {
             let udid = created.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
             guard created.succeeded, !udid.isEmpty else {
                 let why = created.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-                said.append("xcrew: couldn't create `\(name)` for this worktree (xcrun simctl create: \(why.isEmpty ? "no answer" : why)); its profile names the main checkout's simulator")
+                let line = "xcrew: couldn't create `\(name)` for this worktree (xcrun simctl create: \(why.isEmpty ? "no answer" : why)); its profile names the main checkout's simulator"
+                said.append(line)
+                notMade.append(line)
                 continue
             }
             made[from] = udid
@@ -99,7 +103,7 @@ public enum WorktreeSimulator {
             lines[first] = String(lines[first].prefix { $0 == " " }) + "simulatorId: " + ConfigRenderer.quoted(udid)
             dropped.formUnion(mapping.lines.dropFirst())
         }
-        return (lines.enumerated().filter { !dropped.contains($0.offset) }.map(\.element).joined(separator: "\n"), said)
+        return (lines.enumerated().filter { !dropped.contains($0.offset) }.map(\.element).joined(separator: "\n"), said, notMade)
     }
 
     /// The mappings that name a simulator, in the config's order: lines are one mapping's when the nearest line above them

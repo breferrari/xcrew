@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A new worktree whose main checkout's config is xcrew's and unedited gets its MobileBuildMCP config before the server starts, with every tool group xcrew enables, and simulators of its own in the background as the session starts, without running `xcrew setup --worktree` or restarting. A worktree you set up yourself, `--no-simulator` included, keeps its config as it is.
+- `mcs doctor` no longer warns that a Claude Code session should restart for a changed config: it runs outside any session. `xcrew doctor` and the line above the prompt still say it in the session that needs the restart.
+
 ## 0.19.0 — 2026-12-08
 
 - With mcs, the plugin installs from the marketplace as `xcrew@breferrari`, as a direct install does, and updates with each release. `mcs pack update xcrew && mcs sync` replaces `xcrew@mcs-xcrew`, so the plugin starts with empty plugin data. `mcs doctor` no longer checks that the session has the running xcrew's rules, since its copy of xcrew can be a release behind the plugin; `xcrew doctor` still does. Requires mcs 2026.10.30. Keep adding the pack with `mcs pack add breferrari/xcrew --ref stable`, so its doctor checks and setup reach the plugin's release at each `mcs update`.

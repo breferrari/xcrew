@@ -17,6 +17,16 @@
             "async": true
           }
         ]
+      },
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/xcrew\" hook worktree-setup",
+            "async": true
+          }
+        ]
       }
     ],
     "SessionEnd": [

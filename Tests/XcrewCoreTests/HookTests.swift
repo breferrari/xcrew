@@ -125,6 +125,17 @@ import XcrewTestSupport
         #expect(!text.contains(SessionBriefing.setupOffer), "\(text)")
     }
 
+    /// Where the main checkout's config is xcrew's and unedited, the session's start writes the worktree's itself, so
+    /// the briefing says so rather than offer a setup that would run beside it.
+    @Test func briefingSaysAWorktreeOfXcrewsConfigIsBeingSetUp() async throws {
+        let main = Project.temporary(containing: ["App.xcodeproj"])
+        _ = try ConfigWriter.write("schemaVersion: 1\nsessionDefaultsProfiles:\n  unit:\n    projectPath: './App.xcodeproj'\n    scheme: 'App'\nactiveSessionDefaultsProfile: unit\n", to: main, now: Date())
+        let worktree = Project.temporary(containing: ["App.xcodeproj"])
+        var runner = FakeRunner()
+        runner.linkWorktree(worktree, to: main)
+        #expect(await SessionBriefing.setupOffer(for: worktree, using: runner) == "This worktree has no MobileBuildMCP config yet; this session's start is copying the main checkout's in the background, with simulators of its own for those it names, and says what it wrote.")
+    }
+
     /// A workspace and the project it lists can both ship a scheme of one name: it's named once, and the schemes sort
     /// across containers.
     @Test func briefingNamesASchemeSharedByAWorkspaceAndItsProjectOnce() async {

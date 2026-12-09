@@ -26,14 +26,21 @@ public enum ConfigWriter {
     }
 
     /// Writes `yaml` as the config, under the same rules: a config xcrew didn't write, or one edited since, is kept
-    /// unless `force`, with a backup when replaced.
-    public static func write(_ yaml: String, to project: Project, force: Bool = false, now: Date) throws -> Outcome {
+    /// unless `force`, with a backup when replaced. A config written is no longer the launcher's copy (`copiedMarker`)
+    /// unless `copied`; then its mark goes down before the config, so no reader finds the copy without it.
+    public static func write(_ yaml: String, to project: Project, force: Bool = false, copied: Bool = false, now: Date) throws -> Outcome {
         let fileManager = FileManager.default
         let config = project.mobileBuildMCPConfig
         let existing = try? Data(contentsOf: config)
         let marker = try? Data(contentsOf: project.managedMarker)
         let kept = keeping(project)
         if let kept, !force { return kept }
+        try fileManager.createDirectory(at: config.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if copied {
+            try Data().write(to: project.copiedMarker)
+        } else {
+            try? fileManager.removeItem(at: project.copiedMarker)
+        }
 
         var backup: URL?
         if kept != nil {
@@ -44,7 +51,6 @@ public enum ConfigWriter {
         let content = Data(yaml.utf8)
         // The doctor asks for a restart when the marker is newer than MobileBuildMCP, so the same config isn't written again.
         if existing == content, marker == Self.fingerprint(content) { return .written(backup: nil, serverChanged: false) }
-        try fileManager.createDirectory(at: config.deletingLastPathComponent(), withIntermediateDirectories: true)
         try content.write(to: config, options: .atomic)
         try Self.fingerprint(content).write(to: project.managedMarker, options: .atomic)
         let server = Self.fingerprint(Data(ConfigRenderer.serverPart(of: yaml).utf8))

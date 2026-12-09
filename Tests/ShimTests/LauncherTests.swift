@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import XcrewCore
 import XcrewTestSupport
 
 /// The MobileBuildMCP launcher with a project that pins its Xcode: it asks the xcrew CLI for the pinned developer folder,
@@ -24,9 +25,13 @@ import XcrewTestSupport
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
     }
 
-    /// The xcrew CLI as the launcher finds it, answering `xcode --developer-dir` with `script`.
-    func xcrew(_ script: String) throws {
-        try write("#!/bin/sh\n[ \"$*\" = \"--if-built xcode --developer-dir\" ] || exit 9\n\(script)\n", to: plugin.appending(path: "bin/xcrew"))
+    var asked: URL { base.appending(path: "asked") }
+
+    /// The xcrew CLI as the launcher finds it, answering `xcode --developer-dir` with `script`, and, given `setup`, a
+    /// worktree's automatic setup with it, after noting in `asked` that it was asked.
+    func xcrew(_ script: String, setup: String? = nil) throws {
+        let setupCall = setup.map { "[ \"$*\" = \"--if-built setup --worktree --no-simulator --auto\" ] && { echo \"$*\" >> \"\(asked.path)\"; \($0); }\n" } ?? ""
+        try write("#!/bin/sh\n\(setupCall)[ \"$*\" = \"--if-built xcode --developer-dir\" ] || exit 9\n\(script)\n", to: plugin.appending(path: "bin/xcrew"))
     }
 
     func pin() throws {
@@ -131,6 +136,103 @@ import XcrewTestSupport
         _ = try await start(in: inner)
         #expect(try String(contentsOfFile: try await recordPath(of: inner), encoding: .utf8) == "applied /Apps/Xcode-26.4.app/Contents/Developer\n")
         #expect(try await record() == "applied /Apps/Xcode-26.4.app/Contents/Developer\n")
+    }
+
+    /// The xcrew CLI as the launcher finds it, with no pin to give, answering the worktree's setup, when it succeeds, by
+    /// writing a config where it runs.
+    func setupCLI(succeeds: Bool = true) throws {
+        try xcrew("exit 3", setup: succeeds ? "mkdir -p .mobilebuildmcp && printf 'schemaVersion: 1\\n' > .mobilebuildmcp/config.yaml; exit 0" : "echo failed >&2; exit 1")
+    }
+
+    /// The main checkout's config, with the marker xcrew writes beside it.
+    func managedConfig(in main: URL) throws {
+        try write("schemaVersion: 1\n", to: main.appending(path: ".mobilebuildmcp/config.yaml"))
+        try write("", to: main.appending(path: ".mobilebuildmcp/.xcrew-managed"))
+    }
+
+    @Test func aWorktreeWithoutAConfigTakesOneBeforeTheServerStarts() async throws {
+        try setupCLI()
+        try write("#!/bin/sh\n[ -e .mobilebuildmcp/config.yaml ] && echo 'started with a config' || echo 'started without one'\n", to: base.appending(path: "fakemcp/mobilebuildmcp"))
+        try await GitRepository.withWorktree { main, worktree in
+            try managedConfig(in: main)
+            let started = try await start(in: worktree)
+            #expect(started.output == "started with a config\n")
+            #expect(try String(contentsOf: asked, encoding: .utf8) == "--if-built setup --worktree --no-simulator --auto\n")
+            #expect(FileManager.default.fileExists(atPath: worktree.appending(path: ".mobilebuildmcp/config.yaml").path))
+            #expect(started.errors == "")
+        }
+    }
+
+    /// The marker without a config there, so only being the main checkout keeps the CLI unasked.
+    @Test func aMainCheckoutDoesntAsk() async throws {
+        try setupCLI()
+        try await GitRepository.withWorktree { main, _ in
+            try write("", to: main.appending(path: ".mobilebuildmcp/.xcrew-managed"))
+            _ = try await start(in: main)
+        }
+        #expect(!FileManager.default.fileExists(atPath: asked.path))
+    }
+
+    /// A main checkout whose config xcrew didn't write has nothing the CLI would copy, so no launch pays for asking.
+    @Test func aWorktreeOfAMainCheckoutWithoutXcrewsConfigDoesntAsk() async throws {
+        try setupCLI()
+        try await GitRepository.withWorktree { main, worktree in
+            try write("schemaVersion: 1\n", to: main.appending(path: ".mobilebuildmcp/config.yaml"))
+            _ = try await start(in: worktree)
+        }
+        #expect(!FileManager.default.fileExists(atPath: asked.path))
+    }
+
+    /// A project a folder down in its repository looks for xcrew's marker in the same folder of the main checkout, not at
+    /// its top.
+    @Test(arguments: [("ios", true), ("", false)])
+    func aProjectInASubfolderLooksBesideTheMainCheckoutsSame(_ marked: String, asks: Bool) async throws {
+        try setupCLI()
+        try await GitRepository.withWorktree { main, worktree in
+            try managedConfig(in: main.appending(path: marked))
+            _ = try await start(in: worktree.appending(path: "ios"))
+        }
+        #expect(FileManager.default.fileExists(atPath: asked.path) == asks)
+    }
+
+    /// The launcher finds the main checkout's folder where the CLI does, so it asks exactly where the CLI would copy.
+    @Test func theLauncherLooksWhereTheCLIFindsTheMainCheckout() async throws {
+        try setupCLI()
+        try await GitRepository.withWorktree { _, worktree in
+            let project = Project(root: worktree.appending(path: "ios"))
+            let main = try #require(await Worktree.mainCheckout(of: project, using: SystemCommandRunner()))
+            try write("", to: Project(root: main).managedMarker)
+            _ = try await start(in: project.root)
+        }
+        #expect(FileManager.default.fileExists(atPath: asked.path))
+    }
+
+    @Test func aFolderOutsideGitDoesntAsk() async throws {
+        try setupCLI()
+        _ = try await start()
+        #expect(!FileManager.default.fileExists(atPath: asked.path))
+    }
+
+    @Test func aWorktreeWithAConfigDoesntAsk() async throws {
+        try setupCLI()
+        try await GitRepository.withWorktree { main, worktree in
+            try managedConfig(in: main)
+            try write("schemaVersion: 1\n", to: worktree.appending(path: ".mobilebuildmcp/config.yaml"))
+            _ = try await start(in: worktree)
+        }
+        #expect(!FileManager.default.fileExists(atPath: asked.path))
+    }
+
+    /// A setup that fails leaves the server to start as before, and says nothing where Claude Code logs the server.
+    @Test func aFailedSetupStillStartsTheServerQuietly() async throws {
+        try setupCLI(succeeds: false)
+        try await GitRepository.withWorktree { main, worktree in
+            try managedConfig(in: main)
+            let started = try await start(in: worktree)
+            #expect(started.output.hasPrefix("cwd="))
+            #expect(FileManager.default.fileExists(atPath: asked.path))
+            #expect(started.errors == "")
+        }
     }
 
     /// A pin inside a dependency or a hidden folder is a vendored project's, not this one's: the CLI isn't asked.

@@ -68,15 +68,37 @@ import XcrewTestSupport
         return (group["matcher"] as? String, try #require(handler["command"] as? String))
     }
 
-    /// The start briefs when a build is there, and the late start, run in the background, when it had to wait for one
-    /// (docs/findings.md, *The session hooks*).
-    @Test func sessionStartBriefsThroughTheCLIOrLate() async throws {
-        let start = try handlers("SessionStart")
-        #expect(start.map { $0["command"] as? String } == [#""${CLAUDE_PLUGIN_ROOT}/bin/xcrew" hook session-start"#, #""${CLAUDE_PLUGIN_ROOT}/bin/xcrew" hook session-start --late"#])
-        #expect(start.map { $0["async"] as? Bool } == [nil, true])
+    /// The groups of a hook event, by matcher, each with its handlers' commands and whether each runs in the background.
+    func groups(_ event: String) throws -> [(matcher: String?, commands: [String?], async: [Bool?])] {
+        let hooks = try #require(try json("hooks/hooks.json")["hooks"] as? [String: [[String: Any]]])
+        return try #require(hooks[event]).map { group in
+            let handlers = (group["hooks"] as? [[String: Any]]) ?? []
+            return (group["matcher"] as? String, handlers.map { $0["command"] as? String }, handlers.map { $0["async"] as? Bool })
+        }
     }
 
-    /// The command hooks are the briefing at a session's start and the stamp's removal at its end; no other.
+    /// Every start briefs, through the CLI when a build is there, and through the late start, run in the background, when
+    /// it had to wait for one (docs/findings.md, *The session hooks*). A start that begins a session, new or resumed, also
+    /// gives a linked worktree its setup, in the background; a `/clear` or a compaction, later in a session it already
+    /// ran in, doesn't.
+    @Test func sessionStartBriefsThroughTheCLIOrLateAndSetsUpAWorktreeAtStartup() async throws {
+        let start = try groups("SessionStart")
+        #expect(start.map(\.matcher) == [nil, "startup|resume"])
+        #expect(start.first?.commands == [#""${CLAUDE_PLUGIN_ROOT}/bin/xcrew" hook session-start"#, #""${CLAUDE_PLUGIN_ROOT}/bin/xcrew" hook session-start --late"#])
+        #expect(start.first?.async == [nil, true])
+        #expect(start.last?.commands == [#""${CLAUDE_PLUGIN_ROOT}/bin/xcrew" hook worktree-setup"#])
+        #expect(start.last?.async == [true])
+    }
+
+    /// Every hook the plugin's command handlers name is one the CLI takes.
+    @Test func everyCommandHookIsOneTheCLITakes() throws {
+        let named = try ["SessionStart", "SessionEnd"].flatMap(handlers).compactMap { $0["command"] as? String }.compactMap { $0.firstMatch(of: /\ hook ([a-z-]+)/)?.1 }
+        #expect(!named.isEmpty)
+        for hook in named { #expect(HookCommand.Hook(rawValue: String(hook)) != nil, "\(hook)") }
+    }
+
+    /// The command hooks run at a session's start (the briefing, and a worktree's setup) and at its end (the stamp's
+    /// removal); no other event.
     @Test func theCommandHooksAreSessionStartAndSessionEnd() async throws {
         let hooks = try #require(try json("hooks/hooks.json")["hooks"] as? [String: Any])
         #expect(Set(hooks.keys) == ["SessionStart", "SessionEnd"])
@@ -579,6 +601,20 @@ import XcrewTestSupport
         #expect(launcher.contains("find . -maxdepth \(ProjectLayout.searchDepth + 1) "))
     }
 
+    /// The launcher asks the CLI for a worktree's config only where the CLI would write one: it looks for the config and
+    /// xcrew's marker where `Project` keeps them, and calls setup's automatic worktree form with flags that form takes.
+    @Test func theLauncherAsksSetupInWordsSetupTakes() throws {
+        let launcher = try text("libexec/mobilebuildmcp-server")
+        let project = Project(root: URL(fileURLWithPath: "/p"))
+        func relative(_ url: URL) -> String { String(url.path.dropFirst("/p/".count)) }
+        #expect(launcher.contains("[ ! -e \(relative(project.mobileBuildMCPConfig)) ]"))
+        #expect(launcher.contains("\"${common%/*}/${prefix}\(relative(project.managedMarker))\""))
+        let call = try #require(launcher.firstMatch(of: #/"\$plugin/bin/xcrew" --if-built setup ([^<]+) </#)?.1)
+        let flags = call.split(separator: " ").map { String($0.dropFirst(2)) }
+        #expect(flags.contains("worktree") && flags.contains("auto"), "\(flags)")
+        #expect(Set(flags).isSubset(of: SetupCommand.autoTakes.union(["worktree", "auto"])), "\(flags)")
+    }
+
     /// The launcher writes its record where the doctor reads it, in the words it parses: xcrew's cache, as the shim and
     /// `Machine` name it, below `launches` at the project's real path.
     @Test func theLauncherRecordsWhatTheDoctorReads() throws {
@@ -1026,11 +1062,12 @@ import XcrewTestSupport
         return try #require(rows.first { $0.1 == row }.map { String($0.2) }, "no \(row) row under \(part)")
     }
 
-    /// Privacy names every program the CLI starts: each one its source runs by name.
+    /// Privacy names every program the CLI starts: each one its source runs by name, other than `CLI.run`, which runs one
+    /// of the CLI's own commands.
     @Test func listingPrivacyNamesEveryProgramTheCLIStarts() throws {
         let sources = try FileManager.default.subpathsOfDirectory(atPath: Self.repository.appending(path: "Sources").path).filter { $0.hasSuffix(".swift") }
         let programs = try Set(sources.flatMap { file in
-            try text("Sources/\(file)").matches(of: /\.run\(\[?"([\w.-]+)"/).map { String($0.1) }
+            try text("Sources/\(file)").matches(of: /(\w+)\.run\(\[?"([\w.-]+)"/).filter { $0.1 != "CLI" }.map { String($0.2) }
         })
         #expect(programs.isSuperset(of: ["xcrun", "git"]))
         // The doctor reaches no network: nothing the CLI starts sends anything.
@@ -1482,10 +1519,11 @@ import XcrewTestSupport
 
     /// `xcrew/briefing-current` compares the session with the CLI that runs it, and under mcs that CLI is the pack's
     /// checkout, which can be a release behind the plugin the marketplace auto-updated.
+    /// `mobilebuildmcp/config-loaded` asks for a restart of a Claude Code session, which `mcs doctor` in a terminal isn't.
     @Test func techpackHasEveryDoctorCheck() async throws {
         let techpack = try text("techpack.yaml")
         let listed = techpack.matches(of: /command: (mcs\/checks\/[\w.-]+\.sh)/).map { String($0.1) }
-        let pluginOnly: Set = ["xcrew/briefing-current"]
+        let pluginOnly: Set = ["xcrew/briefing-current", "mobilebuildmcp/config-loaded"]
         let checks = Doctor.checks.filter { !pluginOnly.contains($0.id) }
         #expect(checks.count == Doctor.checks.count - pluginOnly.count)
         #expect(listed.count == checks.count)

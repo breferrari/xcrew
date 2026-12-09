@@ -47,6 +47,11 @@ public struct Project: Sendable, Equatable {
     /// The fingerprint of the config's part a running MobileBuildMCP can't take without a restart, rewritten only when
     /// that part changes: its time is when it last did.
     public var serverMarker: URL { root.appending(path: ".mobilebuildmcp/.xcrew-server") }
+    /// Marks a linked worktree's config as the copy of its main checkout's that the server's launcher wrote, which a
+    /// session's start then gives simulators of its own; any other write of the config removes it.
+    public var copiedMarker: URL { root.appending(path: ".mobilebuildmcp/.xcrew-copied") }
+    /// Whether the config is the launcher's copy, by `copiedMarker`.
+    public var isLaunchersCopy: Bool { FileManager.default.fileExists(atPath: copiedMarker.path) }
     /// Where XcodeBuildMCP kept its config before the rename; no longer read by anything.
     public var legacyConfigFolder: URL { root.appending(path: ".xcodebuildmcp") }
     public var skillsFolder: URL { root.appending(path: ".claude/skills") }

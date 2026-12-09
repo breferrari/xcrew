@@ -29,6 +29,12 @@ public struct WorktreeSimulatorRecord: Sendable, Equatable {
         })
     }
 
+    /// The simulators recorded as made for `worktree`.
+    public func udids(for worktree: URL) -> Set<String> {
+        let path = ProjectLayout.canonical(worktree)
+        return Set(entries.filter { $0.worktree == path }.map(\.udid))
+    }
+
     /// This record with `udid` made for `worktree`, in place of what it said of that id.
     public func adding(_ udid: String, for worktree: URL) -> WorktreeSimulatorRecord {
         WorktreeSimulatorRecord(entries: entries.filter { $0.udid != udid } + [Entry(udid: udid, worktree: ProjectLayout.canonical(worktree))])

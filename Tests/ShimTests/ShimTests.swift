@@ -62,8 +62,9 @@ import XcrewTestSupport
         if executable { try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path) }
     }
 
-    func shim(_ arguments: String..., environment: [String: String] = [:], input: String? = nil) async throws -> (status: Int32, output: String, errors: String) {
+    func shim(_ arguments: String..., environment: [String: String] = [:], input: String? = nil, in folder: URL? = nil) async throws -> (status: Int32, output: String, errors: String) {
         let process = Process()
+        process.currentDirectoryURL = folder
         if let input {
             let pipe = Pipe()
             process.standardInput = pipe
@@ -616,7 +617,34 @@ extension ShimTests {
         #expect(((try? FileManager.default.contentsOfDirectory(atPath: cache.appending(path: "briefings").path)) ?? []).isEmpty)
     }
 
-    /// A build that fails before the start has even left its briefing due is still said.
+    /// A worktree's setup runs the CLI only in a linked worktree, where it could copy a config: elsewhere a session's
+    /// start pays for no process and starts no build.
+    @Test func aWorktreeSetupOutsideALinkedWorktreeRunsNothing() async throws {
+        try await GitRepository.withWorktree { main, _ in
+            let run = try await shim("hook", "worktree-setup", input: Self.event("SessionStart"), in: main)
+            #expect(run.status == 0 && run.output.isEmpty)
+            #expect(builds == 0)
+        }
+    }
+
+    @Test func aWorktreeSetupInALinkedWorktreeRunsTheCLI() async throws {
+        try await GitRepository.withWorktree { _, worktree in
+            let run = try await shim("hook", "worktree-setup", input: Self.event("SessionStart"), in: worktree.appending(path: "ios"))
+            #expect(run.status == 0)
+            #expect(run.output.hasPrefix("ran hook worktree-setup"), "\(run.output)")
+        }
+    }
+
+    /// A build that fails is the late start's to say; the worktree's setup ends quietly rather than as a hook error.
+    @Test func aWorktreeSetupWhoseBuildFailsEndsQuietly() async throws {
+        try await GitRepository.withWorktree { _, worktree in
+            let run = try await shim("hook", "worktree-setup", environment: ["FAIL_BUILD": "1"], input: Self.event("SessionStart"), in: worktree)
+            #expect(run.status == 0)
+            #expect(run.output.isEmpty, "\(run.output)")
+        }
+    }
+
+
     @Test func aLateStartWhoseBuildFailsFirstStillSaysSo() async throws {
         let late = try await shim("hook", "session-start", "--late", environment: ["FAIL_BUILD": "1"], input: Self.event("SessionStart"))
         #expect(late.output.contains("couldn't be built"))
