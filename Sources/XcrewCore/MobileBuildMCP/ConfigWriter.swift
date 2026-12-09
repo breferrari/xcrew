@@ -62,6 +62,11 @@ public enum ConfigWriter {
         return fingerprint.isEmpty || fingerprint == Self.fingerprint(content) ? nil : .keptEdited
     }
 
+    /// Whether the project has a config xcrew wrote and no one has edited since.
+    public static func isManaged(_ project: Project) -> Bool {
+        project.hasMobileBuildMCPConfig && keeping(project) == nil
+    }
+
     /// What the marker holds: a hash of the config exactly as xcrew wrote it.
     static func fingerprint(_ content: Data) -> Data {
         Data(SHA256.hash(data: content).hex.utf8)

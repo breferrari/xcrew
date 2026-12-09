@@ -48,7 +48,7 @@ public enum WorktreeSimulator {
         for case let source? in sources where !distinct.contains(where: { $0.udid == source.udid }) { distinct.append(source) }
         let base = name(main: main, worktree: worktree)
         var record = file.map(WorktreeSimulatorRecord.read) ?? WorktreeSimulatorRecord()
-        let recorded = Set(record.entries.filter { $0.worktree == ProjectLayout.canonical(worktree) }.map(\.udid))
+        let recorded = record.udids(for: worktree)
         var made: [String: String] = [:]
         defer {
             if let file, !made.isEmpty {

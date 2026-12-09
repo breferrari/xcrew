@@ -33,4 +33,15 @@ if [ -n "${outcome:-}" ]; then
 else
     rm -f "$record"
 fi
+# A linked worktree starts with no config, and MobileBuildMCP reads its tool groups only as it starts, so the CLI copies
+# the main checkout's first, when that one is xcrew's and unedited. Whatever it says or however it ends, the server starts.
+# The CLI is asked only where xcrew's marker sits in the main checkout: elsewhere it would copy nothing, at every launch.
+if [ ! -e .mobilebuildmcp/config.yaml ]; then
+    { read -r own; read -r common; read -r prefix; } <<GIT
+$(git rev-parse --path-format=absolute --git-dir --git-common-dir --show-prefix 2> /dev/null)
+GIT
+    if [ "$own" != "$common" ] && [ -e "${common%/*}/${prefix}.mobilebuildmcp/.xcrew-managed" ]; then
+        "$plugin/bin/xcrew" --if-built setup --worktree --no-simulator --auto < /dev/null > /dev/null 2>&1
+    fi
+fi
 PATH="$PATH:/opt/homebrew/bin:/usr/local/bin" exec mobilebuildmcp mcp

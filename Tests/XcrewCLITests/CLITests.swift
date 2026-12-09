@@ -599,6 +599,27 @@ import XcrewTestSupport
 }
 
 @Suite struct HookCommandTests {
+    /// In a worktree of a main checkout set up by xcrew, the async start writes the config and gives Claude the calls.
+    @Test func worktreeSetupGivesTheCallsAsContext() async throws {
+        let main = try SetupWorktreeTests.managedMain()
+        let (worktree, context) = SetupWorktreeTests.worktree(main: main)
+        let run = await Run("hook", "worktree-setup", context: context, stdin: #"{"hook_event_name":"SessionStart","cwd":"\#(worktree.root.path)"}"#)
+        #expect(run.status == 0)
+        #expect(run.output.count == 1, "\(run.output)")
+        let reply = try #require(try JSONSerialization.jsonObject(with: Data((run.output.first ?? "").utf8)) as? [String: [String: String]])
+        #expect(reply["hookSpecificOutput"]?["hookEventName"] == "SessionStart")
+        let said = reply["hookSpecificOutput"]?["additionalContext"] ?? ""
+        #expect(said.contains(#"session_set_defaults {"createIfNotExists":true,"profile":"unit","projectPath":"\#(worktree.root.path)/App.xcodeproj","scheme":"App"}"#), "\(said)")
+        #expect(SetupWorktreeTests.config(worktree) != nil)
+    }
+
+    @Test func worktreeSetupIsSilentInAMainCheckout() async {
+        let (project, context) = SetupWorktreeTests.worktree(main: nil)
+        let run = await Run("hook", "worktree-setup", context: context, stdin: #"{"hook_event_name":"SessionStart","cwd":"\#(project.root.path)"}"#)
+        #expect(run.status == 0)
+        #expect(run.output.isEmpty && run.errors.isEmpty, "\(run.output) \(run.errors)")
+    }
+
     @Test func sessionStartIsSilentOutsideApplePlatformProjects() async {
         let run = await Run("hook", "session-start", stdin: #"{"hook_event_name":"SessionStart"}"#)
         #expect(run.status == 0)

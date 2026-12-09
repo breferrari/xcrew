@@ -72,8 +72,15 @@ import XcrewTestSupport
     /// (docs/findings.md, *The session hooks*).
     @Test func sessionStartBriefsThroughTheCLIOrLate() async throws {
         let start = try handlers("SessionStart")
-        #expect(start.map { $0["command"] as? String } == [#""${CLAUDE_PLUGIN_ROOT}/bin/xcrew" hook session-start"#, #""${CLAUDE_PLUGIN_ROOT}/bin/xcrew" hook session-start --late"#])
-        #expect(start.map { $0["async"] as? Bool } == [nil, true])
+        #expect(start.map { $0["command"] as? String } == [#""${CLAUDE_PLUGIN_ROOT}/bin/xcrew" hook session-start"#, #""${CLAUDE_PLUGIN_ROOT}/bin/xcrew" hook session-start --late"#, #""${CLAUDE_PLUGIN_ROOT}/bin/xcrew" hook worktree-setup"#])
+        #expect(start.map { $0["async"] as? Bool } == [nil, true, true])
+    }
+
+    /// Every hook the plugin's command handlers name is one the CLI takes.
+    @Test func everyCommandHookIsOneTheCLITakes() throws {
+        let named = try ["SessionStart", "SessionEnd"].flatMap(handlers).compactMap { $0["command"] as? String }.compactMap { $0.firstMatch(of: /\ hook ([a-z-]+)/)?.1 }
+        #expect(!named.isEmpty)
+        for hook in named { #expect(HookCommand.hooks.contains(String(hook)), "\(hook)") }
     }
 
     /// The command hooks are the briefing at a session's start and the stamp's removal at its end; no other.
@@ -1482,10 +1489,11 @@ import XcrewTestSupport
 
     /// `xcrew/briefing-current` compares the session with the CLI that runs it, and under mcs that CLI is the pack's
     /// checkout, which can be a release behind the plugin the marketplace auto-updated.
+    /// `mobilebuildmcp/config-loaded` asks for a restart of a Claude Code session, which `mcs doctor` in a terminal isn't.
     @Test func techpackHasEveryDoctorCheck() async throws {
         let techpack = try text("techpack.yaml")
         let listed = techpack.matches(of: /command: (mcs\/checks\/[\w.-]+\.sh)/).map { String($0.1) }
-        let pluginOnly: Set = ["xcrew/briefing-current"]
+        let pluginOnly: Set = ["xcrew/briefing-current", "mobilebuildmcp/config-loaded"]
         let checks = Doctor.checks.filter { !pluginOnly.contains($0.id) }
         #expect(checks.count == Doctor.checks.count - pluginOnly.count)
         #expect(listed.count == checks.count)

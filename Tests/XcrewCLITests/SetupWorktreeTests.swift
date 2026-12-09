@@ -113,7 +113,7 @@ import XcrewTestSupport
         let (worktree, context) = Self.worktree(main: main)
         let run = await Run("setup", "--worktree", "--test-scheme", "AppTests", context: context)
         #expect(run.status == 64)
-        #expect(run.errors == ["setup --worktree takes no option but --force, --no-simulator, --fresh-simulator and --finished-test-bundles: the profiles are the main checkout's"])
+        #expect(run.errors == ["setup --worktree takes no option but --force, --no-simulator, --fresh-simulator, --auto and --finished-test-bundles: the profiles are the main checkout's"])
         #expect(Self.config(worktree) == nil)
     }
 
@@ -122,6 +122,96 @@ import XcrewTestSupport
         let run = await Run("setup", "--worktree", context: context)
         #expect(run.status == 64)
         #expect(run.errors == ["setup --worktree runs in a linked git worktree; this is a main checkout, or not in git"])
+    }
+
+    // MARK: Automatic, before the server starts and at a session's start
+
+    /// A main checkout whose config xcrew wrote and no one has edited since.
+    static func managedMain(_ yaml: String = mainConfig) throws -> Project {
+        let main = Project.temporary(containing: ["App.xcodeproj"])
+        _ = try ConfigWriter.write(yaml, to: main, now: Date())
+        return main
+    }
+
+    @Test func autoTakesAManagedMainCheckoutsConfig() async throws {
+        let main = try Self.managedMain()
+        let (worktree, context) = Self.worktree(main: main)
+        let run = await Run("setup", "--worktree", "--no-simulator", "--auto", context: context)
+        #expect(run.status == 0)
+        #expect(Self.config(worktree) == Self.mainConfig.replacingOccurrences(of: "    derivedDataPath: '/Users/someone/DerivedData/App'\n", with: ""))
+    }
+
+    /// A main config xcrew didn't write, one edited since, or none: the person's to copy, so nothing is said or written.
+    @Test(arguments: ["unmanaged", "edited", "missing"])
+    func autoLeavesAMainConfigThatIsntXcrewsAlone(_ state: String) async throws {
+        let main: Project
+        switch state {
+        case "unmanaged":
+            main = Project.temporary(containing: ["App.xcodeproj"])
+            main.write(Self.mainConfig, to: ".mobilebuildmcp/config.yaml")
+        case "edited":
+            main = try Self.managedMain()
+            main.write(Self.mainConfig + "# mine\n", to: ".mobilebuildmcp/config.yaml")
+        default:
+            main = Project.temporary(containing: ["App.xcodeproj"])
+        }
+        let (worktree, context) = Self.worktree(main: main)
+        let run = await Run("setup", "--worktree", "--no-simulator", "--auto", context: context)
+        #expect(run.status == 0)
+        #expect(run.output.isEmpty && run.errors.isEmpty, "\(run.output) \(run.errors)")
+        #expect(Self.config(worktree) == nil)
+    }
+
+    @Test func autoInAMainCheckoutDoesNothing() async {
+        let (project, context) = Self.worktree(main: nil)
+        let run = await Run("setup", "--worktree", "--auto", context: context)
+        #expect(run.status == 0)
+        #expect(run.output.isEmpty && run.errors.isEmpty, "\(run.output) \(run.errors)")
+        #expect(Self.config(project) == nil)
+    }
+
+    @Test func autoLeavesAWorktreeConfigEditedSince() async throws {
+        let main = try Self.managedMain()
+        let (worktree, context) = Self.worktree(main: main)
+        _ = await Run("setup", "--worktree", "--no-simulator", context: context)
+        worktree.write("schemaVersion: 1\n# mine\n", to: ".mobilebuildmcp/config.yaml")
+        let run = await Run("setup", "--worktree", "--auto", context: context)
+        #expect(run.status == 0)
+        #expect(run.output.isEmpty, "\(run.output)")
+        #expect(Self.config(worktree) == "schemaVersion: 1\n# mine\n")
+    }
+
+    /// The launcher's call has nothing to do once the worktree has a config, xcrew's included.
+    @Test func autoWithoutSimulatorsLeavesAConfigThereAlone() async throws {
+        let main = try Self.managedMain()
+        let (worktree, context) = Self.worktree(main: main)
+        _ = await Run("setup", "--worktree", "--no-simulator", context: context)
+        let before = Self.config(worktree)
+        let run = await Run("setup", "--worktree", "--no-simulator", "--auto", context: context)
+        #expect(run.status == 0)
+        #expect(run.output.isEmpty, "\(run.output)")
+        #expect(Self.config(worktree) == before)
+    }
+
+    /// After the launcher's copy, the session's start gives the worktree simulators of its own, once.
+    @Test func autoGivesSimulatorsOnceToAConfigTheLauncherCopied() async throws {
+        let (main, worktree, context, name) = Self.withSimulator()
+        try FileManager.default.removeItem(at: main.mobileBuildMCPConfig)
+        _ = try ConfigWriter.write(Self.mainWithSimulator, to: main, now: Date())
+        _ = await Run("setup", "--worktree", "--no-simulator", "--auto", context: context)
+        let run = await Run("setup", "--worktree", "--auto", context: context)
+        #expect(run.output.contains { $0.hasPrefix("xcrew: created simulator `\(name)`") }, "\(run.output)")
+        #expect(Self.config(worktree)?.contains("    simulatorId: 'NEW-UDID'\n") == true)
+        let again = await Run("setup", "--worktree", "--auto", context: context)
+        #expect(again.output.isEmpty, "\(again.output)")
+    }
+
+    @Test func autoWithForceIsAUsageError() async throws {
+        let main = try Self.managedMain()
+        let (_, context) = Self.worktree(main: main)
+        let run = await Run("setup", "--worktree", "--auto", "--force", context: context)
+        #expect(run.status == 64)
+        #expect(run.errors == ["setup --worktree --auto takes only --no-simulator"])
     }
 
     // MARK: A simulator of the worktree's own

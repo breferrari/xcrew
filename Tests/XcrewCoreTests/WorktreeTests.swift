@@ -6,29 +6,8 @@ import XcrewTestSupport
 /// A linked git worktree, as `git worktree add` or Claude Code's `--worktree` makes one, and the config it can take
 /// from its main checkout.
 @Suite struct WorktreeTests {
-    /// Runs git with nothing from this Mac's own config that could stop it: no signing, no hooks.
-    static func git(_ arguments: [String], in folder: URL) async -> Bool {
-        let hermetic = ["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "-c", "user.name=t", "-c", "user.email=t@t"]
-        return await SystemCommandRunner().run(["git", "-C", folder.path] + hermetic + arguments, stdin: nil).succeeded
-    }
-
-    /// A temporary folder holding a real repository, `main`, with one commit and an `ios` subfolder, and a linked
-    /// worktree of it, `wt`; removed after `body`. git's own answers, not a fake's.
-    static func repository<T>(_ body: (_ main: URL, _ worktree: URL) async throws -> T) async throws -> T {
-        let folder = Project.temporary().root
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let main = folder.appending(path: "main")
-        try FileManager.default.createDirectory(at: main.appending(path: "ios"), withIntermediateDirectories: true)
-        try Data().write(to: main.appending(path: "ios/README"))
-        #expect(await git(["init", "-q"], in: main))
-        #expect(await git(["add", "."], in: main))
-        #expect(await git(["commit", "-q", "-m", "init"], in: main))
-        #expect(await git(["worktree", "add", "-q", folder.appending(path: "wt").path], in: main))
-        return try await body(main, folder.appending(path: "wt"))
-    }
-
     @Test func aWorktreeKnowsItsMainCheckout() async throws {
-        try await Self.repository { main, worktree in
+        try await GitRepository.withWorktree { main, worktree in
             let found = await Worktree.mainCheckout(of: Project(root: worktree), using: SystemCommandRunner())
             #expect(found.map(ProjectLayout.canonical) == ProjectLayout.canonical(main))
             #expect(await Worktree.mainCheckout(of: Project(root: main), using: SystemCommandRunner()) == nil)
@@ -38,7 +17,7 @@ import XcrewTestSupport
 
     /// A project a folder down in its repository, as an app in a monorepo: its main checkout is the same folder there.
     @Test func aProjectInASubfolderFindsTheSameSubfolder() async throws {
-        try await Self.repository { main, worktree in
+        try await GitRepository.withWorktree { main, worktree in
             let found = await Worktree.mainCheckout(of: Project(root: worktree.appending(path: "ios")), using: SystemCommandRunner())
             #expect(found.map(ProjectLayout.canonical) == ProjectLayout.canonical(main.appending(path: "ios")))
         }
@@ -46,10 +25,10 @@ import XcrewTestSupport
 
     /// A bare repository kept in `.git`, with its worktrees beside it, has no main checkout to take a config from.
     @Test func aBareRepositorysWorktreeHasNone() async throws {
-        try await Self.repository { main, _ in
+        try await GitRepository.withWorktree { main, _ in
             let project = main.deletingLastPathComponent().appending(path: "bare")
-            #expect(await Self.git(["clone", "-q", "--bare", main.path, project.appending(path: ".git").path], in: main))
-            #expect(await Self.git(["worktree", "add", "-q", project.appending(path: "feature").path], in: project.appending(path: ".git")))
+            #expect(await GitRepository.git(["clone", "-q", "--bare", main.path, project.appending(path: ".git").path], in: main))
+            #expect(await GitRepository.git(["worktree", "add", "-q", project.appending(path: "feature").path], in: project.appending(path: ".git")))
             #expect(await Worktree.mainCheckout(of: Project(root: project.appending(path: "feature")), using: SystemCommandRunner()) == nil)
         }
     }

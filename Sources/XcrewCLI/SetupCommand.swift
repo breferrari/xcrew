@@ -19,7 +19,7 @@ struct SetupCommand: Command {
 
     let name = "setup"
     var valuedOptions: Set<String> { Set(Self.mcsKeys.keys).union(["debugger-backend", "finished-test-bundles"]) }
-    let flags: Set<String> = ["force", "worktree", "no-simulator", "fresh-simulator", "choices"]
+    let flags: Set<String> = ["force", "worktree", "no-simulator", "fresh-simulator", "auto", "choices"]
     let usage = [
         "setup [--container NAME] [--test-simulator NAME] [--app-simulator NAME]",
         "      [--app-scheme NAME] [--bundle-id ID] [--ui-scheme NAME] [--test-scheme NAME]",
@@ -29,6 +29,7 @@ struct SetupCommand: Command {
         "      container, each profile keeps what it holds unless an option names another, or none when empty",
         "setup --choices [--container NAME]   what the setup form offers, as JSON: containers, shared schemes with what each builds and tests, installed simulators, the starting picks, and the config there is; writes nothing",
         "setup --worktree [--force] [--no-simulator | --fresh-simulator] [--finished-test-bundles keep|drop]   in a linked git worktree, write its config from the main checkout's, with simulators of its own, cloned from the main checkout's while they're shut down unless --fresh-simulator; --no-simulator shares the main checkout's",
+        "setup --worktree --auto [--no-simulator]   the same, only where the main checkout's config is xcrew's and unedited and this worktree still lacks what it gives, silently otherwise: what the server's launcher and a session's start run",
     ]
 
     /// The container the config at the project builds, which setup keeps unless an option names another.
@@ -231,32 +232,51 @@ struct SetupCommand: Command {
         }
     }
 
+    /// Whether `--auto` has anything to do: the main checkout's config is xcrew's and unedited, this worktree's is absent
+    /// or xcrew's too (`kept` nil), and it still lacks the config or, when setup would make simulators, one recorded in
+    /// `record` as its own.
+    static func autoHasWork(main: Project, worktree: Project, kept: ConfigWriter.Outcome?, makesSimulators: Bool, record: URL?, worktreeTop: URL) -> Bool {
+        guard ConfigWriter.isManaged(main), kept == nil else { return false }
+        guard makesSimulators else { return !worktree.hasMobileBuildMCPConfig }
+        return record.map { WorktreeSimulatorRecord.read($0).udids(for: worktreeTop).isEmpty } ?? true
+    }
+
     /// A linked worktree's config, from its main checkout's: the same profiles and schemes, with an absolute path the
     /// main checkout uses left out, so the worktree's builds don't share its DerivedData, and unless `--no-simulator`,
     /// simulators of its own; none while a config setup won't replace keeps its own.
     func worktree(_ invocation: Invocation) async throws -> Int32 {
         let context = invocation.context
         guard Set(invocation.arguments.values.keys).isSubset(of: ["finished-test-bundles"]) else {
-            throw UsageError(description: "setup --worktree takes no option but --force, --no-simulator, --fresh-simulator and --finished-test-bundles: the profiles are the main checkout's")
+            throw UsageError(description: "setup --worktree takes no option but --force, --no-simulator, --fresh-simulator, --auto and --finished-test-bundles: the profiles are the main checkout's")
+        }
+        let auto = invocation.arguments.has("auto")
+        if auto, invocation.arguments.has("force") || invocation.arguments.has("fresh-simulator") || !invocation.arguments.values.isEmpty {
+            throw UsageError(description: "setup --worktree --auto takes only --no-simulator")
         }
         let bundles = try Self.bundlesChoice(in: invocation)
         if invocation.arguments.has("no-simulator"), invocation.arguments.has("fresh-simulator") {
             throw UsageError(description: "setup --worktree takes --no-simulator or --fresh-simulator, not both")
         }
         guard let checkout = await Worktree.checkout(of: context.project, using: context.runner) else {
+            if auto { return 0 }
             throw UsageError(description: "setup --worktree runs in a linked git worktree; this is a main checkout, or not in git")
         }
         let main = checkout.main.appending(path: checkout.prefix)
+        let worktreeTop = checkout.prefix.split(separator: "/").reduce(context.project.root) { folder, _ in folder.deletingLastPathComponent() }
+        let force = invocation.arguments.has("force")
+        let kept = ConfigWriter.keeping(context.project)
+        let makesSimulators = !invocation.arguments.has("no-simulator") && (force || kept == nil)
+        let record = makesSimulators ? await WorktreeSimulatorRecord.file(for: worktreeTop, using: context.runner) : nil
+        if auto, !Self.autoHasWork(main: Project(root: main), worktree: context.project, kept: kept, makesSimulators: makesSimulators, record: record, worktreeTop: worktreeTop) {
+            return 0
+        }
         guard let yaml = try? String(contentsOf: Project(root: main).mobileBuildMCPConfig, encoding: .utf8) else {
             invocation.print("xcrew: the main checkout (\(main.path)) has no .mobilebuildmcp/config.yaml; xcrew setup there, or plain xcrew setup here, writes one")
             return 1
         }
         var (config, leftOut) = Worktree.config(from: yaml, main: main)
-        let force = invocation.arguments.has("force")
         var simulators: [String] = []
-        if !invocation.arguments.has("no-simulator"), force || ConfigWriter.keeping(context.project) == nil {
-            let worktreeTop = checkout.prefix.split(separator: "/").reduce(context.project.root) { folder, _ in folder.deletingLastPathComponent() }
-            let record = await WorktreeSimulatorRecord.file(for: worktreeTop, using: context.runner)
+        if makesSimulators {
             (config, simulators) = await WorktreeSimulator.make(
                 for: worktreeTop, main: checkout.main, config: config, fresh: invocation.arguments.has("fresh-simulator"), record: record, using: context.runner
             )

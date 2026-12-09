@@ -133,6 +133,90 @@ import XcrewTestSupport
         #expect(try await record() == "applied /Apps/Xcode-26.4.app/Contents/Developer\n")
     }
 
+    var asked: URL { base.appending(path: "asked") }
+
+    /// The xcrew CLI as the launcher finds it, with no pin to give, answering the worktree's setup by noting it was asked
+    /// and, when it exits 0, writing a config where it runs.
+    func setupCLI(status: Int32 = 0) throws {
+        let setup = status == 0 ? "mkdir -p .mobilebuildmcp && printf 'schemaVersion: 1\\n' > .mobilebuildmcp/config.yaml" : "echo failed >&2"
+        try write("""
+            #!/bin/sh
+            [ "$*" = "--if-built xcode --developer-dir" ] && exit 3
+            [ "$*" = "--if-built setup --worktree --no-simulator --auto" ] || exit 9
+            echo "$*" >> "\(asked.path)"
+            \(setup)
+            exit \(status)
+
+            """, to: plugin.appending(path: "bin/xcrew"))
+    }
+
+    /// The main checkout's config, with the marker xcrew writes beside it.
+    func managedConfig(in main: URL) throws {
+        try write("schemaVersion: 1\n", to: main.appending(path: ".mobilebuildmcp/config.yaml"))
+        try write("", to: main.appending(path: ".mobilebuildmcp/.xcrew-managed"))
+    }
+
+    @Test func aWorktreeWithoutAConfigTakesOneBeforeTheServerStarts() async throws {
+        try setupCLI()
+        try write("#!/bin/sh\n[ -e .mobilebuildmcp/config.yaml ] && echo 'started with a config' || echo 'started without one'\n", to: base.appending(path: "fakemcp/mobilebuildmcp"))
+        try await GitRepository.withWorktree { main, worktree in
+            try managedConfig(in: main)
+            let started = try await start(in: worktree)
+            #expect(started.output == "started with a config\n")
+            #expect(try String(contentsOf: asked, encoding: .utf8) == "--if-built setup --worktree --no-simulator --auto\n")
+            #expect(FileManager.default.fileExists(atPath: worktree.appending(path: ".mobilebuildmcp/config.yaml").path))
+            #expect(started.errors == "")
+        }
+    }
+
+    /// The marker without a config there, so only being the main checkout keeps the CLI unasked.
+    @Test func aMainCheckoutDoesntAsk() async throws {
+        try setupCLI()
+        try await GitRepository.withWorktree { main, _ in
+            try write("", to: main.appending(path: ".mobilebuildmcp/.xcrew-managed"))
+            _ = try await start(in: main)
+        }
+        #expect(!FileManager.default.fileExists(atPath: asked.path))
+    }
+
+    /// A main checkout whose config xcrew didn't write has nothing the CLI would copy, so no launch pays for asking.
+    @Test func aWorktreeOfAMainCheckoutWithoutXcrewsConfigDoesntAsk() async throws {
+        try setupCLI()
+        try await GitRepository.withWorktree { main, worktree in
+            try write("schemaVersion: 1\n", to: main.appending(path: ".mobilebuildmcp/config.yaml"))
+            _ = try await start(in: worktree)
+        }
+        #expect(!FileManager.default.fileExists(atPath: asked.path))
+    }
+
+    @Test func aFolderOutsideGitDoesntAsk() async throws {
+        try setupCLI()
+        _ = try await start()
+        #expect(!FileManager.default.fileExists(atPath: asked.path))
+    }
+
+    @Test func aWorktreeWithAConfigDoesntAsk() async throws {
+        try setupCLI()
+        try await GitRepository.withWorktree { main, worktree in
+            try managedConfig(in: main)
+            try write("schemaVersion: 1\n", to: worktree.appending(path: ".mobilebuildmcp/config.yaml"))
+            _ = try await start(in: worktree)
+        }
+        #expect(!FileManager.default.fileExists(atPath: asked.path))
+    }
+
+    /// A setup that fails leaves the server to start as before, and says nothing where Claude Code logs the server.
+    @Test func aFailedSetupStillStartsTheServerQuietly() async throws {
+        try setupCLI(status: 1)
+        try await GitRepository.withWorktree { main, worktree in
+            try managedConfig(in: main)
+            let started = try await start(in: worktree)
+            #expect(started.output.hasPrefix("cwd="))
+            #expect(FileManager.default.fileExists(atPath: asked.path))
+            #expect(started.errors == "")
+        }
+    }
+
     /// A pin inside a dependency or a hidden folder is a vendored project's, not this one's: the CLI isn't asked.
     @Test func aVendoredProjectsPinIsNotThisOnes() async throws {
         try xcrew("echo asked >> \"\(base.path)/asked\"; exit 3")
