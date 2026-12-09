@@ -1519,10 +1519,11 @@ import XcrewTestSupport
 
     /// `xcrew/briefing-current` compares the session with the CLI that runs it, and under mcs that CLI is the pack's
     /// checkout, which can be a release behind the plugin the marketplace auto-updated.
+    /// `mobilebuildmcp/config-loaded` asks for a restart of a Claude Code session, which `mcs doctor` in a terminal isn't.
     @Test func techpackHasEveryDoctorCheck() async throws {
         let techpack = try text("techpack.yaml")
         let listed = techpack.matches(of: /command: (mcs\/checks\/[\w.-]+\.sh)/).map { String($0.1) }
-        let pluginOnly: Set = ["xcrew/briefing-current"]
+        let pluginOnly: Set = ["xcrew/briefing-current", "mobilebuildmcp/config-loaded"]
         let checks = Doctor.checks.filter { !pluginOnly.contains($0.id) }
         #expect(checks.count == Doctor.checks.count - pluginOnly.count)
         #expect(listed.count == checks.count)
