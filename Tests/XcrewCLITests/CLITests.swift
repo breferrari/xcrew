@@ -629,7 +629,8 @@ import XcrewTestSupport
         #expect(run.status == 0)
         #expect(run.errors.isEmpty, "\(run.errors)")
         let reply = try #require(try JSONSerialization.jsonObject(with: Data((run.output.first ?? "").utf8)) as? [String: [String: String]])
-        #expect(reply["hookSpecificOutput"]?["additionalContext"]?.hasPrefix("xcrew: ") == true, "\(reply)")
+        let said = reply["hookSpecificOutput"]?["additionalContext"] ?? ""
+        #expect(said.hasPrefix("xcrew: ") && said.hasSuffix("; `xcrew setup --worktree` tries again"), "\(said)")
     }
 
     /// Every hook the CLI lists is one it handles, not one that falls through to another's reply or to "unknown".

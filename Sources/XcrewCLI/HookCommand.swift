@@ -26,7 +26,7 @@ struct HookCommand: Command {
             if let session = event.session { SessionStamp.remove(session, on: machine) }
         case "worktree-setup":
             var said: [String] = []
-            _ = await CLI.run(["setup", "--worktree", "--auto"], context: CheckContext(project: project, machine: machine), print: { said.append($0) }, printError: { said.append("xcrew: " + $0) })
+            _ = await CLI.run(["setup", "--worktree", "--auto"], context: CheckContext(project: project, machine: machine), print: { said.append($0) }, printError: { said.append("xcrew: \($0); `xcrew setup --worktree` tries again") })
             if !said.isEmpty { invocation.print(HookReply(event: event, context: said.joined(separator: "\n")).json) }
         case "session-start":
             // Which version's rules this session was given, for the doctor to compare with the running one.

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- A new worktree whose main checkout's config is xcrew's and unedited gets its MobileBuildMCP config before the server starts, with every tool group xcrew enables, and simulators of its own in the background, without running `xcrew setup --worktree` or restarting.
+- A new worktree whose main checkout's config is xcrew's and unedited gets its MobileBuildMCP config before the server starts, with every tool group xcrew enables, and simulators of its own in the background, without running `xcrew setup --worktree` or restarting. A worktree set up with `--no-simulator` gets simulators of its own at its next session start.
 - `mcs doctor` no longer warns that a Claude Code session should restart for a changed config: it runs outside any session. `xcrew doctor` and the line above the prompt still say it in the session that needs the restart.
 
 ## 0.19.0 — 2026-12-08
