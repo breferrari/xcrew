@@ -35,8 +35,8 @@ public enum ConfigWriter {
         let marker = try? Data(contentsOf: project.managedMarker)
         let kept = keeping(project)
         if let kept, !force { return kept }
+        try fileManager.createDirectory(at: config.deletingLastPathComponent(), withIntermediateDirectories: true)
         if copied {
-            try fileManager.createDirectory(at: project.copiedMarker.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data().write(to: project.copiedMarker)
         } else {
             try? fileManager.removeItem(at: project.copiedMarker)
@@ -51,7 +51,6 @@ public enum ConfigWriter {
         let content = Data(yaml.utf8)
         // The doctor asks for a restart when the marker is newer than MobileBuildMCP, so the same config isn't written again.
         if existing == content, marker == Self.fingerprint(content) { return .written(backup: nil, serverChanged: false) }
-        try fileManager.createDirectory(at: config.deletingLastPathComponent(), withIntermediateDirectories: true)
         try content.write(to: config, options: .atomic)
         try Self.fingerprint(content).write(to: project.managedMarker, options: .atomic)
         let server = Self.fingerprint(Data(ConfigRenderer.serverPart(of: yaml).utf8))
