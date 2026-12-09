@@ -297,8 +297,7 @@ struct SetupCommand: Command {
             notMade.forEach(invocation.print)
             return 0
         }
-        let outcome = try ConfigWriter.write(config, to: context.project, now: context.machine.now())
-        if copied, case .written = outcome { try Data().write(to: context.project.copiedMarker) }
+        let outcome = try ConfigWriter.write(config, to: context.project, copied: copied, now: context.machine.now())
         Self.report(outcome, in: invocation, written: Self.worktreeLines(main: main.root, leftOut: leftOut) + simulators)
         await Self.keepOutOfGit(in: invocation)
         return 0

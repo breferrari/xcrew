@@ -296,6 +296,19 @@ import XcrewTestSupport
         #expect(try Self.modified(worktree) == then)
     }
 
+    /// `--no-simulator` run over the launcher's copy is the person's choice too: the copy is no longer the launcher's, so
+    /// a session's start makes no simulator for it.
+    @Test func autoLeavesANoSimulatorSetupOverTheLaunchersCopyAlone() async throws {
+        let (_, worktree, context, _) = Self.withSimulator(managed: true)
+        _ = await Run("setup", "--worktree", "--no-simulator", "--auto", context: context)
+        _ = await Run("setup", "--worktree", "--no-simulator", context: context)
+        let then = try Self.backdated(worktree)
+        let run = await Run("setup", "--worktree", "--auto", context: context)
+        #expect(run.output.isEmpty && run.errors.isEmpty, "\(run.output) \(run.errors)")
+        #expect(Self.config(worktree)?.contains("simulatorName: 'iPhone 18 Pro'") == true)
+        #expect(try Self.modified(worktree) == then)
+    }
+
     /// Plain setup over the launcher's copy writes the worktree's own profiles, which a session's start then leaves.
     @Test func autoLeavesWhatSetupWroteOverTheLaunchersCopy() async throws {
         let (_, worktree, context, _) = Self.withSimulator(managed: true)

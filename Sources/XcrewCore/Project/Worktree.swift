@@ -13,7 +13,7 @@ public enum Worktree {
 
     /// Said where `setupOffer` would be when the main checkout's config is xcrew's and unedited, which the session's
     /// start copies on its own (`WorktreeAutoSetup`): a setup run beside it would make a second simulator.
-    public static let settingUp = "This worktree's MobileBuildMCP config is being written from the main checkout's, with simulators of its own; what was written reaches Claude once it's done."
+    public static let settingUp = "This worktree has no MobileBuildMCP config yet; this session's start is copying the main checkout's in the background, with simulators of its own for those it names, and says what it wrote."
 
     /// Whether `project` is a linked worktree with no config whose main checkout has one that names a scheme to build.
     public static func takesMainConfig(_ project: Project, using runner: any CommandRunning) async -> Bool {

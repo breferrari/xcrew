@@ -90,6 +90,7 @@ import XcrewTestSupport
         ("xcrew's", "none", WorktreeAutoSetup.Step?.some(.copy)),
         ("xcrew's", "launcher's copy", .some(.giveSimulators)),
         ("xcrew's", "launcher's copy, edited", nil),
+        ("xcrew's", "launcher's mark, no config yet", .some(.copy)),
         ("xcrew's", "setup's", nil),
         ("edited", "none", nil),
         ("someone else's", "none", nil),
@@ -107,12 +108,24 @@ import XcrewTestSupport
         default: break
         }
         let worktree = Project.temporary(containing: ["App.xcodeproj"])
-        if worktreeState != "none" {
+        if worktreeState == "launcher's mark, no config yet" {
+            worktree.write("", to: ".mobilebuildmcp/.xcrew-copied")
+        } else if worktreeState != "none" {
             _ = try ConfigWriter.write(config, to: worktree, now: Date())
             if worktreeState.hasPrefix("launcher's") { worktree.write("", to: ".mobilebuildmcp/.xcrew-copied") }
             if worktreeState.hasSuffix("edited") { worktree.write(config + "# mine\n", to: ".mobilebuildmcp/config.yaml") }
         }
         #expect(WorktreeAutoSetup.step(worktree: worktree, main: main) == step)
+    }
+
+    /// The launcher's copy is marked as it's written, the mark going down before the config, so a session's start that
+    /// reads between the two finds no config and copies it itself, never a config without its mark.
+    @Test func theLaunchersCopyIsMarkedAsItsWritten() throws {
+        let main = Project.temporary(containing: ["App.xcodeproj"])
+        _ = try ConfigWriter.write("schemaVersion: 1\n", to: main, now: Date())
+        let worktree = Project.temporary(containing: ["App.xcodeproj"])
+        _ = try ConfigWriter.write("schemaVersion: 1\n", to: worktree, copied: true, now: Date())
+        #expect(WorktreeAutoSetup.step(worktree: worktree, main: main) == .giveSimulators)
     }
 
     /// Any write of the config by xcrew makes it no longer the launcher's copy.

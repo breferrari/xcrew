@@ -78,9 +78,9 @@ import XcrewTestSupport
     }
 
     /// Every start briefs, through the CLI when a build is there, and through the late start, run in the background, when
-    /// it had to wait for one (docs/findings.md, *The session hooks*). A start that begins a session, new or resumed, with
-    /// its MCP servers started afresh, also gives a linked worktree its setup, in the background; a `/clear` or a
-    /// compaction, which keeps the servers, doesn't.
+    /// it had to wait for one (docs/findings.md, *The session hooks*). A start that begins a session, new or resumed, also
+    /// gives a linked worktree its setup, in the background; a `/clear` or a compaction, later in a session it already
+    /// ran in, doesn't.
     @Test func sessionStartBriefsThroughTheCLIOrLateAndSetsUpAWorktreeAtStartup() async throws {
         let start = try groups("SessionStart")
         #expect(start.map(\.matcher) == [nil, "startup|resume"])
