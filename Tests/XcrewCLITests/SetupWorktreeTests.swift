@@ -138,7 +138,15 @@ import XcrewTestSupport
         let (worktree, context) = Self.worktree(main: main)
         let run = await Run("setup", "--worktree", "--no-simulator", "--auto", context: context)
         #expect(run.status == 0)
-        #expect(Self.config(worktree) == Self.mainConfig.replacingOccurrences(of: "    derivedDataPath: '/Users/someone/DerivedData/App'\n", with: ""))
+        #expect(Self.config(worktree) == """
+            schemaVersion: 1
+            sessionDefaultsProfiles:
+              unit:
+                projectPath: 'App.xcodeproj'
+                scheme: 'App'
+            activeSessionDefaultsProfile: unit
+
+            """)
     }
 
     /// A main config xcrew didn't write, one edited since, or none: the person's to copy, so nothing is said or written.
@@ -212,9 +220,7 @@ import XcrewTestSupport
         if `case` == "no simulator named" {
             (worktree, context) = Self.worktree(main: try Self.managedMain())
         } else {
-            let made = Self.withSimulator(devices: [])
-            try FileManager.default.removeItem(at: made.main.mobileBuildMCPConfig)
-            _ = try ConfigWriter.write(Self.mainWithSimulator, to: made.main, now: Date())
+            let made = Self.withSimulator(devices: [], managed: true)
             (worktree, context) = (made.worktree, made.context)
         }
         let first = await Run("setup", "--worktree", "--auto", context: context)
@@ -228,12 +234,10 @@ import XcrewTestSupport
 
     /// A simulator that couldn't be made leaves the copied config as it was, and the session's start says why.
     @Test func autoSaysASimulatorItCouldntMake() async throws {
-        var (main, worktree, context, name) = Self.withSimulator()
-        try FileManager.default.removeItem(at: main.mobileBuildMCPConfig)
-        _ = try ConfigWriter.write(Self.mainWithSimulator, to: main, now: Date())
-        var runner = try #require(context.runner as? FakeRunner)
+        let (_, worktree, made, name) = Self.withSimulator(managed: true)
+        var runner = try #require(made.runner as? FakeRunner)
         runner.responses["xcrun simctl create \(name) \(Self.iPhone18Pro) \(Self.iOS272)"] = CommandResult(status: 1, stderr: "no room")
-        context = .fake(runner, project: worktree)
+        let context = CheckContext.fake(runner, project: worktree)
         _ = await Run("setup", "--worktree", "--no-simulator", "--auto", context: context)
         let then = try Self.backdated(worktree)
         let run = await Run("setup", "--worktree", "--auto", context: context)
@@ -258,9 +262,7 @@ import XcrewTestSupport
     /// A config deleted after the worktree got its simulators, then copied again by the launcher, names the worktree's
     /// own simulator again at the next session's start, the one made earlier.
     @Test func autoGivesBackTheRecordedSimulatorToAConfigCopiedAgain() async throws {
-        let (main, worktree, context, name) = Self.withSimulator(devices: [("iPhone 18 Pro", "MAIN-UDID"), ("Some other", "NEW-UDID")])
-        try FileManager.default.removeItem(at: main.mobileBuildMCPConfig)
-        _ = try ConfigWriter.write(Self.mainWithSimulator, to: main, now: Date())
+        let (_, worktree, context, name) = Self.withSimulator(devices: [("iPhone 18 Pro", "MAIN-UDID"), ("Some other", "NEW-UDID")], managed: true)
         let first = await Run("setup", "--worktree", "--auto", context: context)
         #expect(first.output.contains { $0.hasPrefix("xcrew: created simulator `\(name)`") }, "\(first.output)")
         try FileManager.default.removeItem(at: worktree.mobileBuildMCPConfig)
@@ -273,15 +275,56 @@ import XcrewTestSupport
 
     /// After the launcher's copy, the session's start gives the worktree simulators of its own, once.
     @Test func autoGivesSimulatorsOnceToAConfigTheLauncherCopied() async throws {
-        let (main, worktree, context, name) = Self.withSimulator()
-        try FileManager.default.removeItem(at: main.mobileBuildMCPConfig)
-        _ = try ConfigWriter.write(Self.mainWithSimulator, to: main, now: Date())
+        let (_, worktree, context, name) = Self.withSimulator(managed: true)
         _ = await Run("setup", "--worktree", "--no-simulator", "--auto", context: context)
         let run = await Run("setup", "--worktree", "--auto", context: context)
         #expect(run.output.contains { $0.hasPrefix("xcrew: created simulator `\(name)`") }, "\(run.output)")
         #expect(Self.config(worktree)?.contains("    simulatorId: 'NEW-UDID'\n") == true)
         let again = await Run("setup", "--worktree", "--auto", context: context)
         #expect(again.output.isEmpty, "\(again.output)")
+    }
+
+    /// A person who chose to share the main checkout's simulators keeps that choice: a session's start makes none.
+    @Test func autoLeavesAPersonsNoSimulatorChoiceAlone() async throws {
+        let (_, worktree, context, _) = Self.withSimulator(managed: true)
+        _ = await Run("setup", "--worktree", "--no-simulator", context: context)
+        let then = try Self.backdated(worktree)
+        let run = await Run("setup", "--worktree", "--auto", context: context)
+        #expect(run.status == 0)
+        #expect(run.output.isEmpty && run.errors.isEmpty, "\(run.output) \(run.errors)")
+        #expect(Self.config(worktree)?.contains("simulatorName: 'iPhone 18 Pro'") == true)
+        #expect(try Self.modified(worktree) == then)
+    }
+
+    /// Plain setup over the launcher's copy writes the worktree's own profiles, which a session's start then leaves.
+    @Test func autoLeavesWhatSetupWroteOverTheLaunchersCopy() async throws {
+        let (_, worktree, context, _) = Self.withSimulator(managed: true)
+        _ = await Run("setup", "--worktree", "--no-simulator", "--auto", context: context)
+        let own = Self.mainConfig.replacingOccurrences(of: "scheme: 'App'", with: "scheme: 'AppTests'")
+        _ = try ConfigWriter.write(own, to: worktree, now: Date())
+        let run = await Run("setup", "--worktree", "--auto", context: context)
+        #expect(run.output.isEmpty, "\(run.output)")
+        #expect(Self.config(worktree) == own)
+    }
+
+    /// The launcher's copy gets its simulators at a later start even after the main checkout's config changed, from the
+    /// main checkout's config as it is then.
+    @Test func autoGivesTheLaunchersCopySimulatorsAfterTheMainConfigChanged() async throws {
+        let (main, worktree, context, name) = Self.withSimulator(managed: true)
+        _ = await Run("setup", "--worktree", "--no-simulator", "--auto", context: context)
+        _ = try ConfigWriter.write(Self.mainWithSimulator.replacingOccurrences(of: "scheme: 'App'", with: "scheme: 'AppKit'"), to: main, now: Date())
+        let run = await Run("setup", "--worktree", "--auto", context: context)
+        #expect(run.output.contains { $0.hasPrefix("xcrew: created simulator `\(name)`") }, "\(run.output)")
+        #expect(Self.config(worktree)?.contains("    simulatorId: 'NEW-UDID'\n") == true)
+        #expect(Self.config(worktree)?.contains("scheme: 'AppKit'") == true)
+    }
+
+    @Test(arguments: [["setup", "--auto"], ["setup", "--choices", "--auto"]])
+    func autoWithoutWorktreeIsAUsageError(_ argv: [String]) async throws {
+        let (_, context) = Self.worktree(main: try Self.managedMain())
+        let run = await Run(argv: argv, context: context)
+        #expect(run.status == 64)
+        #expect(run.errors == ["setup --auto goes with --worktree"])
     }
 
     @Test(arguments: [["--force"], ["--fresh-simulator"], ["--finished-test-bundles", "keep"]])
@@ -312,11 +355,11 @@ import XcrewTestSupport
         return #"{"devices":{\#(runtimes.joined(separator: ","))}}"#
     }
 
-    /// A worktree of a main checkout whose config names its simulator, on a Mac with `devices`, where `simctl create`
-    /// answers `created`.
-    static func withSimulator(devices: [(name: String, udid: String)] = [("iPhone 18 Pro", "MAIN-UDID")], created: String = "NEW-UDID") -> (main: Project, worktree: Project, context: CheckContext, name: String) {
+    /// A worktree of a main checkout whose config names its simulator, written by xcrew when `managed`, on a Mac with
+    /// `devices`, where `simctl create` answers `created`.
+    static func withSimulator(devices: [(name: String, udid: String)] = [("iPhone 18 Pro", "MAIN-UDID")], created: String = "NEW-UDID", managed: Bool = false) -> (main: Project, worktree: Project, context: CheckContext, name: String) {
         let main = Project.temporary(containing: ["App.xcodeproj"])
-        main.write(mainWithSimulator, to: ".mobilebuildmcp/config.yaml")
+        if managed { _ = try? ConfigWriter.write(mainWithSimulator, to: main, now: Date()) } else { main.write(mainWithSimulator, to: ".mobilebuildmcp/config.yaml") }
         let worktree = Project.temporary(containing: ["App.xcodeproj"])
         let name = "xcrew · \(main.root.lastPathComponent) · \(worktree.root.lastPathComponent)"
         var runner = FakeRunner(responses: [

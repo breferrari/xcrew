@@ -136,6 +136,16 @@ if [ -z "$key" ]; then
 fi
 binary="$cache/$key/xcrew"
 
+# A worktree's setup, an async hook at a session's start, can only act in a linked worktree, so elsewhere no process
+# starts. Its build fails as the late start's does, which says so: this one ends quietly rather than as a hook error.
+if [ "${1:-}" = hook ] && [ "${2:-}" = worktree-setup ]; then
+    { read -r own; read -r common; } <<GIT || true
+$(git rev-parse --path-format=absolute --git-dir --git-common-dir 2> /dev/null)
+GIT
+    [ -n "${own:-}" ] && [ "$own" != "${common:-}" ] || exit 0
+    binary=$("$root/bin/xcrew" --binary-path < /dev/null) || exit 0
+fi
+
 # A session's start never waits on a build, as Claude's first answer waits on it. With a build there, it briefs at
 # once and clears what's due. With none, it leaves a briefing due, named for this start and its Claude Code, and says
 # the CLI is being built; the late start, an async hook, builds or waits for the build, takes one briefing its Claude

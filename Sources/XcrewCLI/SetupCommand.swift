@@ -29,8 +29,11 @@ struct SetupCommand: Command {
         "      container, each profile keeps what it holds unless an option names another, or none when empty",
         "setup --choices [--container NAME]   what the setup form offers, as JSON: containers, shared schemes with what each builds and tests, installed simulators, the starting picks, and the config there is; writes nothing",
         "setup --worktree [--force] [--no-simulator | --fresh-simulator] [--finished-test-bundles keep|drop]   in a linked git worktree, write its config from the main checkout's, with simulators of its own, cloned from the main checkout's while they're shut down unless --fresh-simulator; --no-simulator shares the main checkout's",
-        "setup --worktree --auto [--no-simulator]   the same, silently, only where the main checkout's config is xcrew's and unedited and this worktree has none, or one that is the main checkout's copy: what the server's launcher and a session's start run; a --no-simulator copy then gets simulators of its own",
+        "setup --worktree --auto [--no-simulator]   the same, silently, only where the main checkout's config is xcrew's and unedited and this worktree has none, or has the launcher's unedited copy: what the server's launcher (with --no-simulator) and a session's start run; the launcher's copy then gets simulators of its own",
     ]
+
+    /// The flags setup's automatic worktree form takes besides `--worktree` and `--auto`.
+    static let autoTakes: Set = ["no-simulator"]
 
     /// The container the config at the project builds, which setup keeps unless an option names another.
     static func chosenContainer(_ yaml: String?, in context: CheckContext) -> String? {
@@ -65,6 +68,9 @@ struct SetupCommand: Command {
 
     func run(_ invocation: Invocation) async throws -> Int32 {
         let context = invocation.context
+        if invocation.arguments.has("auto"), !invocation.arguments.has("worktree") {
+            throw UsageError(description: "setup --auto goes with --worktree")
+        }
         if invocation.arguments.has("choices") { return try await choices(invocation) }
         if invocation.arguments.has("worktree") { return try await worktree(invocation) }
         for flag in ["no-simulator", "fresh-simulator"] where invocation.arguments.has(flag) {
@@ -236,54 +242,79 @@ struct SetupCommand: Command {
     /// main checkout uses left out, so the worktree's builds don't share its DerivedData, and unless `--no-simulator`,
     /// simulators of its own; none while a config setup won't replace keeps its own.
     func worktree(_ invocation: Invocation) async throws -> Int32 {
+        if invocation.arguments.has("auto") { return try await autoWorktree(invocation) }
         let context = invocation.context
         guard Set(invocation.arguments.values.keys).isSubset(of: ["finished-test-bundles"]) else {
             throw UsageError(description: "setup --worktree takes no option but --force, --no-simulator, --fresh-simulator, --auto and --finished-test-bundles: the profiles are the main checkout's")
-        }
-        let auto = invocation.arguments.has("auto")
-        if auto, invocation.arguments.has("force") || invocation.arguments.has("fresh-simulator") || !invocation.arguments.values.isEmpty {
-            throw UsageError(description: "setup --worktree --auto takes only --no-simulator")
         }
         let bundles = try Self.bundlesChoice(in: invocation)
         if invocation.arguments.has("no-simulator"), invocation.arguments.has("fresh-simulator") {
             throw UsageError(description: "setup --worktree takes --no-simulator or --fresh-simulator, not both")
         }
         guard let checkout = await Worktree.checkout(of: context.project, using: context.runner) else {
-            if auto { return 0 }
             throw UsageError(description: "setup --worktree runs in a linked git worktree; this is a main checkout, or not in git")
         }
         let main = checkout.main.appending(path: checkout.prefix)
-        let current = try? String(contentsOf: context.project.mobileBuildMCPConfig, encoding: .utf8)
-        if auto, ConfigWriter.keeping(Project(root: main)) != nil || ConfigWriter.keeping(context.project) != nil { return 0 }
         guard let yaml = try? String(contentsOf: Project(root: main).mobileBuildMCPConfig, encoding: .utf8) else {
-            if auto { return 0 }
             invocation.print("xcrew: the main checkout (\(main.path)) has no .mobilebuildmcp/config.yaml; xcrew setup there, or plain xcrew setup here, writes one")
             return 1
         }
         var (config, leftOut) = Worktree.config(from: yaml, main: main)
-        // A config that differs from the main checkout's copy is this worktree's own, with its simulators or the person's profiles.
-        if auto, let current, current != config { return 0 }
         let force = invocation.arguments.has("force")
         var simulators: [String] = []
         if !invocation.arguments.has("no-simulator"), force || ConfigWriter.keeping(context.project) == nil {
-            let worktreeTop = checkout.prefix.split(separator: "/").reduce(context.project.root) { folder, _ in folder.deletingLastPathComponent() }
-            let record = await WorktreeSimulatorRecord.file(for: worktreeTop, using: context.runner)
-            (config, simulators) = await WorktreeSimulator.make(
-                for: worktreeTop, main: checkout.main, config: config, fresh: invocation.arguments.has("fresh-simulator"), record: record, using: context.runner
-            )
-        }
-        if auto, current == config {
-            // Unchanged, the config isn't rewritten; a simulator that couldn't be made is still said, at each start it fails.
-            simulators.filter { $0.hasPrefix(WorktreeSimulator.notMade) }.forEach(invocation.print)
-            return 0
+            (config, simulators, _) = await Self.simulators(for: config, checkout: checkout, fresh: invocation.arguments.has("fresh-simulator"), in: context)
         }
         try await bundles?.write(for: context.project, using: context.runner)
         let outcome = try ConfigWriter.write(config, to: context.project, force: force, now: context.machine.now())
-        Self.report(outcome, in: invocation, written: ["xcrew: wrote .mobilebuildmcp/config.yaml from the main checkout's (\(main.path))"]
-            + leftOut.map { "xcrew: left out \($0.key) \($0.path), which the main checkout uses: this worktree's builds go in a DerivedData of its own" }
-            + simulators)
+        Self.report(outcome, in: invocation, written: Self.worktreeLines(main: main, leftOut: leftOut) + simulators)
         if let bundles { invocation.print(Self.bundlesLine(bundles)) }
         await Self.keepOutOfGit(in: invocation)
         return 0
+    }
+
+    /// `--worktree --auto`, which the server's launcher runs with `--no-simulator` and a session's start without: the
+    /// main checkout's config, copied only as `WorktreeAutoSetup.step` allows, silently when there's nothing to do. The
+    /// launcher's copy is marked, so a later start gives it simulators of its own; a copy written with any it couldn't
+    /// make stays marked, and each start says why until one can.
+    func autoWorktree(_ invocation: Invocation) async throws -> Int32 {
+        let context = invocation.context
+        guard invocation.arguments.values.isEmpty, invocation.arguments.flags.isSubset(of: Self.autoTakes.union(["worktree", "auto"])) else {
+            throw UsageError(description: "setup --worktree --auto takes only --no-simulator")
+        }
+        let giving = !invocation.arguments.has("no-simulator")
+        guard let checkout = await Worktree.checkout(of: context.project, using: context.runner) else { return 0 }
+        let main = Project(root: checkout.main.appending(path: checkout.prefix))
+        guard let step = WorktreeAutoSetup.step(worktree: context.project, main: main), giving || step == .copy,
+              let yaml = try? String(contentsOf: main.mobileBuildMCPConfig, encoding: .utf8)
+        else { return 0 }
+        var (config, leftOut) = Worktree.config(from: yaml, main: main.root)
+        var simulators: [String] = [], notMade: [String] = []
+        if giving { (config, simulators, notMade) = await Self.simulators(for: config, checkout: checkout, fresh: false, in: context) }
+        let copied = !giving || !notMade.isEmpty
+        if step == .giveSimulators, config == (try? String(contentsOf: context.project.mobileBuildMCPConfig, encoding: .utf8)) {
+            if !copied { try? FileManager.default.removeItem(at: context.project.copiedMarker) }
+            notMade.forEach(invocation.print)
+            return 0
+        }
+        let outcome = try ConfigWriter.write(config, to: context.project, now: context.machine.now())
+        if copied, case .written = outcome { try Data().write(to: context.project.copiedMarker) }
+        Self.report(outcome, in: invocation, written: Self.worktreeLines(main: main.root, leftOut: leftOut) + simulators)
+        await Self.keepOutOfGit(in: invocation)
+        return 0
+    }
+
+    /// `config` with simulators of the worktree's own, made or found again, what setup says of them, and what it says of
+    /// those it couldn't make.
+    static func simulators(for config: String, checkout: (main: URL, prefix: String), fresh: Bool, in context: CheckContext) async -> (yaml: String, lines: [String], notMade: [String]) {
+        let worktreeTop = checkout.prefix.split(separator: "/").reduce(context.project.root) { folder, _ in folder.deletingLastPathComponent() }
+        let record = await WorktreeSimulatorRecord.file(for: worktreeTop, using: context.runner)
+        return await WorktreeSimulator.make(for: worktreeTop, main: checkout.main, config: config, fresh: fresh, record: record, using: context.runner)
+    }
+
+    /// What setup says of a worktree's config it wrote from the main checkout's, at `main`.
+    static func worktreeLines(main: URL, leftOut: [(key: String, path: String)]) -> [String] {
+        ["xcrew: wrote .mobilebuildmcp/config.yaml from the main checkout's (\(main.path))"]
+            + leftOut.map { "xcrew: left out \($0.key) \($0.path), which the main checkout uses: this worktree's builds go in a DerivedData of its own" }
     }
 }

@@ -599,6 +599,11 @@ import XcrewTestSupport
 }
 
 @Suite struct HookCommandTests {
+    /// The hook's reply as Claude Code reads it: its event's name and the context it gives Claude.
+    static func reply(_ run: Run) -> [String: String]? {
+        (try? JSONSerialization.jsonObject(with: Data((run.output.first ?? "").utf8)) as? [String: [String: String]])?["hookSpecificOutput"]
+    }
+
     /// In a worktree of a main checkout set up by xcrew, the async start writes the config and gives Claude the calls.
     @Test func worktreeSetupGivesTheCallsAsContext() async throws {
         let main = try SetupWorktreeTests.managedMain()
@@ -606,9 +611,9 @@ import XcrewTestSupport
         let run = await Run("hook", "worktree-setup", context: context, stdin: #"{"hook_event_name":"SessionStart","cwd":"\#(worktree.root.path)"}"#)
         #expect(run.status == 0)
         #expect(run.output.count == 1, "\(run.output)")
-        let reply = try #require(try JSONSerialization.jsonObject(with: Data((run.output.first ?? "").utf8)) as? [String: [String: String]])
-        #expect(reply["hookSpecificOutput"]?["hookEventName"] == "SessionStart")
-        let said = reply["hookSpecificOutput"]?["additionalContext"] ?? ""
+        let reply = try #require(Self.reply(run))
+        #expect(reply["hookEventName"] == "SessionStart")
+        let said = reply["additionalContext"] ?? ""
         #expect(said.contains(#"session_set_defaults {"createIfNotExists":true,"profile":"unit","projectPath":"\#(worktree.root.path)/App.xcodeproj","scheme":"App"}"#), "\(said)")
         #expect(SetupWorktreeTests.config(worktree) != nil)
     }
@@ -628,15 +633,19 @@ import XcrewTestSupport
         let run = await Run("hook", "worktree-setup", context: context, stdin: #"{"hook_event_name":"SessionStart","cwd":"\#(worktree.root.path)"}"#)
         #expect(run.status == 0)
         #expect(run.errors.isEmpty, "\(run.errors)")
-        let reply = try #require(try JSONSerialization.jsonObject(with: Data((run.output.first ?? "").utf8)) as? [String: [String: String]])
-        let said = reply["hookSpecificOutput"]?["additionalContext"] ?? ""
+        let said = Self.reply(run)?["additionalContext"] ?? ""
         #expect(said.hasPrefix("xcrew: ") && said.hasSuffix("; `xcrew setup --worktree` tries again"), "\(said)")
     }
 
     /// Every hook the CLI lists is one it handles, not one that falls through to another's reply or to "unknown".
-    @Test(arguments: HookCommand.hooks)
-    func everyListedHookIsHandled(_ hook: String) async {
-        let run = await Run("hook", hook, stdin: "{}")
+    /// The usage names each hook the CLI takes, and no other.
+    @Test func theUsageNamesEveryHook() {
+        #expect(HookCommand().usage.map { $0.split(separator: " ")[1] } == HookCommand.Hook.allCases.map { Substring($0.rawValue) })
+    }
+
+    @Test(arguments: HookCommand.Hook.allCases)
+    func everyListedHookIsHandled(_ hook: HookCommand.Hook) async {
+        let run = await Run("hook", hook.rawValue, stdin: "{}")
         #expect(run.status == 0)
         #expect(run.errors.isEmpty, "\(run.errors)")
     }
@@ -653,8 +662,7 @@ import XcrewTestSupport
         let app = Project.temporary(containing: ["App.xcworkspace"])
         let context = CheckContext.fake(project: app, environment: ["CLAUDE_PLUGIN_ROOT": plugin.root.path], reading: [plugin.root])
         let run = await Run("hook", "session-start", context: context, stdin: #"{"hook_event_name":"SessionStart","cwd":"\#(app.root.path)"}"#)
-        let reply = try JSONSerialization.jsonObject(with: Data(run.text.utf8)) as? [String: [String: String]]
-        #expect(reply?["hookSpecificOutput"]?["additionalContext"]?.hasPrefix("## Routing\n- **xcrew:**") == true)
+        #expect(Self.reply(run)?["additionalContext"]?.hasPrefix("## Routing\n- **xcrew:**") == true)
     }
 
     @Test func sessionStartNamesTheSimulatorsBootedNow() async throws {
@@ -664,8 +672,7 @@ import XcrewTestSupport
         let runner = FakeRunner(responses: ["pgrep -x com.apple.CoreSimulator.CoreSimulatorService": .init(status: 0, stdout: "2216\n"), "xcrun simctl list devices booted --json": .init(status: 0, stdout: #"{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-27-2":[{"udid":"A1","state":"Booted","name":"iPhone 17","isAvailable":true}]}}"#)])
         let context = CheckContext.fake(runner, project: app, environment: ["CLAUDE_PLUGIN_ROOT": plugin.root.path], reading: [plugin.root])
         let run = await Run("hook", "session-start", context: context, stdin: #"{"hook_event_name":"SessionStart","cwd":"\#(app.root.path)"}"#)
-        let reply = try JSONSerialization.jsonObject(with: Data(run.text.utf8)) as? [String: [String: String]]
-        #expect(reply?["hookSpecificOutput"]?["additionalContext"]?.contains("Simulators booted now: iPhone 17 (iOS 27.2, A1).") == true)
+        #expect(Self.reply(run)?["additionalContext"]?.contains("Simulators booted now: iPhone 17 (iOS 27.2, A1).") == true)
     }
 
     @Test func unknownHookIsAUsageError() async {

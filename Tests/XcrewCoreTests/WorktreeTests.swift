@@ -83,4 +83,44 @@ import XcrewTestSupport
         main.write("schemaVersion: 1\nsessionDefaultsProfiles:\n  unit:\n    projectPath: 'App.xcodeproj'\n    scheme: 'App'\nactiveSessionDefaultsProfile: unit\n", to: ".mobilebuildmcp/config.yaml")
         #expect(await Worktree.takesMainConfig(worktree, using: runner))
     }
+
+    /// What automatic setup may do, by the main checkout's config and the worktree's: only with xcrew's unedited main
+    /// config, and only to no config or the launcher's unedited copy.
+    @Test(arguments: [
+        ("xcrew's", "none", WorktreeAutoSetup.Step?.some(.copy)),
+        ("xcrew's", "launcher's copy", .some(.giveSimulators)),
+        ("xcrew's", "launcher's copy, edited", nil),
+        ("xcrew's", "setup's", nil),
+        ("edited", "none", nil),
+        ("someone else's", "none", nil),
+        ("none", "none", nil),
+    ])
+    func automaticSetupActsOnlyOnXcrewsOwn(_ mainState: String, _ worktreeState: String, step: WorktreeAutoSetup.Step?) throws {
+        let config = "schemaVersion: 1\n"
+        let main = Project.temporary(containing: ["App.xcodeproj"])
+        switch mainState {
+        case "xcrew's": _ = try ConfigWriter.write(config, to: main, now: Date())
+        case "edited":
+            _ = try ConfigWriter.write(config, to: main, now: Date())
+            main.write(config + "# mine\n", to: ".mobilebuildmcp/config.yaml")
+        case "someone else's": main.write(config, to: ".mobilebuildmcp/config.yaml")
+        default: break
+        }
+        let worktree = Project.temporary(containing: ["App.xcodeproj"])
+        if worktreeState != "none" {
+            _ = try ConfigWriter.write(config, to: worktree, now: Date())
+            if worktreeState.hasPrefix("launcher's") { worktree.write("", to: ".mobilebuildmcp/.xcrew-copied") }
+            if worktreeState.hasSuffix("edited") { worktree.write(config + "# mine\n", to: ".mobilebuildmcp/config.yaml") }
+        }
+        #expect(WorktreeAutoSetup.step(worktree: worktree, main: main) == step)
+    }
+
+    /// Any write of the config by xcrew makes it no longer the launcher's copy.
+    @Test func aConfigWrittenIsNoLongerTheLaunchersCopy() throws {
+        let worktree = Project.temporary(containing: ["App.xcodeproj"])
+        _ = try ConfigWriter.write("schemaVersion: 1\n", to: worktree, now: Date())
+        worktree.write("", to: ".mobilebuildmcp/.xcrew-copied")
+        _ = try ConfigWriter.write("schemaVersion: 1\n", to: worktree, now: Date())
+        #expect(!FileManager.default.fileExists(atPath: worktree.copiedMarker.path))
+    }
 }

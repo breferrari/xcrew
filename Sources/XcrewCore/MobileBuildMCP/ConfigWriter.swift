@@ -26,7 +26,7 @@ public enum ConfigWriter {
     }
 
     /// Writes `yaml` as the config, under the same rules: a config xcrew didn't write, or one edited since, is kept
-    /// unless `force`, with a backup when replaced.
+    /// unless `force`, with a backup when replaced. A config written is no longer the launcher's copy (`copiedMarker`).
     public static func write(_ yaml: String, to project: Project, force: Bool = false, now: Date) throws -> Outcome {
         let fileManager = FileManager.default
         let config = project.mobileBuildMCPConfig
@@ -34,6 +34,7 @@ public enum ConfigWriter {
         let marker = try? Data(contentsOf: project.managedMarker)
         let kept = keeping(project)
         if let kept, !force { return kept }
+        try? fileManager.removeItem(at: project.copiedMarker)
 
         var backup: URL?
         if kept != nil {

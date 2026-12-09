@@ -101,8 +101,9 @@ public struct SessionBriefing: Sendable {
     }
 
     /// The setup to offer a project with no scheme to build: in a worktree whose main checkout has a config, the one
-    /// that copies it.
+    /// that copies it, unless the session's start is copying it already.
     public static func setupOffer(for project: Project, using runner: any CommandRunning) async -> String {
-        await Worktree.takesMainConfig(project, using: runner) ? Worktree.setupOffer : setupOffer
+        guard let main = await Worktree.mainConfigTaken(by: project, using: runner) else { return setupOffer }
+        return WorktreeAutoSetup.step(worktree: project, main: main) == .copy ? Worktree.settingUp : Worktree.setupOffer
     }
 }

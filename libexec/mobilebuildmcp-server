@@ -35,7 +35,8 @@ else
 fi
 # A linked worktree starts with no config, and MobileBuildMCP reads its tool groups only as it starts, so the CLI copies
 # the main checkout's first, when that one is xcrew's and unedited. Whatever it says or however it ends, the server starts.
-# The CLI is asked only where xcrew's marker sits in the main checkout: elsewhere it would copy nothing, at every launch.
+# The CLI is asked only where xcrew's marker sits in the main checkout, so a project whose config xcrew never wrote pays
+# for no CLI at launch; one whose marked config was edited since is asked at each launch, and copies nothing.
 if [ ! -e .mobilebuildmcp/config.yaml ]; then
     { read -r own; read -r common; read -r prefix; } <<GIT
 $(git rev-parse --path-format=absolute --git-dir --git-common-dir --show-prefix 2> /dev/null)

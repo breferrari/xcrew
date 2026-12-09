@@ -9,34 +9,39 @@ struct HookCommand: Command {
     let usage = [
         "hook session-start   (hook) routing rules and what this project still lacks",
         "hook session-end     forgets what the ended session reported, run directly: the plugin's hook ends a session in bin/xcrew, without the CLI",
-        "hook worktree-setup  (hook, async) a linked worktree whose main checkout's config is xcrew's and unedited gets that config with simulators of its own, as setup's worktree form run automatically gives it",
+        "hook worktree-setup  (hook, async, at startup and resume) setup's automatic worktree form, in a linked worktree: the main checkout's config, xcrew's and unedited, with simulators of its own, where the worktree has none or the launcher's copy",
     ]
-    static let hooks = ["session-start", "session-end", "worktree-setup"]
+
+    /// The hooks the plugin's `hooks/hooks.json` names.
+    enum Hook: String, CaseIterable {
+        case sessionStart = "session-start"
+        case sessionEnd = "session-end"
+        case worktreeSetup = "worktree-setup"
+    }
 
     func run(_ invocation: Invocation) async throws -> Int32 {
-        let hook = invocation.arguments.positional.first
-        guard let hook, Self.hooks.contains(hook) else {
-            throw UsageError(description: "unknown hook '\(hook ?? "")'")
+        let named = invocation.arguments.positional.first
+        guard let hook = named.flatMap(Hook.init(rawValue:)) else {
+            throw UsageError(description: "unknown hook '\(named ?? "")'")
         }
         let event = HookEvent(json: await invocation.standardInput())
         let machine = invocation.context.machine
         let project = event.cwd.map { Project(root: URL(fileURLWithPath: $0, isDirectory: true), home: machine.home) } ?? invocation.context.project
         switch hook {
-        case "session-end":
+        case .sessionEnd:
             if let session = event.session { SessionStamp.remove(session, on: machine) }
-        case "worktree-setup":
+        case .worktreeSetup:
             var said: [String] = []
-            _ = await CLI.run(["setup", "--worktree", "--auto"], context: CheckContext(project: project, machine: machine), print: { said.append($0) }, printError: { said.append("xcrew: \($0); `xcrew setup --worktree` tries again") })
+            let retry = "`\(Worktree.setupCommand)` tries again"
+            _ = await CLI.run(["setup", "--worktree", "--auto"], context: CheckContext(project: project, machine: machine), print: { said.append($0) }, printError: { said.append("xcrew: \($0); \(retry)") })
             if !said.isEmpty { invocation.print(HookReply(event: event, context: said.joined(separator: "\n")).json) }
-        case "session-start":
+        case .sessionStart:
             // Which version's rules this session was given, for the doctor to compare with the running one.
             if let session = event.session { SessionStamp.record(session, on: machine, .briefing, version: XcrewVersion.current) }
             let routing = machine.files.text(at: Self.pluginRoot(machine).appending(path: "context/routing.md")) ?? ""
             if let text = await SessionBriefing(project: project, machine: machine).text(routing: routing) {
                 invocation.print(HookReply(event: event, context: text).json)
             }
-        default:
-            throw UsageError(description: "unknown hook '\(hook)'")
         }
         return 0
     }

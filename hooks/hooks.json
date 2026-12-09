@@ -15,7 +15,12 @@
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/xcrew\" hook session-start --late",
             "async": true
-          },
+          }
+        ]
+      },
+      {
+        "matcher": "startup|resume",
+        "hooks": [
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/xcrew\" hook worktree-setup",

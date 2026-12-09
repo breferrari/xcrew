@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import XcrewCore
 import XcrewTestSupport
 
 /// The MobileBuildMCP launcher with a project that pins its Xcode: it asks the xcrew CLI for the pinned developer folder,
@@ -24,9 +25,13 @@ import XcrewTestSupport
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
     }
 
-    /// The xcrew CLI as the launcher finds it, answering `xcode --developer-dir` with `script`.
-    func xcrew(_ script: String) throws {
-        try write("#!/bin/sh\n[ \"$*\" = \"--if-built xcode --developer-dir\" ] || exit 9\n\(script)\n", to: plugin.appending(path: "bin/xcrew"))
+    var asked: URL { base.appending(path: "asked") }
+
+    /// The xcrew CLI as the launcher finds it, answering `xcode --developer-dir` with `script`, and, given `setup`, a
+    /// worktree's automatic setup with it, after noting in `asked` that it was asked.
+    func xcrew(_ script: String, setup: String? = nil) throws {
+        let setupCall = setup.map { "[ \"$*\" = \"--if-built setup --worktree --no-simulator --auto\" ] && { echo \"$*\" >> \"\(asked.path)\"; \($0); }\n" } ?? ""
+        try write("#!/bin/sh\n\(setupCall)[ \"$*\" = \"--if-built xcode --developer-dir\" ] || exit 9\n\(script)\n", to: plugin.appending(path: "bin/xcrew"))
     }
 
     func pin() throws {
@@ -133,21 +138,10 @@ import XcrewTestSupport
         #expect(try await record() == "applied /Apps/Xcode-26.4.app/Contents/Developer\n")
     }
 
-    var asked: URL { base.appending(path: "asked") }
-
-    /// The xcrew CLI as the launcher finds it, with no pin to give, answering the worktree's setup by noting it was asked
-    /// and, when it exits 0, writing a config where it runs.
-    func setupCLI(status: Int32 = 0) throws {
-        let setup = status == 0 ? "mkdir -p .mobilebuildmcp && printf 'schemaVersion: 1\\n' > .mobilebuildmcp/config.yaml" : "echo failed >&2"
-        try write("""
-            #!/bin/sh
-            [ "$*" = "--if-built xcode --developer-dir" ] && exit 3
-            [ "$*" = "--if-built setup --worktree --no-simulator --auto" ] || exit 9
-            echo "$*" >> "\(asked.path)"
-            \(setup)
-            exit \(status)
-
-            """, to: plugin.appending(path: "bin/xcrew"))
+    /// The xcrew CLI as the launcher finds it, with no pin to give, answering the worktree's setup, when it succeeds, by
+    /// writing a config where it runs.
+    func setupCLI(succeeds: Bool = true) throws {
+        try xcrew("exit 3", setup: succeeds ? "mkdir -p .mobilebuildmcp && printf 'schemaVersion: 1\\n' > .mobilebuildmcp/config.yaml; exit 0" : "echo failed >&2; exit 1")
     }
 
     /// The main checkout's config, with the marker xcrew writes beside it.
@@ -201,6 +195,18 @@ import XcrewTestSupport
         #expect(FileManager.default.fileExists(atPath: asked.path) == asks)
     }
 
+    /// The launcher finds the main checkout's folder where the CLI does, so it asks exactly where the CLI would copy.
+    @Test func theLauncherLooksWhereTheCLIFindsTheMainCheckout() async throws {
+        try setupCLI()
+        try await GitRepository.withWorktree { _, worktree in
+            let project = Project(root: worktree.appending(path: "ios"))
+            let main = try #require(await Worktree.mainCheckout(of: project, using: SystemCommandRunner()))
+            try write("", to: Project(root: main).managedMarker)
+            _ = try await start(in: project.root)
+        }
+        #expect(FileManager.default.fileExists(atPath: asked.path))
+    }
+
     @Test func aFolderOutsideGitDoesntAsk() async throws {
         try setupCLI()
         _ = try await start()
@@ -219,7 +225,7 @@ import XcrewTestSupport
 
     /// A setup that fails leaves the server to start as before, and says nothing where Claude Code logs the server.
     @Test func aFailedSetupStillStartsTheServerQuietly() async throws {
-        try setupCLI(status: 1)
+        try setupCLI(succeeds: false)
         try await GitRepository.withWorktree { main, worktree in
             try managedConfig(in: main)
             let started = try await start(in: worktree)
