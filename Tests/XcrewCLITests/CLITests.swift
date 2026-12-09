@@ -620,6 +620,26 @@ import XcrewTestSupport
         #expect(run.output.isEmpty && run.errors.isEmpty, "\(run.output) \(run.errors)")
     }
 
+    /// A setup that fails partway is said to Claude like one that finished; the session's start doesn't fail.
+    @Test func worktreeSetupSaysAFailureAsContext() async throws {
+        let main = try SetupWorktreeTests.managedMain()
+        let (worktree, context) = SetupWorktreeTests.worktree(main: main)
+        worktree.write("not a folder", to: ".mobilebuildmcp")
+        let run = await Run("hook", "worktree-setup", context: context, stdin: #"{"hook_event_name":"SessionStart","cwd":"\#(worktree.root.path)"}"#)
+        #expect(run.status == 0)
+        #expect(run.errors.isEmpty, "\(run.errors)")
+        let reply = try #require(try JSONSerialization.jsonObject(with: Data((run.output.first ?? "").utf8)) as? [String: [String: String]])
+        #expect(reply["hookSpecificOutput"]?["additionalContext"]?.hasPrefix("xcrew: ") == true, "\(reply)")
+    }
+
+    /// Every hook the CLI lists is one it handles, not one that falls through to another's reply or to "unknown".
+    @Test(arguments: HookCommand.hooks)
+    func everyListedHookIsHandled(_ hook: String) async {
+        let run = await Run("hook", hook, stdin: "{}")
+        #expect(run.status == 0)
+        #expect(run.errors.isEmpty, "\(run.errors)")
+    }
+
     @Test func sessionStartIsSilentOutsideApplePlatformProjects() async {
         let run = await Run("hook", "session-start", stdin: #"{"hook_event_name":"SessionStart"}"#)
         #expect(run.status == 0)

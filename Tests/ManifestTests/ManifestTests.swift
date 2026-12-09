@@ -586,6 +586,19 @@ import XcrewTestSupport
         #expect(launcher.contains("find . -maxdepth \(ProjectLayout.searchDepth + 1) "))
     }
 
+    /// The launcher asks the CLI for a worktree's config only where the CLI would write one: it looks for the config and
+    /// xcrew's marker where `Project` keeps them, and calls setup with flags setup takes.
+    @Test func theLauncherAsksSetupInWordsSetupTakes() throws {
+        let launcher = try text("libexec/mobilebuildmcp-server")
+        let project = Project(root: URL(fileURLWithPath: "/p"))
+        func relative(_ url: URL) -> String { String(url.path.dropFirst("/p/".count)) }
+        #expect(launcher.contains("[ ! -e \(relative(project.mobileBuildMCPConfig)) ]"))
+        #expect(launcher.contains("\"${common%/*}/${prefix}\(relative(project.managedMarker))\""))
+        let call = try #require(launcher.firstMatch(of: #/"\$plugin/bin/xcrew" --if-built setup ([^<]+) </#)?.1)
+        let flags = call.split(separator: " ").map { String($0.dropFirst(2)) }
+        #expect(flags.contains("auto") && Set(flags).isSubset(of: SetupCommand().flags), "\(flags)")
+    }
+
     /// The launcher writes its record where the doctor reads it, in the words it parses: xcrew's cache, as the shim and
     /// `Machine` name it, below `launches` at the project's real path.
     @Test func theLauncherRecordsWhatTheDoctorReads() throws {
@@ -1037,7 +1050,8 @@ import XcrewTestSupport
     @Test func listingPrivacyNamesEveryProgramTheCLIStarts() throws {
         let sources = try FileManager.default.subpathsOfDirectory(atPath: Self.repository.appending(path: "Sources").path).filter { $0.hasSuffix(".swift") }
         let programs = try Set(sources.flatMap { file in
-            try text("Sources/\(file)").matches(of: /\.run\(\[?"([\w.-]+)"/).map { String($0.1) }
+            // `CLI.run` runs one of the CLI's own commands, not a program.
+            try text("Sources/\(file)").matches(of: /(\w+)\.run\(\[?"([\w.-]+)"/).filter { $0.1 != "CLI" }.map { String($0.2) }
         })
         #expect(programs.isSuperset(of: ["xcrun", "git"]))
         // The doctor reaches no network: nothing the CLI starts sends anything.

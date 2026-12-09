@@ -18,10 +18,11 @@ public enum GitRepository {
         let main = folder.appending(path: "main")
         try FileManager.default.createDirectory(at: main.appending(path: "ios"), withIntermediateDirectories: true)
         try Data().write(to: main.appending(path: "ios/README"))
-        #expect(await git(["init", "-q"], in: main))
-        #expect(await git(["add", "."], in: main))
-        #expect(await git(["commit", "-q", "-m", "init"], in: main))
-        #expect(await git(["worktree", "add", "-q", folder.appending(path: "wt").path], in: main))
-        return try await body(main, folder.appending(path: "wt"))
+        let worktree = folder.appending(path: "wt")
+        try #require(await git(["init", "-q"], in: main))
+        try #require(await git(["add", "."], in: main))
+        try #require(await git(["commit", "-q", "-m", "init"], in: main))
+        try #require(await git(["worktree", "add", "-q", worktree.path], in: main))
+        return try await body(main, worktree)
     }
 }

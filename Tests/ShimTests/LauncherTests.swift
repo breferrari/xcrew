@@ -189,6 +189,18 @@ import XcrewTestSupport
         #expect(!FileManager.default.fileExists(atPath: asked.path))
     }
 
+    /// A project a folder down in its repository looks for xcrew's marker in the same folder of the main checkout, not at
+    /// its top.
+    @Test(arguments: [("ios", true), ("", false)])
+    func aProjectInASubfolderLooksBesideTheMainCheckoutsSame(_ marked: String, asks: Bool) async throws {
+        try setupCLI()
+        try await GitRepository.withWorktree { main, worktree in
+            try managedConfig(in: main.appending(path: marked))
+            _ = try await start(in: worktree.appending(path: "ios"))
+        }
+        #expect(FileManager.default.fileExists(atPath: asked.path) == asks)
+    }
+
     @Test func aFolderOutsideGitDoesntAsk() async throws {
         try setupCLI()
         _ = try await start()
