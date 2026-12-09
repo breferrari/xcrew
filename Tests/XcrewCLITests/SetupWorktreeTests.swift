@@ -226,6 +226,21 @@ import XcrewTestSupport
         #expect(try Self.modified(worktree) == then)
     }
 
+    /// A simulator that couldn't be made leaves the copied config as it was, and the session's start says why.
+    @Test func autoSaysASimulatorItCouldntMake() async throws {
+        var (main, worktree, context, name) = Self.withSimulator()
+        try FileManager.default.removeItem(at: main.mobileBuildMCPConfig)
+        _ = try ConfigWriter.write(Self.mainWithSimulator, to: main, now: Date())
+        var runner = try #require(context.runner as? FakeRunner)
+        runner.responses["xcrun simctl create \(name) \(Self.iPhone18Pro) \(Self.iOS272)"] = CommandResult(status: 1, stderr: "no room")
+        context = .fake(runner, project: worktree)
+        _ = await Run("setup", "--worktree", "--no-simulator", "--auto", context: context)
+        let then = try Self.backdated(worktree)
+        let run = await Run("setup", "--worktree", "--auto", context: context)
+        #expect(run.output == ["xcrew: couldn't create `\(name)` for this worktree (xcrun simctl create: no room); its profile names the main checkout's simulator"])
+        #expect(try Self.modified(worktree) == then)
+    }
+
     /// A config plain `xcrew setup` wrote in the worktree, with profiles of its own, is the person's choice.
     @Test func autoLeavesAConfigSetupWroteHereAlone() async throws {
         let main = try Self.managedMain()

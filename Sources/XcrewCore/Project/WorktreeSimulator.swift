@@ -13,6 +13,9 @@ public enum WorktreeSimulator {
         "\(prefix)\(main.lastPathComponent) · \(worktree.lastPathComponent)"
     }
 
+    /// How setup's line for a simulator it tried to make and couldn't begins.
+    public static let notMade = "xcrew: couldn't create "
+
     /// The keys a MobileBuildMCP profile names its simulator by.
     static let keys = ["simulatorId", "simulatorName"]
 
@@ -87,7 +90,7 @@ public enum WorktreeSimulator {
             let udid = created.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
             guard created.succeeded, !udid.isEmpty else {
                 let why = created.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-                said.append("xcrew: couldn't create `\(name)` for this worktree (xcrun simctl create: \(why.isEmpty ? "no answer" : why)); its profile names the main checkout's simulator")
+                said.append(Self.notMade + "`\(name)` for this worktree (xcrun simctl create: \(why.isEmpty ? "no answer" : why)); its profile names the main checkout's simulator")
                 continue
             }
             made[from] = udid

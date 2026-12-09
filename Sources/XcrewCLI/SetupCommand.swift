@@ -272,7 +272,11 @@ struct SetupCommand: Command {
                 for: worktreeTop, main: checkout.main, config: config, fresh: invocation.arguments.has("fresh-simulator"), record: record, using: context.runner
             )
         }
-        if auto, current == config { return 0 }
+        if auto, current == config {
+            // Unchanged, the config isn't rewritten; a simulator that couldn't be made is still said, at each start it fails.
+            simulators.filter { $0.hasPrefix(WorktreeSimulator.notMade) }.forEach(invocation.print)
+            return 0
+        }
         try await bundles?.write(for: context.project, using: context.runner)
         let outcome = try ConfigWriter.write(config, to: context.project, force: force, now: context.machine.now())
         Self.report(outcome, in: invocation, written: ["xcrew: wrote .mobilebuildmcp/config.yaml from the main checkout's (\(main.path))"]
