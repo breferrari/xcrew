@@ -335,13 +335,13 @@ import XcrewTestSupport
         #expect(config(project) == chosen)
     }
 
-    /// `--force` replaces a config setup would keep, with a backup, and keeps the choices its profiles hold: one
-    /// MobileBuildMCP rewrote itself reads as edited, and setup names `--force` for it.
+    /// `--force` replaces a config setup would keep, with a backup, and keeps the choices its profiles hold: one whose
+    /// server settings were edited reads as edited, and setup names `--force` for it.
     @Test func forceKeepsTheChoicesTheProfilesHold() async {
         let project = Project.temporary(containing: ["App.xcworkspace"])
         await setUpWithThePane(project)
         let chosen = config(project)
-        project.write(chosen + "# mine\n", to: ".mobilebuildmcp/config.yaml")
+        project.write(chosen.replacingOccurrences(of: "schemaVersion: 1\n", with: "schemaVersion: 1\n# mine\n"), to: ".mobilebuildmcp/config.yaml")
         let forced = await Run("setup", "--force", context: .fake(simulators, project: project, environment: ["MCS_RESOLVED_PROJECT": "./App.xcworkspace"]))
         #expect(forced.text.contains("xcrew: kept the old config as config.yaml.backup-"))
         #expect(config(project) == chosen)
@@ -361,7 +361,7 @@ import XcrewTestSupport
     @Test func aConfigEditedByHandIsKeptUnlessForced() async throws {
         let project = Project.temporary(containing: ["App.xcworkspace"])
         await setUpWithThePane(project)
-        let edited = config(project) + "# mine\n"
+        let edited = config(project).replacingOccurrences(of: "schemaVersion: 1\n", with: "schemaVersion: 1\n# mine\n")
         project.write(edited, to: ".mobilebuildmcp/config.yaml")
         let sync = await Run("setup", context: .fake(simulators, project: project, environment: ["MCS_RESOLVED_PROJECT": "./App.xcworkspace"]))
         #expect(sync.text.contains("was edited after xcrew wrote it; left as is"))

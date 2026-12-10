@@ -96,7 +96,7 @@ public struct SetupChoices: Sendable, Equatable, Codable {
     public struct Config: Sendable, Equatable, Codable {
         public enum Owner: String, Sendable, Codable {
             case xcrew
-            /// xcrew wrote it and someone has edited it since.
+            /// xcrew wrote it and someone has edited its tool groups or server settings since.
             case edited
             /// Neither xcrew nor its marker: setup keeps it unless forced.
             case other

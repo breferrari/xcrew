@@ -78,6 +78,30 @@ import XcrewTestSupport
         #expect(try String(contentsOf: project.mobileBuildMCPConfig, encoding: .utf8) == edited)
     }
 
+    /// MobileBuildMCP saves session defaults into the config itself, as a worktree's simulator: no restart, no edit. A
+    /// config from before the server fingerprint is still compared whole.
+    @Test(arguments: [(true, ConfigWriter.Outcome?.none), (false, .some(.keptEdited))])
+    func sessionDefaultsChangedSinceCountByTheServerPart(hasServerMarker: Bool, kept: ConfigWriter.Outcome?) throws {
+        let project = Project.temporary()
+        _ = try ConfigWriter.write(answers, to: project, now: Date())
+        if !hasServerMarker { try FileManager.default.removeItem(at: project.serverMarker) }
+        let saved = try String(contentsOf: project.mobileBuildMCPConfig, encoding: .utf8).replacingOccurrences(of: "iPhone 17", with: "iPhone 18")
+        project.write(saved, to: ".mobilebuildmcp/config.yaml")
+
+        #expect(ConfigWriter.keeping(project) == kept)
+    }
+
+    /// A session section saved at the end takes the server part's last newline with it, which asks for no restart.
+    @Test func aSessionSectionAtTheEndLeavesTheServerPartAsItWas() throws {
+        let project = Project.temporary()
+        _ = try ConfigWriter.write("schemaVersion: 1\n", to: project, now: Date())
+        let saved = "schemaVersion: 1\nsessionDefaults:\n  simulatorId: 'ABC'\n"
+        project.write(saved, to: ".mobilebuildmcp/config.yaml")
+
+        #expect(ConfigWriter.keeping(project) == nil)
+        #expect(try ConfigWriter.write(saved, to: project, now: Date()) == .written(backup: nil, serverChanged: false))
+    }
+
     @Test func forceReplacesAnEditedConfigAndKeepsABackup() throws {
         let project = Project.temporary()
         _ = try ConfigWriter.write(answers, to: project, now: Date())

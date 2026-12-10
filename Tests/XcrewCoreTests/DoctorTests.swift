@@ -200,8 +200,8 @@ import XcrewTestSupport
         #expect(await ProjectConfigCheck().run(.fake(project: project)) == .warn(xcrews + " (xcrew setup --force replaces a config xcrew didn't write)"))
     }
 
-    /// MobileBuildMCP rewrites the config when Claude saves defaults with `persist`, after which setup keeps it: the fix
-    /// says `--force`, since setup alone would leave it.
+    /// A config whose server part changed since xcrew wrote it, here one with a marker from before the server
+    /// fingerprint, needs `--force`, since setup alone would keep it.
     @Test func aConfigEditedSinceXcrewWroteItNeedsForce() async {
         let project = Project.temporary(containing: ["A.xcworkspace"])
         project.write(Self.config(groups: Self.groupsOf090, in: project), to: ".mobilebuildmcp/config.yaml")
