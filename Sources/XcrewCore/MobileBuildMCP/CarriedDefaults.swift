@@ -22,7 +22,8 @@ public struct CarriedDefaults: Sendable, Equatable {
     /// The profile the old config has active.
     var active: String?
     /// Set when setup writes over the session's own state without `--force`: then a profile it doesn't write carries
-    /// into none it writes, and the old active profile stays active where setup writes it. A key MobileBuildMCP saved
+    /// into none it writes, nor do global defaults beside profiles, which no profile reads in MobileBuildMCP; and the
+    /// old active profile stays active where setup writes it. A key MobileBuildMCP saved
     /// into a profile setup writes still reaches the others, as nothing tells it from one setup carried there.
     public var keepsSessionState = false
 
@@ -79,8 +80,9 @@ public struct CarriedDefaults: Sendable, Equatable {
     func entries(for profile: String?) -> [Entry] {
         let skipped = profile == nil ? Self.setGlobally : Self.setInProfiles
         let others = profileOrder.filter { $0 != profile && (!keepsSessionState || ProfileAnswers.names.contains($0)) }.map { profiles[$0] ?? [] }
+        let globals = keepsSessionState && profile != nil && !profileOrder.isEmpty ? [] : global
         var seen: Set<String> = []
-        return ([profile.flatMap { profiles[$0] } ?? [], global] + others).joined().filter { !skipped.contains($0.key) && seen.insert($0.key).inserted }
+        return ([profile.flatMap { profiles[$0] } ?? [], globals] + others).joined().filter { !skipped.contains($0.key) && seen.insert($0.key).inserted }
     }
 
     /// The profile to make active among `written`: the old active one where it's kept, else the first.

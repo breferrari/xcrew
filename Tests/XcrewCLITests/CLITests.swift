@@ -358,7 +358,8 @@ import XcrewTestSupport
     }
 
     /// Session defaults saved since setup wrote the config are rewritten without `--force`, with the old config kept
-    /// beside it. Unforced, a profile setup doesn't write carries into none it writes, and the active profile stays;
+    /// beside it. Unforced, a profile setup doesn't write, and the global defaults beside profiles, carry into none it
+    /// writes, and the active profile stays;
     /// `--force` carries from any profile and takes setup's order.
     @Test func sessionDefaultsSavedSinceAreRewrittenWithABackup() async throws {
         let project = Project.temporary(containing: ["App.xcworkspace"])
@@ -366,18 +367,20 @@ import XcrewTestSupport
         let saved = config(project)
             .replacingOccurrences(of: "sessionDefaultsProfiles:\n", with: "sessionDefaultsProfiles:\n  perf:\n    scheme: 'App'\n    env:\n      LOG: verbose\n")
             .replacingOccurrences(of: "activeSessionDefaultsProfile: unit\n", with: "activeSessionDefaultsProfile: app\n")
+            + "sessionDefaults:\n  extraArgs:\n    - -trace\n"
         project.write(saved, to: ".mobilebuildmcp/config.yaml")
         let sync = await Run("setup", context: .fake(simulators, project: project, environment: ["MCS_RESOLVED_PROJECT": "./App.xcworkspace"]))
         #expect(sync.text.contains("xcrew: kept the old config as config.yaml.backup-"), "\(sync.text)")
         #expect(!sync.text.contains("was edited after xcrew wrote it"))
         #expect(!config(project).contains("perf:"))
         #expect(!config(project).contains("LOG: verbose"))
+        #expect(!config(project).contains("-trace"))
         #expect(config(project).hasSuffix("activeSessionDefaultsProfile: app\n"))
 
         project.write(saved, to: ".mobilebuildmcp/config.yaml")
         let forced = await Run("setup", "--force", context: .fake(simulators, project: project, environment: ["MCS_RESOLVED_PROJECT": "./App.xcworkspace"]))
         #expect(forced.status == 0, "\(forced.errors)")
-        #expect(config(project).contains("LOG: verbose"))
+        #expect(config(project).contains("LOG: verbose") && config(project).contains("- -trace"))
         #expect(config(project).hasSuffix("activeSessionDefaultsProfile: unit\n"))
     }
 

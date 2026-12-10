@@ -79,6 +79,7 @@ public enum ConfigWriter {
     }
 
     static func keeping(_ content: Data?, marker: Data?, server: Data?) -> Outcome? {
+        // `changed` is true for a missing marker, so the unmanaged case passes this guard and is told apart next.
         guard changed(content, since: marker), let content else { return nil }
         guard marker != nil else { return .keptUnmanaged }
         // MobileBuildMCP saves session defaults into the config itself, so only the part a restart loads is compared.
@@ -99,8 +100,8 @@ public enum ConfigWriter {
         return backup
     }
 
-    /// The server part's text without its trailing newlines: it ends in one only when the file's last section is in it,
-    /// which a session section saved at the end changes.
+    /// The server part's text without its trailing newlines, whose count depends on what follows it in the file: a
+    /// session section saved at the end, or blank lines before one.
     static func trimmedServerPart(of yaml: String) -> Substring {
         var part = Substring(ConfigRenderer.serverPart(of: yaml))
         while part.hasSuffix("\n") { part = part.dropLast() }
