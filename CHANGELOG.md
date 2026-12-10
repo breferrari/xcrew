@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Session defaults MobileBuildMCP saves into its config, such as a worktree's simulator, no longer make xcrew treat the config as edited: setup rewrites the config without `--force`, keeps your active profile, and keeps the old config as a backup beside it, the doctor stops suggesting `--force`, and a worktree still gets simulators of its own. A change to the tool groups or other server settings is still kept as yours, as is any change to a config last written by xcrew 0.12 or earlier, until setup writes it again.
+
 ## 0.20.0 — 2026-12-09
 
 - A new worktree whose main checkout's config is xcrew's and unedited gets its MobileBuildMCP config before the server starts, with every tool group xcrew enables, and simulators of its own in the background as the session starts, without running `xcrew setup --worktree` or restarting. A worktree you set up yourself, `--no-simulator` included, keeps its config as it is.

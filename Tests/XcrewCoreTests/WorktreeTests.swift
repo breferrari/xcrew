@@ -90,6 +90,7 @@ import XcrewTestSupport
         ("xcrew's", "none", WorktreeAutoSetup.Step?.some(.copy)),
         ("xcrew's", "launcher's copy", .some(.giveSimulators)),
         ("xcrew's", "launcher's copy, edited", nil),
+        ("xcrew's", "launcher's copy, defaults saved", .some(.giveSimulators)),
         ("xcrew's", "launcher's mark, no config yet", .some(.copy)),
         ("xcrew's", "setup's", nil),
         ("edited", "none", nil),
@@ -113,6 +114,7 @@ import XcrewTestSupport
         } else if worktreeState != "none" {
             _ = try ConfigWriter.write(config, to: worktree, copied: worktreeState.hasPrefix("launcher's"), now: Date())
             if worktreeState.hasSuffix("edited") { worktree.write(config + "# mine\n", to: ".mobilebuildmcp/config.yaml") }
+            if worktreeState.hasSuffix("defaults saved") { worktree.write(config + "sessionDefaults:\n  simulatorId: 'ABC'\n", to: ".mobilebuildmcp/config.yaml") }
         }
         #expect(WorktreeAutoSetup.step(worktree: worktree, main: main) == step)
     }

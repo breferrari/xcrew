@@ -78,6 +78,102 @@ import XcrewTestSupport
         #expect(try String(contentsOf: project.mobileBuildMCPConfig, encoding: .utf8) == edited)
     }
 
+    /// MobileBuildMCP saves session defaults into the config itself, as a worktree's simulator: no restart, no edit. A
+    /// config from before the server fingerprint is still compared whole.
+    @Test(arguments: [(true, ConfigWriter.Outcome?.none), (false, .some(.keptEdited))])
+    func sessionDefaultsChangedSinceCountByTheServerPart(hasServerMarker: Bool, kept: ConfigWriter.Outcome?) throws {
+        let project = Project.temporary()
+        _ = try ConfigWriter.write(answers, to: project, now: Date())
+        if !hasServerMarker { try FileManager.default.removeItem(at: project.serverMarker) }
+        let saved = try String(contentsOf: project.mobileBuildMCPConfig, encoding: .utf8).replacingOccurrences(of: "iPhone 17", with: "iPhone 18")
+        project.write(saved, to: ".mobilebuildmcp/config.yaml")
+
+        #expect(ConfigWriter.keeping(project) == kept)
+    }
+
+    /// A session section saved at the end takes the server part's last newline with it, which asks for no restart.
+    @Test func aSessionSectionAtTheEndLeavesTheServerPartAsItWas() throws {
+        let project = Project.temporary()
+        _ = try ConfigWriter.write("schemaVersion: 1\n", to: project, now: Date())
+        let saved = "schemaVersion: 1\nsessionDefaults:\n  simulatorId: 'ABC'\n"
+        project.write(saved, to: ".mobilebuildmcp/config.yaml")
+
+        #expect(ConfigWriter.keeping(project) == nil)
+        #expect(try ConfigWriter.write(saved, to: project, now: Date()) == .written(backup: nil, serverChanged: false))
+    }
+
+    /// Setup rewrites session defaults saved since without `--force`, and keeps what it replaces: render writes only
+    /// setup's profiles, so a profile saved by hand would be gone. Backups aren't pruned.
+    @Test func sessionDefaultsChangedSinceAreReplacedWithABackup() throws {
+        let project = Project.temporary()
+        _ = try ConfigWriter.write(answers, to: project, now: Date())
+        let saved = try String(contentsOf: project.mobileBuildMCPConfig, encoding: .utf8).replacingOccurrences(of: "sessionDefaultsProfiles:\n", with: "sessionDefaultsProfiles:\n  perf:\n    scheme: 'App'\n")
+        project.write(saved, to: ".mobilebuildmcp/config.yaml")
+
+        guard case .written(let backup?, serverChanged: false) = try ConfigWriter.write(answers, to: project, now: Date()) else {
+            Issue.record("expected a backup and no restart")
+            return
+        }
+        #expect(try String(contentsOf: backup, encoding: .utf8) == saved)
+        #expect(try !String(contentsOf: project.mobileBuildMCPConfig, encoding: .utf8).contains("perf:"))
+    }
+
+    /// Markers an xcrew from before the trim wrote: `.xcrew-server` holds the server part with no trailing newline, as a
+    /// config ending in a session section gives.
+    @Test func markersFromBeforeTheTrimStillMatch() throws {
+        let project = Project.temporary()
+        let yaml = "schemaVersion: 1\nenabledWorkflows:\n  - simulator\nsessionDefaultsProfiles:\n  unit:\n    scheme: 'App'\n    simulatorName: 'iPhone 17'\nactiveSessionDefaultsProfile: unit\n"
+        project.write(yaml, to: ".mobilebuildmcp/config.yaml")
+        project.write("be1752cd9b8d0d4e2b8ed18de65febe2af26d6a3393ffc4215f0e82a832b3b40", to: ".mobilebuildmcp/.xcrew-managed")
+        project.write("703520d70dd025b4fb138a55eb272e200f8714962fa3447d116a748159a17e1d", to: ".mobilebuildmcp/.xcrew-server")
+
+        project.write(yaml.replacingOccurrences(of: "iPhone 17", with: "iPhone 18"), to: ".mobilebuildmcp/config.yaml")
+        #expect(ConfigWriter.keeping(project) == nil)
+        project.write(yaml, to: ".mobilebuildmcp/config.yaml")
+        #expect(try ConfigWriter.write(yaml.replacingOccurrences(of: "iPhone 17", with: "iPhone 18"), to: project, now: Date()) == .written(backup: nil, serverChanged: false))
+    }
+
+    /// Blank lines before a session section stay in the server part, so a marker from before the trim may hold it with
+    /// more than one trailing newline.
+    @Test func aMarkerFromBeforeTheTrimWithBlankLinesStillMatches() throws {
+        let project = Project.temporary()
+        let yaml = "schemaVersion: 1\nenabledWorkflows:\n  - simulator\n\n\nsessionDefaults:\n  simulatorName: 'iPhone 17'\n"
+        project.write(yaml, to: ".mobilebuildmcp/config.yaml")
+        project.write("4e2a69f814949d81f38c4b7f043e09a55e9f680ffbacb56c048bc65f232e2582", to: ".mobilebuildmcp/.xcrew-managed")
+        project.write("8c6b8848b36d77fa67b93b0ec9a00c4a4375574dc59c68c33b32d2e153e1a240", to: ".mobilebuildmcp/.xcrew-server")
+
+        project.write(yaml.replacingOccurrences(of: "iPhone 17", with: "iPhone 18"), to: ".mobilebuildmcp/config.yaml")
+        #expect(ConfigWriter.keeping(project) == nil)
+        project.write(yaml, to: ".mobilebuildmcp/config.yaml")
+        #expect(try ConfigWriter.write(yaml.replacingOccurrences(of: "iPhone 17", with: "iPhone 18"), to: project, now: Date()) == .written(backup: nil, serverChanged: false))
+    }
+
+    /// The installed MobileBuildMCP's own `persist` writes, run with the Node it ships, wherever it's installed: they
+    /// write the whole file anew, quotes and comments gone, yet leave the server part of a config xcrew rendered as it was.
+    @Test(.enabled(if: RunLogWorkspaceTests.mobileBuildMCP != nil))
+    func theInstalledMobileBuildMCPsSavedDefaultsAreNoEdit() async throws {
+        let libexec = try #require(RunLogWorkspaceTests.mobileBuildMCP)
+        let project = Project.temporary()
+        var rendered = ProfileAnswers(container: "App.xcworkspace", testSimulator: "iPhone 17", appScheme: "App", testScheme: "AppTests")
+        rendered.debuggerBackend = "dap"
+        _ = try ConfigWriter.write(rendered, to: project, simulatorIDs: ["iPhone 17": "U17"], now: Date())
+        let script = """
+        const m = await import(process.argv[1]);
+        const fs = await import("node:fs");
+        const io = { existsSync: fs.existsSync, readFile: fs.promises.readFile, writeFile: fs.promises.writeFile, mkdir: fs.promises.mkdir };
+        const cwd = process.argv[2];
+        await m.persistSessionDefaultsToProjectConfig({ fs: io, cwd, profile: "unit", patch: { simulatorId: "ABC" } });
+        await m.persistSessionDefaultsToProjectConfig({ fs: io, cwd, profile: "perf", patch: { scheme: "App" } });
+        await m.persistActiveSessionDefaultsProfileToProjectConfig({ fs: io, cwd, profile: "unit" });
+        await m.persistSessionDefaultsToProjectConfig({ fs: io, cwd, profile: null, patch: { simulatorName: "iPhone 18" } });
+        """
+        let module = libexec.appending(path: "build/utils/project-config.js").absoluteString
+        let ran = await SystemCommandRunner().run([libexec.appending(path: "node-runtime").path, "--input-type=module", "-e", script, module, project.root.path], stdin: nil)
+        let saved = try String(contentsOf: project.mobileBuildMCPConfig, encoding: .utf8)
+        #expect(saved.contains("simulatorId: ABC") && saved.contains("perf:"), "MobileBuildMCP's persist gave \(ran.stdout) \(ran.stderr), leaving \(saved)")
+        #expect(ConfigWriter.keeping(project) == nil)
+    }
+
     @Test func forceReplacesAnEditedConfigAndKeepsABackup() throws {
         let project = Project.temporary()
         _ = try ConfigWriter.write(answers, to: project, now: Date())

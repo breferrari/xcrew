@@ -159,7 +159,7 @@ import XcrewTestSupport
             main.write(Self.mainConfig, to: ".mobilebuildmcp/config.yaml")
         case "edited":
             main = try Self.managedMain()
-            main.write(Self.mainConfig + "# mine\n", to: ".mobilebuildmcp/config.yaml")
+            main.write(Self.mainConfig + "debuggerBackend: lldb-cli\n", to: ".mobilebuildmcp/config.yaml")
         default:
             main = Project.temporary(containing: ["App.xcodeproj"])
         }

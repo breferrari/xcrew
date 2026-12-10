@@ -335,13 +335,13 @@ import XcrewTestSupport
         #expect(config(project) == chosen)
     }
 
-    /// `--force` replaces a config setup would keep, with a backup, and keeps the choices its profiles hold: one
-    /// MobileBuildMCP rewrote itself reads as edited, and setup names `--force` for it.
+    /// `--force` replaces a config setup would keep, with a backup, and keeps the choices its profiles hold: one whose
+    /// server settings were edited reads as edited, and setup names `--force` for it.
     @Test func forceKeepsTheChoicesTheProfilesHold() async {
         let project = Project.temporary(containing: ["App.xcworkspace"])
         await setUpWithThePane(project)
         let chosen = config(project)
-        project.write(chosen + "# mine\n", to: ".mobilebuildmcp/config.yaml")
+        project.write(chosen.replacingOccurrences(of: "schemaVersion: 1\n", with: "schemaVersion: 1\n# mine\n"), to: ".mobilebuildmcp/config.yaml")
         let forced = await Run("setup", "--force", context: .fake(simulators, project: project, environment: ["MCS_RESOLVED_PROJECT": "./App.xcworkspace"]))
         #expect(forced.text.contains("xcrew: kept the old config as config.yaml.backup-"))
         #expect(config(project) == chosen)
@@ -357,11 +357,38 @@ import XcrewTestSupport
         #expect(config(project) == chosen)
     }
 
+    /// Session defaults saved since setup wrote the config are rewritten without `--force`, with the old config kept
+    /// beside it. Unforced, a profile setup doesn't write, and the global defaults beside profiles, carry into none it
+    /// writes, and the active profile stays;
+    /// `--force` carries from any profile and takes setup's order.
+    @Test func sessionDefaultsSavedSinceAreRewrittenWithABackup() async throws {
+        let project = Project.temporary(containing: ["App.xcworkspace"])
+        await setUpWithThePane(project)
+        let saved = config(project)
+            .replacingOccurrences(of: "sessionDefaultsProfiles:\n", with: "sessionDefaultsProfiles:\n  perf:\n    scheme: 'App'\n    env:\n      LOG: verbose\n")
+            .replacingOccurrences(of: "activeSessionDefaultsProfile: unit\n", with: "activeSessionDefaultsProfile: app\n")
+            + "sessionDefaults:\n  extraArgs:\n    - -trace\n"
+        project.write(saved, to: ".mobilebuildmcp/config.yaml")
+        let sync = await Run("setup", context: .fake(simulators, project: project, environment: ["MCS_RESOLVED_PROJECT": "./App.xcworkspace"]))
+        #expect(sync.text.contains("xcrew: kept the old config as config.yaml.backup-"), "\(sync.text)")
+        #expect(!sync.text.contains("was edited after xcrew wrote it"))
+        #expect(!config(project).contains("perf:"))
+        #expect(!config(project).contains("LOG: verbose"))
+        #expect(!config(project).contains("-trace"))
+        #expect(config(project).hasSuffix("activeSessionDefaultsProfile: app\n"))
+
+        project.write(saved, to: ".mobilebuildmcp/config.yaml")
+        let forced = await Run("setup", "--force", context: .fake(simulators, project: project, environment: ["MCS_RESOLVED_PROJECT": "./App.xcworkspace"]))
+        #expect(forced.status == 0, "\(forced.errors)")
+        #expect(config(project).contains("LOG: verbose") && config(project).contains("- -trace"))
+        #expect(config(project).hasSuffix("activeSessionDefaultsProfile: unit\n"))
+    }
+
     /// A config edited by hand since setup wrote it stays as it is; `--force` replaces it, keeping a backup.
     @Test func aConfigEditedByHandIsKeptUnlessForced() async throws {
         let project = Project.temporary(containing: ["App.xcworkspace"])
         await setUpWithThePane(project)
-        let edited = config(project) + "# mine\n"
+        let edited = config(project).replacingOccurrences(of: "schemaVersion: 1\n", with: "schemaVersion: 1\n# mine\n")
         project.write(edited, to: ".mobilebuildmcp/config.yaml")
         let sync = await Run("setup", context: .fake(simulators, project: project, environment: ["MCS_RESOLVED_PROJECT": "./App.xcworkspace"]))
         #expect(sync.text.contains("was edited after xcrew wrote it; left as is"))

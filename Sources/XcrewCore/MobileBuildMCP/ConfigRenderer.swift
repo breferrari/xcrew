@@ -25,7 +25,7 @@ public enum ConfigRenderer {
         var lines = ["schemaVersion: 1", "enabledWorkflows:"] + workflows.map { "  - \($0)" }
         lines += ["customWorkflows:", "  sim-env:"] + simEnvTools.map { "    - \($0)" }
         lines += ["sentryDisabled: true", "showTestTiming: true"] + (answers.debuggerBackend.map { ["debuggerBackend: \($0)"] } ?? [])
-        // In the order the active one is chosen: the first written is active.
+        // In setup's order; the first written is active unless `carried` keeps the old active profile.
         let bundle = answers.bundleID.map { ["    bundleId: \(quoted($0))"] } ?? []
         let written = answers.profileNames.map { name in
             switch name {
@@ -34,7 +34,7 @@ public enum ConfigRenderer {
             default: (name, profile(name, scheme: answers.uiTestScheme ?? "", simulator: answers.appSimulator))
             }
         }
-        if let active = written.first?.0 {
+        if let active = carried.active(among: written.map(\.0)) {
             lines += ["sessionDefaultsProfiles:"] + written.flatMap(\.1) + ["activeSessionDefaultsProfile: \(active)"]
         } else {
             lines += ["sessionDefaults:", "  \(pathKey): \(location)", "  simulatorName: \(quoted(answers.testSimulator))"]

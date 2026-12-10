@@ -200,8 +200,16 @@ import XcrewTestSupport
         #expect(await ProjectConfigCheck().run(.fake(project: project)) == .warn(xcrews + " (xcrew setup --force replaces a config xcrew didn't write)"))
     }
 
-    /// MobileBuildMCP rewrites the config when Claude saves defaults with `persist`, after which setup keeps it: the fix
-    /// says `--force`, since setup alone would leave it.
+    /// Session defaults saved since xcrew wrote the config leave setup free to write it, so the fix names no `--force`.
+    @Test func sessionDefaultsSavedSinceNeedNoForce() async throws {
+        let project = Project.temporary(containing: ["A.xcworkspace"])
+        _ = try ConfigWriter.write(Self.config(groups: Self.groupsOf090, in: project), to: project, now: Date())
+        project.write(Self.config(groups: Self.groupsOf090, in: project).replacingOccurrences(of: "iPhone 17", with: "iPhone 18"), to: ".mobilebuildmcp/config.yaml")
+        #expect(await ProjectConfigCheck().run(.fake(project: project)) == .warn("the config enables xcode-ide, MobileBuildMCP's second route to the Xcode MCP, whose answers Xcrew can't read: /xcrew:setup rewrites it"))
+    }
+
+    /// A config whose server part changed since xcrew wrote it, here one with a marker from before the server
+    /// fingerprint, needs `--force`, since setup alone would keep it.
     @Test func aConfigEditedSinceXcrewWroteItNeedsForce() async {
         let project = Project.temporary(containing: ["A.xcworkspace"])
         project.write(Self.config(groups: Self.groupsOf090, in: project), to: ".mobilebuildmcp/config.yaml")
