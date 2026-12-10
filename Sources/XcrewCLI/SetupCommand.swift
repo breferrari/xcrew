@@ -138,7 +138,8 @@ struct SetupCommand: Command {
                     : "xcrew: no simulator named \(name) is installed (installed iPhones: \(installed)): \(add), or rerun with --\(option) and one of those")
             }
         }
-        let carried = existing.map(CarriedDefaults.init) ?? CarriedDefaults()
+        var carried = existing.map(CarriedDefaults.init) ?? CarriedDefaults()
+        carried.keepsSessionState = !invocation.arguments.has("force")
         let carriedKeys = carried.keys(for: answers.profileNames)
         if !carriedKeys.isEmpty, ConfigWriter.changedSinceWritten(context.project) {
             notes.append("xcrew: carried \(carriedKeys.joined(separator: ", ")) from the old config into " + (answers.profileNames.isEmpty ? "the session defaults" : "each profile"))

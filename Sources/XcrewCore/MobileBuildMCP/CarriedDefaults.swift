@@ -19,10 +19,17 @@ public struct CarriedDefaults: Sendable, Equatable {
     var profiles: [String: [Entry]] = [:]
     /// The profiles in the order the file names them.
     var profileOrder: [String] = []
+    /// The profile the old config has active.
+    var active: String?
+    /// Set when setup writes over the session's own state without `--force`: then a profile it doesn't write carries
+    /// into none it writes, and the old active profile stays active where setup writes it. A key MobileBuildMCP saved
+    /// into a profile setup writes still reaches the others, as nothing tells it from one setup carried there.
+    public var keepsSessionState = false
 
     public init() {}
 
     public init(_ yaml: String) {
+        active = ConfigRenderer.topLevel("activeSessionDefaultsProfile", in: yaml)
         var section: String?
         var profile: String?
         var profileIndent: Int?
@@ -71,9 +78,15 @@ public struct CarriedDefaults: Sendable, Equatable {
     /// What a profile setup writes gets, or with `profile` nil the global defaults, leaving out what setup sets there.
     func entries(for profile: String?) -> [Entry] {
         let skipped = profile == nil ? Self.setGlobally : Self.setInProfiles
-        let others = profileOrder.filter { $0 != profile }.map { profiles[$0] ?? [] }
+        let others = profileOrder.filter { $0 != profile && (!keepsSessionState || ProfileAnswers.names.contains($0)) }.map { profiles[$0] ?? [] }
         var seen: Set<String> = []
         return ([profile.flatMap { profiles[$0] } ?? [], global] + others).joined().filter { !skipped.contains($0.key) && seen.insert($0.key).inserted }
+    }
+
+    /// The profile to make active among `written`: the old active one where it's kept, else the first.
+    func active(among written: [String]) -> String? {
+        guard keepsSessionState, let active, written.contains(active) else { return written.first }
+        return active
     }
 
     /// The lines for a profile's or the global defaults' block, at `indent`.

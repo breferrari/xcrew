@@ -133,6 +133,21 @@ import XcrewTestSupport
         #expect(try ConfigWriter.write(yaml.replacingOccurrences(of: "iPhone 17", with: "iPhone 18"), to: project, now: Date()) == .written(backup: nil, serverChanged: false))
     }
 
+    /// Blank lines before a session section stay in the server part, so a marker from before the trim may hold it with
+    /// more than one trailing newline.
+    @Test func aMarkerFromBeforeTheTrimWithBlankLinesStillMatches() throws {
+        let project = Project.temporary()
+        let yaml = "schemaVersion: 1\nenabledWorkflows:\n  - simulator\n\n\nsessionDefaults:\n  simulatorName: 'iPhone 17'\n"
+        project.write(yaml, to: ".mobilebuildmcp/config.yaml")
+        project.write("4e2a69f814949d81f38c4b7f043e09a55e9f680ffbacb56c048bc65f232e2582", to: ".mobilebuildmcp/.xcrew-managed")
+        project.write("8c6b8848b36d77fa67b93b0ec9a00c4a4375574dc59c68c33b32d2e153e1a240", to: ".mobilebuildmcp/.xcrew-server")
+
+        project.write(yaml.replacingOccurrences(of: "iPhone 17", with: "iPhone 18"), to: ".mobilebuildmcp/config.yaml")
+        #expect(ConfigWriter.keeping(project) == nil)
+        project.write(yaml, to: ".mobilebuildmcp/config.yaml")
+        #expect(try ConfigWriter.write(yaml.replacingOccurrences(of: "iPhone 17", with: "iPhone 18"), to: project, now: Date()) == .written(backup: nil, serverChanged: false))
+    }
+
     /// The installed MobileBuildMCP's own `persist` writes, run with the Node it ships, wherever it's installed: they
     /// write the whole file anew, quotes and comments gone, yet leave the server part of a config xcrew rendered as it was.
     @Test(.enabled(if: RunLogWorkspaceTests.mobileBuildMCP != nil))

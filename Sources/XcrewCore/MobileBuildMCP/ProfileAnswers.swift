@@ -32,9 +32,12 @@ public struct ProfileAnswers: Sendable, Equatable {
         self.testScheme = testScheme.nonEmpty
     }
 
+    /// Every profile setup can write, in the order it writes them.
+    public static let names = ["unit", "app", "ui"]
+
     /// The profiles these answers write, each only with a scheme.
     public var profileNames: [String] {
-        [("unit", testScheme), ("app", appScheme), ("ui", uiTestScheme)].compactMap { $0.1 == nil ? nil : $0.0 }
+        zip(Self.names, [testScheme, appScheme, uiTestScheme]).compactMap { $0.1 == nil ? nil : $0.0 }
     }
 }
 

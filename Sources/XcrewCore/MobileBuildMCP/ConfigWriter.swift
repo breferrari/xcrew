@@ -34,7 +34,8 @@ public enum ConfigWriter {
         let config = project.mobileBuildMCPConfig
         let existing = try? Data(contentsOf: config)
         let marker = try? Data(contentsOf: project.managedMarker)
-        let kept = keeping(project)
+        let server = try? Data(contentsOf: project.serverMarker)
+        let kept = keeping(existing, marker: marker, server: server)
         if let kept, !force { return kept }
         try fileManager.createDirectory(at: config.deletingLastPathComponent(), withIntermediateDirectories: true)
         if copied {
@@ -45,16 +46,14 @@ public enum ConfigWriter {
 
         var backup: URL?
         let content = Data(yaml.utf8)
-        if kept != nil || (existing != content && changedSinceWritten(project)) {
-            let stamp = ISO8601DateFormatter().string(from: now).replacingOccurrences(of: ":", with: "")
-            backup = config.appendingPathExtension("backup-\(stamp)")
-            try fileManager.copyItem(at: config, to: backup!)
+        if kept != nil || (existing != content && changed(existing, since: marker)) {
+            backup = try backUp(config, now: now)
         }
         // The doctor asks for a restart when the marker is newer than MobileBuildMCP, so the same config isn't written again.
         if existing == content, marker == Self.fingerprint(content) { return .written(backup: nil, serverChanged: false) }
         try content.write(to: config, options: .atomic)
         try Self.fingerprint(content).write(to: project.managedMarker, options: .atomic)
-        let serverChanged = (try? Data(contentsOf: project.serverMarker)).map { !serverPart(of: yaml, matches: $0) } ?? true
+        let serverChanged = server.map { !serverPart(of: yaml, matches: $0) } ?? true
         if serverChanged { try serverFingerprint(of: yaml).write(to: project.serverMarker, options: .atomic) }
         return .written(backup: backup, serverChanged: serverChanged)
     }
@@ -63,21 +62,41 @@ public enum ConfigWriter {
     /// or server settings were edited since, or (nil) writes it. The doctor asks too, so its fix says `--force` where
     /// setup alone would keep the config.
     public static func keeping(_ project: Project) -> Outcome? {
-        guard let content = try? Data(contentsOf: project.mobileBuildMCPConfig) else { return nil }
-        guard let fingerprint = try? Data(contentsOf: project.managedMarker) else { return .keptUnmanaged }
-        // Markers from before the fingerprint were empty: still xcrew's, still updated.
-        if fingerprint.isEmpty || fingerprint == Self.fingerprint(content) { return nil }
-        // MobileBuildMCP saves session defaults into the config itself, so only the part a restart loads is compared.
-        guard let server = try? Data(contentsOf: project.serverMarker), !server.isEmpty else { return .keptEdited }
-        return serverPart(of: String(decoding: content, as: UTF8.self), matches: server) ? nil : .keptEdited
+        keeping(try? Data(contentsOf: project.mobileBuildMCPConfig), marker: try? Data(contentsOf: project.managedMarker), server: try? Data(contentsOf: project.serverMarker))
     }
 
     /// Whether the config differs from what xcrew last wrote, session defaults saved since included, or xcrew didn't
     /// write it; a marker from before the fingerprint can't tell, and says no.
     public static func changedSinceWritten(_ project: Project) -> Bool {
-        guard let content = try? Data(contentsOf: project.mobileBuildMCPConfig) else { return false }
-        guard let fingerprint = try? Data(contentsOf: project.managedMarker) else { return true }
-        return !fingerprint.isEmpty && fingerprint != Self.fingerprint(content)
+        changed(try? Data(contentsOf: project.mobileBuildMCPConfig), since: try? Data(contentsOf: project.managedMarker))
+    }
+
+    static func changed(_ content: Data?, since marker: Data?) -> Bool {
+        guard let content else { return false }
+        guard let marker else { return true }
+        // Markers from before the fingerprint were empty: still xcrew's, still updated.
+        return !marker.isEmpty && marker != fingerprint(content)
+    }
+
+    static func keeping(_ content: Data?, marker: Data?, server: Data?) -> Outcome? {
+        guard changed(content, since: marker), let content else { return nil }
+        guard marker != nil else { return .keptUnmanaged }
+        // MobileBuildMCP saves session defaults into the config itself, so only the part a restart loads is compared.
+        guard let server, !server.isEmpty else { return .keptEdited }
+        return serverPart(of: String(decoding: content, as: UTF8.self), matches: server) ? nil : .keptEdited
+    }
+
+    /// Copies the config beside itself, under a name no earlier backup has: two writes can come within one second.
+    static func backUp(_ config: URL, now: Date) throws -> URL {
+        let stamp = ISO8601DateFormatter().string(from: now).replacingOccurrences(of: ":", with: "")
+        var backup = config.appendingPathExtension("backup-\(stamp)")
+        var count = 1
+        while FileManager.default.fileExists(atPath: backup.path) {
+            count += 1
+            backup = config.appendingPathExtension("backup-\(stamp)-\(count)")
+        }
+        try FileManager.default.copyItem(at: config, to: backup)
+        return backup
     }
 
     /// The server part's text without its trailing newlines: it ends in one only when the file's last section is in it,
@@ -92,10 +111,11 @@ public enum ConfigWriter {
         fingerprint(Data((trimmedServerPart(of: yaml) + "\n").utf8))
     }
 
-    /// Whether `marker` holds the server part's fingerprint; a marker from before the trim holds it with no newline or one.
+    /// Whether `marker` holds the server part's fingerprint. A marker from before the trim holds the server part as it
+    /// was, which ends in as many newlines as blank lines came before a session section.
     static func serverPart(of yaml: String, matches marker: Data) -> Bool {
         let part = trimmedServerPart(of: yaml)
-        return [part, part + "\n"].contains { marker == fingerprint(Data($0.utf8)) }
+        return [part, part + "\n", Substring(ConfigRenderer.serverPart(of: yaml))].contains { marker == fingerprint(Data($0.utf8)) }
     }
 
     /// What the marker holds: a hash of the config exactly as xcrew wrote it.

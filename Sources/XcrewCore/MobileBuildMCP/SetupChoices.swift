@@ -76,12 +76,14 @@ public struct SetupChoices: Sendable, Equatable, Codable {
             return picks
         }
 
-        /// The container the config builds, as its first profile or its session defaults name it: from the root, as
-        /// setup's containers are, or a full path when it's outside the root or named from the home folder.
+        /// The container the config builds, as the first profile naming one or its session defaults name it: from the
+        /// root, as setup's containers are, or a full path when it's outside the root or named from the home folder. A
+        /// profile MobileBuildMCP saved may name none.
         public static func container(in yaml: String, root: URL, home: URL) -> String? {
-            let profile = ConfigRenderer.profiles(in: yaml).names.first ?? ConfigRenderer.globalProfile
-            return ["workspacePath", "projectPath"].lazy.compactMap({ ConfigRenderer.setting($0, profile: profile, in: yaml) }).first
-                .map { spelled($0, root: root, home: home) }
+            let profiles = ConfigRenderer.profiles(in: yaml).names
+            return (profiles.isEmpty ? [ConfigRenderer.globalProfile] : profiles).lazy.compactMap { profile in
+                ["workspacePath", "projectPath"].lazy.compactMap { ConfigRenderer.setting($0, profile: profile, in: yaml) }.first
+            }.first.map { spelled($0, root: root, home: home) }
         }
 
         /// A container as setup's containers are spelled, so two spellings of one compare equal: from the root without
