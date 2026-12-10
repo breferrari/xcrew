@@ -357,6 +357,19 @@ import XcrewTestSupport
         #expect(config(project) == chosen)
     }
 
+    /// Session defaults saved since setup wrote the config are rewritten without `--force`, and the old config is kept
+    /// beside it, with the profile setup doesn't write.
+    @Test func sessionDefaultsSavedSinceAreRewrittenWithABackup() async throws {
+        let project = Project.temporary(containing: ["App.xcworkspace"])
+        await setUpWithThePane(project)
+        let saved = config(project).replacingOccurrences(of: "sessionDefaultsProfiles:\n", with: "sessionDefaultsProfiles:\n  perf:\n    scheme: 'App'\n")
+        project.write(saved, to: ".mobilebuildmcp/config.yaml")
+        let sync = await Run("setup", context: .fake(simulators, project: project, environment: ["MCS_RESOLVED_PROJECT": "./App.xcworkspace"]))
+        #expect(sync.text.contains("xcrew: kept the old config as config.yaml.backup-"), "\(sync.text)")
+        #expect(!sync.text.contains("was edited after xcrew wrote it"))
+        #expect(!config(project).contains("perf:"))
+    }
+
     /// A config edited by hand since setup wrote it stays as it is; `--force` replaces it, keeping a backup.
     @Test func aConfigEditedByHandIsKeptUnlessForced() async throws {
         let project = Project.temporary(containing: ["App.xcworkspace"])

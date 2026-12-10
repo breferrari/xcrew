@@ -26,9 +26,9 @@ public enum ConfigWriter {
     }
 
     /// Writes `yaml` as the config, under the same rules: a config xcrew didn't write, or one whose tool groups or server
-    /// settings were edited since, is kept unless `force`, with a backup when replaced. A config written is no longer the
-    /// launcher's copy (`copiedMarker`) unless `copied`; then its mark goes down before the config, so no reader finds
-    /// the copy without it.
+    /// settings were edited since, is kept unless `force`. One replaced that differs from what xcrew last wrote is kept
+    /// as a backup beside it. A config written is no longer the launcher's copy (`copiedMarker`) unless `copied`; then
+    /// its mark goes down before the config, so no reader finds the copy without it.
     public static func write(_ yaml: String, to project: Project, force: Bool = false, copied: Bool = false, now: Date) throws -> Outcome {
         let fileManager = FileManager.default
         let config = project.mobileBuildMCPConfig
@@ -44,12 +44,12 @@ public enum ConfigWriter {
         }
 
         var backup: URL?
-        if kept != nil {
+        let content = Data(yaml.utf8)
+        if kept != nil || (existing != content && changedSinceWritten(project)) {
             let stamp = ISO8601DateFormatter().string(from: now).replacingOccurrences(of: ":", with: "")
             backup = config.appendingPathExtension("backup-\(stamp)")
             try fileManager.copyItem(at: config, to: backup!)
         }
-        let content = Data(yaml.utf8)
         // The doctor asks for a restart when the marker is newer than MobileBuildMCP, so the same config isn't written again.
         if existing == content, marker == Self.fingerprint(content) { return .written(backup: nil, serverChanged: false) }
         try content.write(to: config, options: .atomic)
@@ -70,6 +70,14 @@ public enum ConfigWriter {
         // MobileBuildMCP saves session defaults into the config itself, so only the part a restart loads is compared.
         guard let server = try? Data(contentsOf: project.serverMarker), !server.isEmpty else { return .keptEdited }
         return serverPart(of: String(decoding: content, as: UTF8.self), matches: server) ? nil : .keptEdited
+    }
+
+    /// Whether the config differs from what xcrew last wrote, session defaults saved since included, or xcrew didn't
+    /// write it; a marker from before the fingerprint can't tell, and says no.
+    public static func changedSinceWritten(_ project: Project) -> Bool {
+        guard let content = try? Data(contentsOf: project.mobileBuildMCPConfig) else { return false }
+        guard let fingerprint = try? Data(contentsOf: project.managedMarker) else { return true }
+        return !fingerprint.isEmpty && fingerprint != Self.fingerprint(content)
     }
 
     /// The server part's text without its trailing newlines: it ends in one only when the file's last section is in it,
