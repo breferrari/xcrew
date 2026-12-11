@@ -478,8 +478,9 @@ struct MobileText: Sendable {
         return MobileText(lines: Array(lines[...start]) + kept + Array(lines[end...]))
     }
 
-    /// MobileBuildMCP lists a compile error twice: the message, and the compiler's caret line
-    /// (`✗ |   \`- error: …`) as an error of its own. This drops the caret line and corrects the count.
+    /// MobileBuildMCP lists lines of the compiler's excerpts as errors of their own, its caret line (`✗ |   \`- error: …`)
+    /// and a source line whose code holds `error: ` (`✗ 3 | func log(error: String)`), and the coverage runtime's error
+    /// that isn't the run's. This drops them and corrects the count.
     func withoutExcerpts() -> MobileText? {
         var kept: [Line] = []
         var dropped = 0
