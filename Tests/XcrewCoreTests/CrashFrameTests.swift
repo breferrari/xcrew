@@ -5,23 +5,23 @@ import Testing
 /// A crash names the test that crashed, or none: the frame its message ends on, whatever wraps it, and only a test the
 /// run's list holds when there's a list; and the test's own line is its frame alone.
 struct CrashFrameTests {
-    /// A crash log whose crashed thread holds `frames`, each a symbol and its file and line, in the test bundle's image.
-    static func log(_ frames: [(symbol: String, file: String, line: Int)]) -> String {
-        let listed = frames.map { #"{"imageIndex":1,"symbol":"\#($0.symbol)","sourceFile":"/work/App/Tests/\#($0.file)","sourceLine":\#($0.line)}"# }.joined(separator: ",")
-        return #"{"app_name":"xctest"}\#n{"faultingThread":0,"exception":{"type":"EXC_BREAKPOINT","signal":"SIGTRAP"},"usedImages":[{"name":"libswiftCore.dylib"},{"name":"AppTests"}],"threads":[{"frames":[{"imageIndex":0,"symbol":"_assertionFailure(_:_:file:line:flags:)"},\#(listed)]}]}"#
+    /// A crash log whose crashed thread holds `runtime`, symbols in the Swift runtime with no source file, then `frames`,
+    /// each a symbol and its file and line, in the test bundle's image.
+    static func log(_ frames: [(symbol: String, file: String, line: Int)], runtime: [String] = ["_assertionFailure(_:_:file:line:flags:)"]) -> String {
+        let listed = runtime.map { #"{"imageIndex":0,"symbol":"\#($0)"}"# }
+            + frames.map { #"{"imageIndex":1,"symbol":"\#($0.symbol)","sourceFile":"/work/App/Tests/\#($0.file)","sourceLine":\#($0.line)}"# }
+        return #"{"app_name":"xctest"}\#n{"faultingThread":0,"exception":{"type":"EXC_BREAKPOINT","signal":"SIGTRAP"},"usedImages":[{"name":"libswiftCore.dylib"},{"name":"AppTests"}],"threads":[{"frames":[\#(listed.joined(separator: ","))]}]}"#
     }
 
-    /// A crash log whose crashed thread holds `runtime` frames with no source file, in the Swift runtime, then `own`.
-    static func log(runtime: Int, own: (symbol: String, file: String, line: Int)?) -> String {
-        let frames = (0..<runtime).map { #"{"imageIndex":0,"symbol":"runtime\#($0)()"}"# }
-            + (own.map { [#"{"imageIndex":1,"symbol":"\#($0.symbol)","sourceFile":"/work/App/Tests/\#($0.file)","sourceLine":\#($0.line)}"#] } ?? [])
-        return #"{"app_name":"xctest"}\#n{"faultingThread":0,"exception":{"type":"EXC_BREAKPOINT","signal":"SIGTRAP"},"usedImages":[{"name":"libswiftCore.dylib"},{"name":"AppTests"}],"threads":[{"frames":[\#(frames.joined(separator: ","))]}]}"#
+    /// `count` runtime frames, `runtime0()` on.
+    static func runtime(_ count: Int) -> [String] {
+        (0..<count).map { "runtime\($0)()" }
     }
 
     /// The frames shown run down to the test's own, however deep it sits: the three crash captures had it fifth of 72
     /// and 83 frames, and nothing sets a depth.
     @Test func theFramesRunDownToTheTestsOwnHoweverDeep() {
-        let summary = ResultBundle.crashReport(log: Self.log(runtime: 14, own: ("AppTests.Suite.testPop()", "SuiteTests.swift", 12)), test: TestID(suite: "Suite", name: "testPop"))?.summary
+        let summary = ResultBundle.crashReport(log: Self.log([("AppTests.Suite.testPop()", "SuiteTests.swift", 12)], runtime: Self.runtime(14)), test: TestID(suite: "Suite", name: "testPop"))?.summary
         #expect(summary?.count == 16)
         #expect(summary?.first == "crashed: EXC_BREAKPOINT (SIGTRAP)")
         #expect(summary?[1] == "libswiftCore.dylib  runtime0()")
@@ -30,7 +30,7 @@ struct CrashFrameTests {
 
     /// With no frame of the project's own, the whole crashed thread is shown: none of it is the test's to stop at.
     @Test func withNoOwnFrameTheWholeThreadIsShown() {
-        let summary = ResultBundle.crashReport(log: Self.log(runtime: 8, own: nil))?.summary
+        let summary = ResultBundle.crashReport(log: Self.log([], runtime: Self.runtime(8)))?.summary
         #expect(summary?.count == 9)
         #expect(summary?.last == "libswiftCore.dylib  runtime7()")
     }
