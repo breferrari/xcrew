@@ -112,7 +112,8 @@ public enum EvidencePack {
     }
 
     /// The images of `tests`, all of one suite or a lone test, from one export: the suite's, or the test's alone. With
-    /// no manifest to name each test's files, as when the export failed, each test is read from an export of its own.
+    /// no manifest to name each test's files, as when the export failed, each test of a suite is read from an export of
+    /// its own; a lone test, read so already, has none.
     static func kept(of tests: [TestID], in bundle: ResultBundle, keptIn images: URL) async -> [Found] {
         let run = bundle.runFolder(in: images)
         let lone = tests.count == 1
@@ -132,7 +133,6 @@ public enum EvidencePack {
             }
         }
         if let read { return read }
-        // A lone test was read by its own id already; others are read so, one each.
         guard !lone else { return [Found()] }
         return await inOrder(tests) { await kept(of: [$0], in: bundle, keptIn: images)[0] }
     }

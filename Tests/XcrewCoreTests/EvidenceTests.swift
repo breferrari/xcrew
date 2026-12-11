@@ -377,6 +377,26 @@ import XcrewTestSupport
         for test in (1...12).map({ "testCart\($0)" }) { #expect(text.attach?.contains("CartTests/\(test)/reference_0_U.png") == true, "\(test)") }
     }
 
+    /// The images kept count against the image cache's budget as `look`'s do: the run's size is recorded once they're
+    /// kept, 432 bytes for twelve tests' three images of the PNG header's 12 bytes.
+    @Test func aSuitesKeptImagesAreRecordedForTheBudget() async throws {
+        let root = Self.scratch()
+        let tests = (1...12).map { "CartTests/testCart\($0)()" }
+        let project = Project.temporary()
+        _ = try await Self.packReading(tests, bundle: root.appending(path: "test_sim_1.xcresult"), export: try Self.snapshotExport(tests, in: root), runner: RecordingRunner(FakeRunner()), project: project)
+        #expect(try String(contentsOf: project.root.appending(path: "home/Library/Caches/xcrew/images/test_sim_1/\(FailureImages.sizeRecord)"), encoding: .utf8) == "432")
+    }
+
+    /// Twelve tests of one suite with no images of their own: one export, then each test's activities, for its screen.
+    @Test func twelveTestsWithoutImagesReadOneExportAndTheirActivities() async throws {
+        let root = Self.scratch()
+        let tests = (1...12).map { "CartTests/testCart\($0)()" }
+        let runner = RecordingRunner(FakeRunner())
+        _ = try await Self.packReading(tests, bundle: root.appending(path: "test_sim_1.xcresult"), export: try Self.snapshotExport([], in: root), runner: runner)
+        #expect(Self.asked(runner, "export attachments") == ["CartTests"], "\(runner.asked)")
+        #expect(Self.asked(runner, "get test-results activities").sorted() == tests.sorted(), "\(runner.asked)")
+    }
+
     /// Tests of three suites of one run are read from three exports, one a suite, and a suite's lone test from its own.
     @Test func suitesOfOneBundleExportOnceEach() async throws {
         let root = Self.scratch()
