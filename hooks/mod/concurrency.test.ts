@@ -3,9 +3,10 @@ import type { On } from 'claude-code'
 import type { Report } from './cli'
 import { callTool, stubCli } from './testing'
 
-/** A passing build whose log holds `count` concurrency diagnostics, with the note the CLI words for them. */
-function built(count: number): Partial<Report> {
-  return { ok: true, detail: 'build succeeded', failures: [], notes: [], concurrency: { count, note: `xcrew: this build's log has ${count} Swift concurrency diagnostics in 2 modules. \`xcrew concurrency\` lists them by compiler group and module.` } }
+/** A passing build whose log holds `count` concurrency diagnostics, all in `files` unless it says otherwise, with the note
+ * the CLI words for them. */
+function built(count: number, files: Record<string, number> = { '/work/App/Kit/Kit.swift': count }): Partial<Report> {
+  return { ok: true, detail: 'build succeeded', failures: [], notes: [], concurrency: { count, files, note: `xcrew: this build's log has ${count} Swift concurrency diagnostics in 2 modules. \`xcrew concurrency\` lists them by compiler group and module.` } }
 }
 
 function session(on: On, reports: Partial<Report>[]) {
@@ -41,6 +42,15 @@ test('it is given again only on a rise of a quarter over the highest given: 40 g
   expect(said(await build($))).toHaveLength(0)
   expect(said(await build($))).toHaveLength(0)
   expect(said(await build($))).toHaveLength(1)
+})
+
+/** New code adds a diagnostic in a file no note counted: an incremental build's lower count still names it. */
+test('it is given again when a build has diagnostics in a file the notes given did not count', async ($, on) => {
+  session(on, [built(40), built(3, { '/work/App/Kit/Kit.swift': 2, '/work/App/Feature/New.swift': 1 }), built(3, { '/work/App/Kit/Kit.swift': 2, '/work/App/Feature/New.swift': 1 }), built(2)])
+  expect(said(await build($))).toHaveLength(1)
+  expect(said(await build($))).toHaveLength(1)
+  expect(said(await build($))).toHaveLength(0)
+  expect(said(await build($))).toHaveLength(0)
 })
 
 test('another scheme, or a new session, is given its own', async ($, on) => {

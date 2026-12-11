@@ -133,6 +133,17 @@ import XcrewTestSupport
         #expect(report.modules.map { "\($0.name) \($0.count)" } == ["Kit 2", "App 1", "Feature 1", "not in a project 1"])
     }
 
+    /// The note's summary counts each file's diagnostics, each once, for the mod to give the note again when new code
+    /// adds one: a file it hasn't counted, or more in one it has.
+    @Test func theSummaryCountsEachFilesDiagnostics() async throws {
+        let project = project()
+        let report = try await ConcurrencyReport.read(log: project.root.appending(path: "build.log"), project: project, groups: { _ in .read(docs: nil, files: LocalFiles()) }, using: FakeRunner())
+        let root = ProjectLayout.canonical(project.root)
+        let files = try #require(report.summary(.bare)?.files)
+        #expect(files.filter { $0.key.hasPrefix(root + "/") } == ["\(root)/Kit/Kit.swift": 2, "\(root)/Feature/Feature.swift": 1, "\(root)/App/App.swift": 1])
+        #expect(files.filter { $0.key.hasSuffix("/elsewhere/Package.swift") }.values.sorted() == [1])
+    }
+
     /// A log read in pieces counts a line split between two the same as one read whole.
     @Test func aLogLargerThanOneReadIsReadWhole() async throws {
         let project = project()

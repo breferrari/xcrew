@@ -5,7 +5,7 @@ import { changedRun, elsewhereTree, endedRun, outcomeLine, problemsTree, promptL
 import { shortDescription } from './agent'
 import { afterRead, ELSEWHERE_EVERY_MS } from './elsewhere'
 import { type Phase, answerOf, buildFailure, progressLines, type FailedBuild, overlappedOf, couldntRun, flakyMarksOf, generatedOf, goneOf, type Head, hashOf, headOf, isGeneratedOf, knownBuild, readsYamlOf, manifestEditOf, namedBuild, notesOf, phaseArgs, profileSchemeOf, phaseOf, problemsOf, textAndProblemsOf, endedQuietly, printedOr, readLine, reportArgs, reportOf, elsewhereOf, sessionOf, setupOfferOf, shimPath, stampOf, withPinNamedOnce, xcodeHostsServerOf, xcodeSelectionOf, type Failure, type Problem, type Ran, type Report } from './cli'
-import { withConcurrencyOnce } from './concurrency'
+import { type ConcurrencyGiven, withConcurrencyOnce } from './concurrency'
 import { COMMAND, historyText, keptHistory, splitArguments, USAGE } from './command'
 import { AFFECTED_TOOL, AFFECTED_TOOL_NAME, affectedArgs, affectedText } from './affected'
 import { savedCard, type SavedCard } from './card'
@@ -1700,8 +1700,8 @@ let lastSavedCard: string | undefined
 /** The calls moved to the background, by the task their handle named, until its notification's row is drawn. */
 const backgrounded = new Map<string, Backgrounded>()
 
-/** The highest concurrency count Claude has read this session, by scheme. */
-const concurrencyGiven = new Map<string, number>()
+/** What Claude has read of each scheme's concurrency diagnostics this session: the highest count and the files counted. */
+const concurrencyGiven = new Map<string, ConcurrencyGiven>()
 
 /** The pins Claude has read of this session: each is named with the first failure it may explain, and not again. */
 const pinsNamed = new Set<string>()

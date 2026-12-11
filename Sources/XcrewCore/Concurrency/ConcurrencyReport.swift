@@ -26,6 +26,8 @@ public struct ConcurrencyReport: Sendable, Equatable, Codable {
     public var groups: [Group] = []
     /// The modules, most first.
     public var modules: [Module] = []
+    /// How many are in each file, by its path as the file system spells it.
+    public var files: [String: Int] = [:]
     /// Diagnostics the log holds with no group: not counted, since only the text would say what they're about.
     public var ungrouped = 0
     /// How many are in lines the branch changed; absent when git couldn't say.
@@ -44,7 +46,7 @@ public struct ConcurrencyReport: Sendable, Equatable, Codable {
     public func summary(_ cli: CLICommand) -> ConcurrencySummary? {
         guard count > 0 else { return nil }
         let note = "xcrew: this build's log has \(Space.counted(count, "Swift concurrency diagnostic")) in \(Space.counted(modules.count, "module")); `\(cli("concurrency"))` lists each by compiler group and module."
-        return ConcurrencySummary(count: count, note: note)
+        return ConcurrencySummary(count: count, note: note, files: files)
     }
 
     /// The module a diagnostic's file is in when no project here builds it.
@@ -133,6 +135,7 @@ public struct ConcurrencyReport: Sendable, Equatable, Codable {
             Group(name: name, title: groups?.titles[name], count: diagnostics.count, modules: counted(diagnostics.map { modules[$0] ?? noModule }))
         }.sorted { ($1.count, $0.name) < ($0.count, $1.name) }
         report.modules = counted(found.keys.map { modules[$0] ?? noModule })
+        report.files = Dictionary(grouping: found.keys, by: \.path).mapValues(\.count)
         return report
     }
 
