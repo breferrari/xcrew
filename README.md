@@ -234,6 +234,7 @@ ok    xcrew/mod-loaded                   reported in this session
 
 - **One implementation.** All logic lives in one dependency-free Swift package; the plugin, the mod and mcs call its CLI.
 - **No drift.** `Tests/ManifestTests` fails when an install path disagrees with the CLI.
+- **Organizations that allow only their own mods.** The servers, the session briefing and the skills still load. The mod doesn't, so the line above the prompt, shortened results, the build guard and the notes on tools go; Claude Code names that refusal below the prompt.
 - **More:** [docs/architecture.md](docs/architecture.md) walks through the layout.
 
 ## Reference
