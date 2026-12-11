@@ -34,11 +34,6 @@ enum MobileBuildMCPLine {
         line.contains("❌ Test failed")
     }
 
-    /// `✅ Build succeeded`, a build's verdict when it passed.
-    static func isBuildSuccess(_ line: String) -> Bool {
-        line.drop { $0 == " " }.hasPrefix("✅ Build succeeded")
-    }
-
     /// `❌ Build failed`.
     static func isBuildFailure(_ line: String) -> Bool {
         line.contains("❌ Build failed")
