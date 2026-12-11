@@ -183,6 +183,15 @@ test('/xcrew passes any other command to the CLI, with its arguments, and answer
   expect(ran.text).toBe('AppTests\nCoreTests')
 })
 
+test('/xcrew passes one of its own names to the CLI when arguments follow, as in /xcrew setup --worktree', async ($, on) => {
+  mock.store(on)
+  const seen = engine(on, { setup: 'wrote .mobilebuildmcp/config.yaml\n' })
+  await start($)
+  const ran = await runCommand($, 'xcrew', 'setup --worktree')
+  expect(seen.runs.map(argv => argv.slice(1))).toEqual([['setup', '--worktree']])
+  expect(ran.text).toBe('wrote .mobilebuildmcp/config.yaml')
+})
+
 test('/xcrew keeps a quoted argument whole, spaces included', async ($, on) => {
   mock.store(on)
   const seen = engine(on)

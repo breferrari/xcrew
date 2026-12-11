@@ -25,11 +25,6 @@ export const COMMAND = {
   argumentHint: `[${SUBCOMMANDS.join('|')}|<command>]`,
 }
 
-/** Whether `/xcrew` answers this word itself rather than the CLI. */
-export function isOwnSubcommand(word: string): boolean {
-  return SUBCOMMANDS.includes(word)
-}
-
 /** A command line's arguments as a shell splits them: by spaces, with a single- or double-quoted part kept whole. */
 export function splitArguments(line: string): string[] {
   const words: string[] = []
