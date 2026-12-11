@@ -102,6 +102,18 @@ test('a test run asks the CLI for its passed tests only while its branch has a r
   expect(asked()).toEqual([false, true, false])
 })
 
+/** The read of the branch's ledger begins with the run, off the path to its result: one that hasn't answered by then asks. */
+test('a test run whose ledger read has not answered by its end asks for its passed tests', async ($, on) => {
+  let release = () => {}
+  const held = new Promise<void>(resolve => { release = resolve })
+  // The first read names the session's root; the second, the ledger's, is held past the run's end.
+  let reads = 0
+  const { calls } = project(on, [PASSED], { beforeBranch: () => (++reads === 2 ? held : Promise.resolve()) })
+  await run($)
+  release()
+  expect(calls.filter(call => call.args[0] === 'report').map(call => call.args.includes('--passed'))).toEqual([true])
+})
+
 test('a run that a red was written during asks for its passed tests, and turns that red green', async ($, on) => {
   let release = () => {}
   const holdFirst = new Promise<void>(resolve => { release = resolve })
@@ -403,10 +415,7 @@ test('a branch\'s ledger no run has written for two weeks is dropped', async ($,
   expect(await ledgerText($)).toContain('New/testKept')
 })
 
-/**
- * Each ask reads which branch is checked out: a read costs about as much as a run's own bookkeeping, and a run that
- * outlasted a shared answer read it again anyway (docs/findings.md, *The branch a run is on*).
- */
+/** Each ask reads which branch is checked out (docs/findings.md, *The branch a run is on*). */
 test('a branch switched in Bash, or outside the session, shows at the next ask', async ($, on) => {
   let branch = 'feat/ledger'
   project(on, [FAILED], { branch: () => branch })
@@ -418,7 +427,7 @@ test('a branch switched in Bash, or outside the session, shows at the next ask',
   expect(await ledgerText($)).toContain(TEST)
 })
 
-test('a cleared or resumed conversation reads the branch again, however new the last answer', async ($, on) => {
+test('a cleared or resumed conversation reads the branch it is on', async ($, on) => {
   let branch = 'feat/ledger'
   project(on, [FAILED], { branch: () => branch })
   await run($)

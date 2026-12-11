@@ -1504,13 +1504,9 @@ async function countFullRun({ loopValue }: Pick<Reach, 'loopValue'>, scope: stri
   return crossed
 }
 
-/**
- * The checkout the CLI names, read at each ask, so a switch in Bash or outside the session shows at the next: a read
- * costs about 28 ms, and a run longer than a shared answer lasted read it again at its end anyway (docs/findings.md,
- * *The branch a run is on*).
- */
-async function currentHead({ spawn, root, now, after, buildValue, problemsValue }: AnswerReach): Promise<Head | undefined> {
-  return headOf(await answer({ spawn, root, now, after, buildValue, problemsValue }, ['project', '--branch']))
+/** The checkout the CLI names, read at each ask, so a switch in Bash or outside the session shows at the next (docs/findings.md, *The branch a run is on*). */
+async function currentHead(reach: AnswerReach): Promise<Head | undefined> {
+  return headOf(await answer(reach, ['project', '--branch']))
 }
 
 /** The checkout the CLI names, and its ledger. */

@@ -791,7 +791,7 @@ Read November 3, 2026, in Claude Code's hooks reference and its environment vari
 
 The mod reads which branch is checked out from `xcrew project --branch` at each ask: a run's start and end, the ledger, the card and the evidence each read it, and `sessionRoot` keeps only the root it names. It used to share an answer for 5 s, a number nothing measured, so a branch switched outside the session showed only after that.
 
-- **What a read costs.** The built CLI's `project --branch`, 30 runs in one checkout with standard input closed and each capped at 10 s, took a median of 28.0 ms, 30.5 ms at the 90th percentile and 337.5 ms at most (December 11, 2026, M1 Max, macOS 27.2.1, APFS).
+- **What a read costs.** The built CLI's `project --branch`, 30 runs in one checkout with standard input closed and each capped at 10 s, took a median of 28.0 ms, 30.5 ms at the 90th percentile and 337.5 ms at most (December 11, 2026, M1 Max, macOS 27.2.1, APFS). The maximum was one run of the 30, which wasn't traced; the run order wasn't kept.
 - **What sharing saved.** A run longer than the 5 s read the branch again at its end anyway, on the path to the result Claude reads (`recordLedger` in the run's ending), so the shared answer spared only runs shorter than that. The read that decides whether a test run asks for its passed tests is off that path.
 - **Why not watch HEAD instead.** On a branch the CLI names the branch alone, so only a rewrite of the checkout's HEAD file changes its answer, and an answer could be kept until that file changes. The mod touches no files (a ManifestTest keeps `$.fs` out of it), and a read costs little enough not to need it.
 
