@@ -6,10 +6,10 @@
  */
 
 /** A hook's own `state.get` of one value. */
-export type GetState<T> = () => Promise<{ value: T | undefined; version: number }>
+type GetState<T> = () => Promise<{ value: T | undefined; version: number }>
 
 /** A hook's own `state.set` of one value. */
-export type SetState<T> = (value: T, options: { ifVersion: number }) => Promise<{ isSet: boolean }>
+type SetState<T> = (value: T, options: { ifVersion: number }) => Promise<{ isSet: boolean }>
 
 /** One of the mod's values, as a hook reaches it: its own `state.get` and `state.set` of it. */
 export type Value<T> = { get: GetState<T>; set: SetState<T> }

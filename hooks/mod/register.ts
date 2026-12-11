@@ -1,4 +1,4 @@
-import { atom, memberOf, read, update } from 'claude-code'
+import { atom } from 'claude-code'
 import type { EngineInterface, Register, RenderElement, ToolCallResult } from 'claude-code'
 import type { BandProblems, BandRun, CliBuild, ElsewhereRuns, FailureList, FullRun, FullRuns, ResultRow, SetupForm, StaleProject } from '../../types'
 import { changedRun, elsewhereTree, endedRun, outcomeLine, problemsTree, promptLine, resultTree, runTree, shownFor, showsRun } from './band'
@@ -87,6 +87,8 @@ type Reach = {
   dropStored: (key: string) => Promise<void>
   /** `$.session.cwd`. */
   cwd: () => Promise<string>
+  /** `$.state.get` and `$.state.set` of whether this session has looked for a profile with a build or test. */
+  setupValue: Value<boolean>
   /** `$.state.get` and `$.state.set` of the band's run, its line and its ending. */
   runValue: Value<BandRun | null>
   /** `$.state.get` and `$.state.set` of the other worktrees' runs on the line. */
@@ -214,7 +216,7 @@ export const register: Register = on => {
     const parsed = parseTool(e.tool)
     const target = parsed && (forwardedTool(parsed, (e.input ?? {}) as Record<string, unknown>) ?? parsed)
     if (target === undefined || !buildsProject(target)) return next(e)
-    const stored = await quietly(() => read($, staleState))
+    const stored = await quietly(() => readValue(reach.staleValue, staleState.initial))
     // Edits undone since leave the manifests as the last generate read them, and an app generated since is current: those marks go.
     const dropped = stored ? await dropCurrent(reach, stored, { stamps: true }) : undefined
     const stale = dropped?.stale ?? null
@@ -257,14 +259,6 @@ export const register: Register = on => {
   on('tool.call', { tool: MCP_TOOL }, async ($, e, next) => {
     const parsed = parseTool(e.tool)
     if (parsed?.server !== 'MobileBuildMCP' || !buildsProject(parsed)) return next(e)
-    let isFirst = false
-    await quietly(() => update($, setupState, looked => ((isFirst = !looked), true)))
-    if (!isFirst) return next(e)
-    const result = await next(e)
-    if (result.deny !== undefined) {
-      await quietly(() => update($, setupState, () => false))
-      return result
-    }
     const reach = {
       spawn: request => $.process.spawn(request),
       root: $.plugin.root,
@@ -272,7 +266,16 @@ export const register: Register = on => {
       after: (ms, fn) => $.clock.after(ms, fn),
       buildValue: { get: () => $.state.get(BUILD), set: (value, options) => $.state.set(BUILD, value, options) },
       problemsValue: { get: () => $.state.get(PROBLEMS), set: (value, options) => $.state.set(PROBLEMS, value, options) },
+      setupValue: { get: () => $.state.get(SETUP), set: (value, options) => $.state.set(SETUP, value, options) },
     } satisfies Partial<Reach>
+    let isFirst = false
+    await quietly(() => updateValue(reach.setupValue, setupState.initial, looked => ((isFirst = !looked), true)))
+    if (!isFirst) return next(e)
+    const result = await next(e)
+    if (result.deny !== undefined) {
+      await quietly(() => updateValue(reach.setupValue, setupState.initial, () => false))
+      return result
+    }
     const offer = setupOfferOf(await answer(reach, ['project', '--profiles']))
     return offer === undefined ? result : withContext(result, offer)
   }).catch(async ($, e, next) => next(e))
@@ -301,7 +304,7 @@ export const register: Register = on => {
     // What the file held before its first edit since the last generate, so an edit undone later can be told; read only
     // for a name a manifest may have: a YAML file's only in a project whose generator reads YAML.
     const mayBe = path !== undefined && mayBeManifest(path, isYaml(path) && (await quietly(() => readsYaml(reach))) === true)
-    const isFirstEdit = path !== undefined && mayBe && !marksOf(await quietly(() => read($, staleState))).some(mark => path in (mark.files ?? {}))
+    const isFirstEdit = path !== undefined && mayBe && !marksOf(await quietly(() => readValue(reach.staleValue, staleState.initial))).some(mark => path in (mark.files ?? {}))
     const before = isFirstEdit ? hashOf(await answer(reach, ['project', '--hash', path])) : undefined
     const result = await next(e)
     if (path === undefined || result.deny !== undefined || result.isError || !mayBe) return result
@@ -309,7 +312,7 @@ export const register: Register = on => {
     if (!edit) return result
     if (!(await markStale(reach, stale => marked(stale, edit, { path, before: before ?? null })))) return result
     // An edit that puts the manifests back clears the app's mark, and needs no generate.
-    const after = await quietly(() => read($, staleState))
+    const after = await quietly(() => readValue(reach.staleValue, staleState.initial))
     const dropped = after ? await dropCurrent(reach, after, { stamps: false }) : undefined
     const isCleared = dropped !== undefined && !marksOf(dropped.stale).some(mark => mark.app === edit.app)
     return withContext(result, isCleared ? UNDONE_NOTE : editedNote(edit.generate, edit.stamp !== undefined))
@@ -408,7 +411,7 @@ export const register: Register = on => {
     const by = await step('agentDescription', () => quietly(() => agentDescription(reach, e.agentId)))
     // What the band showed before, put back if this call is refused before it runs: a refusal comes from below this hook.
     let shownBefore: BandRun | null = null
-    if (usesBand && started !== undefined) await step('startRun', () => quietly(() => update($, runState, run => ((shownBefore = run ?? null), { tool: name, target, startedAt: started, ...(usual === undefined ? {} : { usual }), ...(measuredFrom === undefined ? {} : { measuredFrom }), ...(by === undefined ? {} : { by }) }))))
+    if (usesBand && started !== undefined) await step('startRun', () => quietly(() => updateValue(reach.runValue, runState.initial, run => ((shownBefore = run ?? null), { tool: name, target, startedAt: started, ...(usual === undefined ? {} : { usual }), ...(measuredFrom === undefined ? {} : { measuredFrom }), ...(by === undefined ? {} : { by }) }))))
     // Moved to the background, the call answers with a handle while its run goes on: its log is followed until it ends.
     let inBackground = false
     const readPhase = async (since: number): Promise<Phase> => {
@@ -426,11 +429,11 @@ export const register: Register = on => {
         if (measuredFrom === undefined) {
           measuredFrom = await quietly(() => $.clock.now())
           const from = measuredFrom
-          if (usesBand && from !== undefined) await quietly(() => update($, runState, run => changedRun(run, { measuredFrom: from })))
+          if (usesBand && from !== undefined) await quietly(() => updateValue(reach.runValue, runState.initial, run => changedRun(run, { measuredFrom: from })))
         }
       }
       const shown = step.newPhase
-      if (usesBand && shown !== undefined) await quietly(() => update($, runState, run => (run?.startedAt === started ? changedRun(run, { phase: shown }) : run)))
+      if (usesBand && shown !== undefined) await quietly(() => updateValue(reach.runValue, runState.initial, run => (run?.startedAt === started ? changedRun(run, { phase: shown }) : run)))
       return found
     }
     // A run in the background ends on its log's verdict, which the band shows; its notification still records it, once.
@@ -439,7 +442,7 @@ export const register: Register = on => {
       stopFollowing()
       const now = await quietly(() => $.clock.now())
       if (found.outcome === undefined || started === undefined || now === undefined) {
-        if (usesBand) await quietly(() => update($, runState, run => (run?.startedAt === started && !run?.ended ? null : run)))
+        if (usesBand) await quietly(() => updateValue(reach.runValue, runState.initial, run => (run?.startedAt === started && !run?.ended ? null : run)))
         return
       }
       const ok = found.outcome
@@ -481,7 +484,7 @@ export const register: Register = on => {
     void keepWait(reach, name, waitedFrom, steps)
     const result = await next(e).catch(async (error: unknown) => {
       stopFollowing()
-      if (usesBand) await quietly(() => update($, runState, () => null))
+      if (usesBand) await quietly(() => updateValue(reach.runValue, runState.initial, () => null))
       throw error
     })
     try {
@@ -490,7 +493,7 @@ export const register: Register = on => {
     // A denied call never ran: it has no outcome to show and no time that says how long a run takes, and the band shows
     // what it showed before, unless another run has started since.
     if (result.deny !== undefined) {
-      if (usesBand) await quietly(() => update($, runState, run => (run?.startedAt === started ? shownBefore : run)))
+      if (usesBand) await quietly(() => updateValue(reach.runValue, runState.initial, run => (run?.startedAt === started ? shownBefore : run)))
       return result
     }
 
@@ -523,7 +526,7 @@ export const register: Register = on => {
         // Kept and followed until its notification's row is drawn, however many wait: one dropped would never be read as
         // a run.
       }
-      if (inBackground && usesBand) await quietly(() => update($, runState, current => (current?.startedAt === started && !current.ended ? { ...current, inBackground: true as const } : current)))
+      if (inBackground && usesBand) await quietly(() => updateValue(reach.runValue, runState.initial, current => (current?.startedAt === started && !current.ended ? { ...current, inBackground: true as const } : current)))
       else await showEnding(reach, name, { at: ended, elapsed, ok: true, isUnread: true }, usesBand, by)
       return resultFor(result, outcome)
     }
@@ -602,16 +605,21 @@ export const register: Register = on => {
   })
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
+    const reach = {
+      elsewhereValue: { get: () => $.state.get(ELSEWHERE), set: (value, options) => $.state.set(ELSEWHERE, value, options) },
+      problemsValue: { get: () => $.state.get(PROBLEMS), set: (value, options) => $.state.set(PROBLEMS, value, options) },
+      runValue: { get: () => $.state.get(RUN), set: (value, options) => $.state.set(RUN, value, options) },
+    } satisfies Partial<Reach>
     const elements = $.ui.resolve(e)
-    const elsewhere = await quietly(() => read($, elsewhereState))
+    const elsewhere = await quietly(() => readValue(reach.elsewhereValue, elsewhereState.initial))
     // The other worktrees' runs go on a line of their own, below whatever the band shows first.
     const withElsewhere = (first: RenderElement): RenderElement =>
       elsewhere ? elements.Box({ flexDirection: 'column', children: [first, elsewhereTree(elements, elsewhere.runs)] }) : first
-    const run = await read($, runState)
+    const run = await readValue(reach.runValue, runState.initial)
     const now = await $.clock.now()
     // A run going has the band; then the restart, which fixes most of what a finished run or a problem shows.
     if (run && !run.ended) return withElsewhere(runTree(elements, run, now))
-    const problems = await read($, problemsState)
+    const problems = await readValue(reach.problemsValue, problemsState.initial)
     if (problems?.isRestart) return withElsewhere(problemsTree(elements, problems))
     if (showsRun(run, now)) return withElsewhere(runTree(elements, run, now))
     if (problems) return withElsewhere(problemsTree(elements, problems))
@@ -623,7 +631,13 @@ export const register: Register = on => {
     const parsed = parseTool(e.props.tool)
     // Only a build or a test run has a row, so no other call's drawing reads state.
     if (e.props.isExpanded !== false || !parsed || !drawsRow(kindOf(parsed))) return next(e)
-    const row = await read($, memberOf(rowState, e))
+    const reach = {
+      rowValue: {
+        get: id => $.state.get({ plugin: 'xcrew', key: 'row', id }),
+        set: (id, value, options) => $.state.set({ plugin: 'xcrew', key: 'row', id }, value, options),
+      },
+    } satisfies Partial<Reach>
+    const row = await readValue(rowAt(reach.rowValue, e.requestId), rowState.initial)
     return row ? resultTree($.ui.resolve(e), parsed.tool, row) : next(e)
   })
   // Claude's question before a full test run: which tests the branch's changes can break.
@@ -734,7 +748,12 @@ export const register: Register = on => {
     }
     return { text: USAGE }
   }).catch(async ($, e, next) => ({ text: `/xcrew ${(e.args ?? '').trim()} couldn't answer: ${next.error?.message ?? 'it failed'}` }))
-  on('ui.render', { component: 'Pane', requestId: FAILURES_PANE }, async ($, e) => paneTree($.ui.resolve(e), await read($, failuresState)))
+  on('ui.render', { component: 'Pane', requestId: FAILURES_PANE }, async ($, e) => {
+    const reach = {
+      failuresValue: { get: () => $.state.get(FAILURES), set: (value, options) => $.state.set(FAILURES, value, options) },
+    } satisfies Partial<Reach>
+    return paneTree($.ui.resolve(e), await readValue(reach.failuresValue, failuresState.initial))
+  })
   on('ui.render', { component: 'Pane', requestId: SETUP_PANE }, async ($, e) => {
     const reach = {
       spawn: request => $.process.spawn(request),
@@ -747,7 +766,7 @@ export const register: Register = on => {
       wroteConfigValue: { get: () => $.state.get(WROTE_CONFIG), set: (value, options) => $.state.set(WROTE_CONFIG, value, options) },
       sessionId: () => $.session.id(),
     } satisfies Partial<Reach>
-    return formTree($.ui.resolve(e) as unknown as FormElements, await read($, formState), {
+    return formTree($.ui.resolve(e) as unknown as FormElements, await readValue(reach.formValue, formState.initial), {
       pick: (key, value) => void quietly(() => pickInForm(reach, key, value)),
       write: () => void quietly(() => writeFromForm(reach)),
       close: () => void quietly(() => $.ui.close({ id: SETUP_PANE })),
@@ -804,12 +823,14 @@ export const register: Register = on => {
       invalidate: event => $.ui.invalidate(event),
       sessionId: () => $.session.id(),
       every: (ms, fn) => $.clock.every(ms, fn),
+      formValue: { get: () => $.state.get(FORM), set: (value, options) => $.state.set(FORM, value, options) },
+      wroteConfigValue: { get: () => $.state.get(WROTE_CONFIG), set: (value, options) => $.state.set(WROTE_CONFIG, value, options) },
     } satisfies Partial<Reach>
     // A config the form wrote is told once: the session's MobileBuildMCP still runs on the old one. A read first, so
     // a prompt writes nothing when there's nothing to tell.
-    if ((await quietly(() => read($, wroteConfigState))) === true) {
-      await quietly(() => update($, wroteConfigState, () => false))
-      e = withContext(e, setupFact((await quietly(() => read($, formState)))?.written ?? []))
+    if ((await quietly(() => readValue(reach.wroteConfigValue, wroteConfigState.initial))) === true) {
+      await quietly(() => updateValue(reach.wroteConfigValue, wroteConfigState.initial, () => false))
+      e = withContext(e, setupFact((await quietly(() => readValue(reach.formValue, formState.initial)))?.written ?? []))
     }
     if (doctorOnNextPrompt) {
       doctorOnNextPrompt = false
@@ -871,6 +892,11 @@ type Ending = { tool: string; scope: string; key?: string; startedAt: number; ea
 /** A call moved to the background, as its notification's reading needs it: once read, whether its result was. */
 type Backgrounded = Ending & { repeated: boolean; launches: boolean; log?: string; taken?: Promise<boolean>; keyFor?: (scheme: string) => { scope: string; key: string }; stop?: () => void }
 
+/** One result row's outcome, by its `requestId`, as a value of its own. */
+function rowAt(rowValue: Reach['rowValue'], id: string): Value<ResultRow | null> {
+  return { get: () => rowValue.get(id), set: (value, options) => rowValue.set(id, value, options) }
+}
+
 /**
  * Records how a run ended: its failures, the ledger when the CLI read the run (`isRead`) and
  * read more than a log's verdict, the card, and for a MobileBuildMCP test run the tidy of its finished bundles; then,
@@ -883,7 +909,7 @@ async function recordEnding({ spawn, root, now, after, buildValue, problemsValue
   const show = async (overlapped: boolean) => {
     const ending = endingOf(outcome, ended, elapsed, overlapped ? [] : earlier)
     const requestId = run.toolUseId
-    if (drawsRow(kind) && requestId) await quietly(() => updateValue({ get: () => rowValue.get(requestId), set: (value, options) => rowValue.set(requestId, value, options) }, rowState.initial, () => rowOf(ending, outcome.failures, run.by) ?? null))
+    if (drawsRow(kind) && requestId) await quietly(() => updateValue(rowAt(rowValue, requestId), rowState.initial, () => rowOf(ending, outcome.failures, run.by) ?? null))
     await showEnding({ after, runValue, toast }, tool, ending, run.usesBand, run.by, run.startedAt)
     // Long enough that the person has likely looked away; their notification settings decide how it arrives.
     if (elapsed >= LONG_RUN_MS) await quietly(() => notify(outcomeLine(tool, ending)))

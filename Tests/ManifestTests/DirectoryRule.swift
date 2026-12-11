@@ -8,7 +8,7 @@ import Foundation
 /// the directory reads that name as $ everywhere in a file that declares a hook." So `$` stands only as a hook's first
 /// parameter and in plain `$.noun.method(...)` calls with nothing chained on what they return; it goes to no function,
 /// and the API goes under no other name. Claude Code's docs (*Check what Claude Code reads from your mod*) are narrower:
-/// they allow `$` passed to a top-level function of the file and to `$.state`'s `read` and `update`. This is the
+/// they allow `$` passed to a top-level function of the file and to the state library's `read` and `update`. This is the
 /// portal's reading, the stricter, on purpose: only a scan tells which the portal applies, one use per scan. It reads a
 /// module's source with its comments, strings and regular expressions blanked, so only code is read, and lists each use
 /// that breaks it.
@@ -29,21 +29,13 @@ struct DirectoryRule {
     static let reach = 200
 
     /// Each use of `$` or `on` in `source` that the rule refuses, and each parameter that takes the API under another name.
-    /// The helpers named in `helpers` still take `$` while the mod moves off that shape: each takes it as a parameter,
-    /// and `$` may go whole to one with nothing chained on what it returns, as the directory read the mod before it
-    /// named a `$` passed inside a closure. Passed inside a closure, the shape it named, it's still let through until
-    /// the helper moves: the allowance is the gap, and it closes when the list is empty.
-    static func breaches(in written: String, allowing helpers: Set<String> = []) -> [Breach] {
+    static func breaches(in written: String) -> [Breach] {
         let source = written.replacingOccurrences(of: "\r\n", with: "\n")
         let text = blanked(source)
         let code = Array(text)
         let lines = source.components(separatedBy: "\n")
         let hooks = hookParameters(in: text)
-        let allowedSpans = helperBodies(named: helpers, in: text)
-        let refused = occurrences(of: "$", in: code).filter { index in
-            let isHelpersOwn = allowedSpans.contains { $0.contains(index) } && isParameter(at: index, name: "$", code: code)
-            return !hooks.contains(index) && !isHelpersOwn && !isPassed(at: index, toOneOf: helpers, in: code) && !isPlainCall(at: index, in: code)
-        } + occurrences(of: "on", in: code).filter { !isAllowedOn(at: $0, in: code) } + misnamedAPI(in: text)
+        let refused = occurrences(of: "$", in: code).filter { !hooks.contains($0) && !isPlainCall(at: $0, in: code) } + occurrences(of: "on", in: code).filter { !isAllowedOn(at: $0, in: code) } + misnamedAPI(in: text)
         return Set(refused.map { index in code[..<index].filter { $0 == "\n" }.count + 1 }).sorted()
             .map { Breach(line: $0, code: lines[$0 - 1].trimmingCharacters(in: .whitespaces)) }
     }
@@ -68,61 +60,6 @@ struct DirectoryRule {
         let before = window(code, before: index), after = window(code, after: index + 2)
         if after.firstMatch(of: /^\s*\(/) != nil { return before.firstMatch(of: /(?:^|\n)[ \t]*$/) != nil }
         return after.firstMatch(of: /^\s*:/) != nil && before.firstMatch(of: /[{,]\s*$/) != nil
-    }
-
-    /// Whether `$` at `index` is one whole argument to a call of one of `helpers`, with nothing chained on what it returns.
-    static func isPassed(at index: Int, toOneOf helpers: Set<String>, in code: [Character]) -> Bool {
-        guard !helpers.isEmpty, window(code, before: index).firstMatch(of: /[(,]\s*$/) != nil, window(code, after: index + 1).firstMatch(of: /^\s*[,)]/) != nil,
-              let open = enclosingCallOpen(before: index, in: code),
-              let close = enclosingCallClose(after: index, in: code),
-              let callee = window(code, before: open).firstMatch(of: /(?:^|[^.\w$])([A-Za-z_$][\w$]*)\s*$/) else { return false }
-        return helpers.contains(String(callee.1)) && !isChained(after: close, in: code)
-    }
-
-    /// The span of each top-level function named in `names`, from its declaration to its body's closing brace.
-    static func helperBodies(named names: Set<String>, in text: String) -> [Range<Int>] {
-        guard !names.isEmpty else { return [] }
-        let code = Array(text)
-        return text.matches(of: /(?m)^(?:export\s+)?(?:async\s+)?function\*?\s+([A-Za-z_]\w*)\s*\(/).compactMap { match in
-            guard names.contains(String(match.1)) else { return nil }
-            let start = text.distance(from: text.startIndex, to: match.range.lowerBound)
-            let open = text.distance(from: text.startIndex, to: match.range.upperBound) - 1
-            guard let close = enclosingCallClose(after: open + 1, in: code), let body = bodyOpen(after: close, in: code),
-                  let end = closingBrace(of: body, in: code) else { return nil }
-            return start..<(end + 1)
-        }
-    }
-
-    /// The `{` that opens a function's body after its parameter list closes at `close`: past a return type, whose own
-    /// braces sit inside `<…>` or follow a `:`, `|`, `&` or `,`.
-    static func bodyOpen(after close: Int, in code: [Character]) -> Int? {
-        var angles = 0, braces = 0, previous: Character = ")"
-        for position in (close + 1)..<code.count {
-            let character = code[position]
-            switch character {
-            case "<": angles += 1
-            case ">" where position > 0 && code[position - 1] != "=": angles -= 1
-            case "{" where angles == 0 && braces == 0 && !":|&,".contains(previous): return position
-            case "{": braces += 1
-            case "}": braces -= 1
-            default: break
-            }
-            if !character.isWhitespace { previous = character }
-        }
-        return nil
-    }
-
-    /// The `}` that closes the `{` at `open`.
-    static func closingBrace(of open: Int, in code: [Character]) -> Int? {
-        var depth = 0
-        for position in open..<code.count {
-            if code[position] == "{" { depth += 1 }
-            if code[position] == "}" {
-                depth -= 1
-                if depth == 0 { return position }
-            }
-        }
-        return nil
     }
 
     /// Where each registration's hook, and the `.catch` handler chained on it, takes `$` as its first parameter.
