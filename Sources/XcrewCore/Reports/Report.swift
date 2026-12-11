@@ -228,11 +228,14 @@ public struct Report: Sendable, Equatable {
     /// A finished run told from its MobileBuildMCP log, for a task whose result couldn't be read: the log's last verdict,
     /// and for a test run each failing test from the result bundle the log names, with each repeated test's runs when
     /// `repeated`. Without a bundle `xcresulttool` reads, the verdict alone, said to be so. Without a verdict, a log that
-    /// xcodebuild ended with its own error failed with that error; any other, no outcome.
-    public static func make(kind: Kind, log: String, machine: Machine, repeated: Bool = false, listsPassed: Bool = false) async -> Report {
+    /// xcodebuild ended with its own error failed with that error, and, when that error refuses a test run's targets as
+    /// outside the log's scheme, the note naming a scheme of `project` that tests them; any other, no outcome.
+    public static func make(kind: Kind, log: String, machine: Machine, repeated: Bool = false, listsPassed: Bool = false, project: Project? = nil) async -> Report {
         guard let ok = RunLog.outcome(of: log, kind: kind) else {
             guard let error = RunLog.lastError(in: log) else { return unread }
-            return Report(ok: false, failures: [ToolOutput.Failure(error: error)], notes: [], reading: .verdictOnly)
+            let refused = kind == .test ? OutsideScheme.targets(in: error) : []
+            let notes = if let project, !refused.isEmpty { [OutsideScheme.note(targets: refused, scheme: RunLog.scheme(in: log), in: project)] } else { [String]() }
+            return Report(ok: false, failures: [ToolOutput.Failure(error: error)], notes: notes, reading: .verdictOnly)
         }
         let path = kind == .test ? RunLog.resultBundle(in: log) : nil
         if let path {
@@ -268,7 +271,7 @@ public struct Report: Sendable, Equatable {
             }
         }
         guard let log else { return unread }
-        return await make(kind: launches ? .run : kind, log: RunLog.text(ofLogAt: log), machine: machine, repeated: repeated, listsPassed: listsPassed)
+        return await make(kind: launches ? .run : kind, log: RunLog.text(ofLogAt: log), machine: machine, repeated: repeated, listsPassed: listsPassed, project: project)
     }
 
     /// A result Claude Code saved to a file is read back from it. A test run's result bundle is the one its text names,
