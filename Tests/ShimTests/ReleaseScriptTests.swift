@@ -192,4 +192,54 @@ import XcrewTestSupport
         #expect(run.status == 0, "\(run.output)")
         #expect(run.output.contains("release: couldn't read #7's state (HTTP 502: Bad Gateway); gh pr view 7 reads it"), "\(run.output)")
     }
+
+    // MARK: Which commit a release tags
+
+    /// Main as it is after 0.2.0's release pull request merged, its changelog dated, then a commit on top whose
+    /// `CHANGELOG.md` ends in `after`, when given. Returns main's head and the release commit, the one that set the version.
+    func releasedThen(changelogAfter after: String?) async throws -> (head: String, release: String) {
+        try await origin(version: "0.2.0")
+        try write("# Changelog\n\n## 0.2.0 — 2026-12-11\n\n- a change\n", to: clone.appending(path: "CHANGELOG.md"))
+        try await sh("git commit -qam 'chore: release 0.2.0' && git push -q origin main", in: clone)
+        let release = try await sh("git log -1 --format=%H -- .claude-plugin/plugin.json", in: clone).output.trimmingCharacters(in: .whitespacesAndNewlines)
+        try write("fixed\n", to: clone.appending(path: "fix.txt"))
+        if let after {
+            try write("# Changelog\n\n\(after)## 0.2.0 — 2026-12-11\n\n- a change\n", to: clone.appending(path: "CHANGELOG.md"))
+        }
+        try await sh("git add -A && git commit -qm 'fix: a fix to the release' && git push -q origin main", in: clone)
+        let head = try await sh("git rev-parse HEAD", in: clone).output.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (head, release)
+    }
+
+    /// The commit origin's `v0.2.0` tag names, or "" when there's none.
+    func tagged() async throws -> String {
+        try await sh("git --git-dir '\(origin.path)' rev-parse -q --verify 'v0.2.0^{commit}' || true").output.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// A fix to the release merged after its bump, with no release note of its own, is in the release: the tag is main's head.
+    @Test func aFixMergedAfterTheBumpIsTagged() async throws {
+        let main = try await releasedThen(changelogAfter: nil)
+        let run = try await release()
+        #expect(run.status == 0, "\(run.output)")
+        #expect(try await tagged() == main.head)
+        #expect(run.output.contains("release: tagging main's head \(main.head.prefix(7)): the 2 commits since 0.2.0's release commit carry no release note"), "\(run.output)")
+    }
+
+    /// An empty `## Unreleased` is no release note.
+    @Test func anEmptyUnreleasedHeadingIsNoReleaseNote() async throws {
+        let main = try await releasedThen(changelogAfter: "## Unreleased\n\n")
+        let run = try await release()
+        #expect(run.status == 0, "\(run.output)")
+        #expect(try await tagged() == main.head)
+    }
+
+    /// A change with a release note merged between the bump and the tag stops the run, untagged: tagging main's head would
+    /// ship it under a version that doesn't list it, and tagging the release commit could leave out a fix the release needs.
+    @Test func aReleaseNoteAfterTheBumpStopsTheRun() async throws {
+        let main = try await releasedThen(changelogAfter: "## Unreleased\n\n- a new feature\n\n")
+        let run = try await release()
+        #expect(run.status == 1)
+        #expect(try await tagged() == "")
+        #expect(run.output.contains("release: main has a release note under '## Unreleased' since 0.2.0's release commit, so it won't tag main's head, which would ship that change under a version whose changelog doesn't list it. Either move the note into 0.2.0's section and run this again, which then tags main's head, or tag 0.2.0's release commit by hand, and the noted change waits for the next release: git tag v0.2.0 \(main.release) && git push origin v0.2.0\n"), "\(run.output)")
+    }
 }
