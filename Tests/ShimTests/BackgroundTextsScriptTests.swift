@@ -19,7 +19,7 @@ import Testing
         let root = FileManager.default.temporaryDirectory.appending(path: "xcrew-background-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         // A stand-in for the test bed's failed build: the stand-in xcrew reads only that a result sits in the notification.
-        for folder in ["scripts", "bin", "testbed/captures/field"] {
+        for folder in ["scripts", "libexec", "testbed/captures/field"] {
             try FileManager.default.createDirectory(at: root.appending(path: folder), withIntermediateDirectories: true)
         }
         try FileManager.default.copyItem(at: repository.appending(path: "scripts/background-texts.sh"), to: root.appending(path: "scripts/background-texts.sh"))

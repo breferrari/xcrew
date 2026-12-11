@@ -17,7 +17,7 @@ import XcrewTestSupport
         cache = base.appending(path: "cache")
         log = base.appending(path: "builds.log")
         hashLog = base.appending(path: "hashes.log")
-        try FileManager.default.createDirectory(at: root.appending(path: "bin"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: root.appending(path: "libexec"), withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: repository.appending(path: "libexec/xcrew"), to: root.appending(path: "libexec/xcrew"))
         try write("// swift-tools-version:6.0\n", to: "Package.swift")
         try write("print(1)\n", to: "Sources/xcrew/main.swift")

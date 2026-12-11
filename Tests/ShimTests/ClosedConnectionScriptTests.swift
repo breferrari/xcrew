@@ -13,7 +13,7 @@ import Testing
     func check(_ executable: String, xcrewNotes: Bool = true) async throws -> (status: Int32, errors: String, handed: String) {
         let root = FileManager.default.temporaryDirectory.appending(path: "xcrew-closed-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
-        for folder in ["scripts", "bin"] { try FileManager.default.createDirectory(at: root.appending(path: folder), withIntermediateDirectories: true) }
+        for folder in ["scripts", "libexec"] { try FileManager.default.createDirectory(at: root.appending(path: folder), withIntermediateDirectories: true) }
         try FileManager.default.copyItem(at: repository.appending(path: "scripts/closed-connection.sh"), to: root.appending(path: "scripts/closed-connection.sh"))
         let xcrew = root.appending(path: "libexec/xcrew")
         try """

@@ -6,7 +6,7 @@ import { shortDescription } from './agent'
 import { afterRead, ELSEWHERE_EVERY_MS } from './elsewhere'
 import { type Phase, answerOf, buildFailure, progressLines, type FailedBuild, overlappedOf, couldntRun, flakyMarksOf, generatedOf, goneOf, type Head, hashOf, headOf, isGeneratedOf, knownBuild, readsYamlOf, manifestEditOf, namedBuild, notesOf, phaseArgs, profileSchemeOf, phaseOf, problemsOf, textAndProblemsOf, endedQuietly, printedOr, readLine, reportArgs, reportOf, elsewhereOf, sessionOf, setupOfferOf, shimPath, stampOf, withPinNamedOnce, xcodeHostsServerOf, xcodeSelectionOf, type Failure, type Problem, type Ran, type Report } from './cli'
 import { withConcurrencyOnce } from './concurrency'
-import { COMMAND, historyText, keptHistory, USAGE } from './command'
+import { COMMAND, historyText, isOwnSubcommand, keptHistory, splitArguments, USAGE } from './command'
 import { AFFECTED_TOOL, AFFECTED_TOOL_NAME, affectedArgs, affectedText } from './affected'
 import { savedCard, type SavedCard } from './card'
 import { currentProfile, describe, listingsSeen, profileKey, historyOf, isFullSuiteRun, isRepeatedRun, runsAllOfScope, lost, namesScheme, observe, observeSession, xcodeStarted } from './context'
@@ -746,6 +746,9 @@ export const register: Register = on => {
       await dismissFailedRun(reach)
       return { text: await closeFailures(reach) }
     }
+    // Any other command is the CLI's, run as `!xcrew` ran it, and Claude reads what it printed.
+    const words = splitArguments(subcommand)
+    if (words[0] !== undefined && !isOwnSubcommand(words[0])) return { text: await cliText(reach, words) }
     return { text: USAGE }
   }).catch(async ($, e, next) => ({ text: `/xcrew ${(e.args ?? '').trim()} couldn't answer: ${next.error?.message ?? 'it failed'}` }))
   on('ui.render', { component: 'Pane', requestId: FAILURES_PANE }, async ($, e) => {

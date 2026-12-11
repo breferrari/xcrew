@@ -14,7 +14,7 @@ import Testing
     func check(_ executable: String) async throws -> (status: Int32, errors: String, notice: String) {
         let root = FileManager.default.temporaryDirectory.appending(path: "xcrew-notice-\(UUID().uuidString)")
         // A stand-in for the test bed's capture: the stand-in xcrew never reads what was saved.
-        for folder in ["scripts", "bin", "testbed/captures/raw"] {
+        for folder in ["scripts", "libexec", "testbed/captures/raw"] {
             try FileManager.default.createDirectory(at: root.appending(path: folder), withIntermediateDirectories: true)
         }
         try FileManager.default.copyItem(at: repository.appending(path: "scripts/saved-notice.sh"), to: root.appending(path: "scripts/saved-notice.sh"))

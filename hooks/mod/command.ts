@@ -12,16 +12,29 @@ export const USAGE = [
   '/xcrew failures every failing test and compile error from the last failing run, in a pane',
   '/xcrew close    close that pane',
   '/xcrew timings  the build, test and run calls that waited a second or more before they started, step by step',
+  '/xcrew <command> any other xcrew command, as in /xcrew affected or /xcrew graph --owner <file>; /xcrew help lists them',
 ].join('\n')
 
 /** What `/xcrew` takes, in its usage's order. */
 const SUBCOMMANDS = ['setup', 'doctor', 'xcode', 'history', 'ledger', 'flaky', 'evidence', 'failures', 'close', 'timings']
 
-/** `/xcrew`, answered by the mod itself: nothing reaches Claude, and nothing costs a turn. */
+/** `/xcrew`, answered by the mod itself, or by the CLI for any other command: nothing costs a turn. */
 export const COMMAND = {
   name: 'xcrew',
-  description: `Xcrew: ${SUBCOMMANDS.slice(0, -1).join(', ')} or ${SUBCOMMANDS.at(-1)}`,
-  argumentHint: `[${SUBCOMMANDS.join('|')}]`,
+  description: `Xcrew: ${SUBCOMMANDS.join(', ')}, or any xcrew command`,
+  argumentHint: `[${SUBCOMMANDS.join('|')}|<command>]`,
+}
+
+/** Whether `/xcrew` answers this word itself rather than the CLI. */
+export function isOwnSubcommand(word: string): boolean {
+  return SUBCOMMANDS.includes(word)
+}
+
+/** A command line's arguments as a shell splits them: by spaces, with a single- or double-quoted part kept whole. */
+export function splitArguments(line: string): string[] {
+  const words: string[] = []
+  for (const match of line.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) words.push(match[1] ?? match[2] ?? match[3] ?? '')
+  return words
 }
 
 /** Which history lines a look keeps: those a run updated within `HISTORY_KEPT_MS`; an undated one is dated now. */
