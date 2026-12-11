@@ -28,7 +28,7 @@ const build = async ($: Parameters<typeof callTool>[0], scheme = 'App', tool = '
 
 const said = (context: string[]) => context.filter(line => line.includes('Swift concurrency diagnostics'))
 
-test('the counts ride on the first build that has many, and not again for the same scheme', async ($, on) => {
+test('the counts ride on the first build that has any, and not again for the same scheme', async ($, on) => {
   session(on, [built(40), built(40)])
   expect(said(await build($))).toHaveLength(1)
   expect(said(await build($))).toHaveLength(0)
