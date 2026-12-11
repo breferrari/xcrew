@@ -4,9 +4,6 @@ import Foundation
 /// *Disk space*). Facts and the command that would reclaim each part only; it never deletes, never offers the selected or
 /// the pinned Xcode, and never offers archives. It walks folders, so it runs only when asked, never on the prompt line.
 public enum Space {
-    /// The age a dry run of `purge` and of `simctl runtime delete` is named with.
-    static let days = 30
-
     public static func report(project: Project, machine: Machine) async -> SpaceReport {
         let now = machine.now()
         let live = Task { await ProjectWorkspaces.live(of: project, using: machine.runner) }
@@ -179,7 +176,8 @@ public enum Space {
         return .init(title: title, lines: lines, note: "In \(folder.path); Xcode's Settings → Locations names it. Nothing here deletes it.")
     }
 
-    /// How many folders or files are measured at once, so their walks don't fight over the disk.
+    /// How many folders or files are measured at once, so their walks don't fight over the disk. A chosen value, not
+    /// measured: it sets only how fast `space` answers, and nothing it shows depends on it.
     static let measuredAtOnce = 4
 
     /// Each path's size by `measure`, a few at a time; one it couldn't size is missing.
@@ -220,13 +218,13 @@ public enum Space {
             return SpaceReport.notRead(title, by: "xcrun simctl runtime list")
         }
         let read = ISO8601DateFormatter()
-        let lines = images.values.map { image -> SpaceReport.Line in
+        let lines = images.map { identifier, image -> SpaceReport.Line in
             let platform = (image["runtimeIdentifier"] as? String)?.split(separator: ".").last?.split(separator: "-").first.map(String.init) ?? "Runtime"
             let bytes = image["sizeBytes"] as? Int ?? 0
             let used = (image["lastUsedAt"] as? String).flatMap(read.date(from:)).map { "last used \(SpaceReport.age(of: $0, now: now))" } ?? "no last use recorded"
-            return .init(text: "\(platform) \(image["version"] as? String ?? "?") (\(image["build"] as? String ?? "?")): \(SpaceReport.size(bytes)), \(used)", bytes: bytes)
+            return .init(text: "\(platform) \(image["version"] as? String ?? "?") (\(image["build"] as? String ?? "?")): \(SpaceReport.size(bytes)), \(used)", bytes: bytes, command: "xcrun simctl runtime delete \(identifier)")
         }.sorted { ($0.bytes ?? 0, $0.text) > ($1.bytes ?? 0, $1.text) }
-        return .init(title: title, lines: lines, command: "xcrun simctl runtime delete --notUsedSinceDays \(days) --dry-run")
+        return .init(title: title, lines: lines)
     }
 
     static func devices(machine: Machine) async -> SpaceReport.Part {

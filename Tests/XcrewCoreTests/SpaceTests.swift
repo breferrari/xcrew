@@ -157,11 +157,13 @@ import XcrewTestSupport
         #expect(!text.contains("rm -"))
     }
 
-    @Test func eachRuntimeIsSizedWithItsLastUseAsSimctlRecordsIt() async throws {
+    /// Each runtime is sized with its last use and the command that deletes it alone, for the person to choose: no age
+    /// is suggested, as none has a basis.
+    @Test func eachRuntimeIsSizedWithItsLastUseAndItsOwnDelete() async throws {
         let text = try await report().text
-        #expect(text.contains("  iOS 27.2 (24B8117): 8.3 GB, last used 2 d ago\n"), "\(text)")
-        #expect(text.contains("  iOS 27.1 (24A94425): 7.9 GB, no last use recorded\n"), "\(text)")
-        #expect(text.contains("      xcrun simctl runtime delete --notUsedSinceDays 30 --dry-run\n"), "\(text)")
+        #expect(text.contains("  iOS 27.2 (24B8117): 8.3 GB, last used 2 d ago\n      xcrun simctl runtime delete 00000000-0000-0000-0000-000000000003\n"), "\(text)")
+        #expect(text.contains("  iOS 27.1 (24A94425): 7.9 GB, no last use recorded\n      xcrun simctl runtime delete 00000000-0000-0000-0000-000000000002\n"), "\(text)")
+        #expect(!text.contains("notUsedSinceDays"), "\(text)")
     }
 
     @Test func devicesAreTotalledAndTheUnavailableCounted() async throws {

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - A run on another build of Xcode, as after an Xcode update, starts its scheme and test selection's usual time afresh, instead of comparing it with runs on the old toolchain.
+- `xcrew space` gives each simulator runtime its own `xcrun simctl runtime delete <id>` beside its size and last use, and no longer suggests deleting runtimes unused for 30 days.
 - A run's usual time is the median of its earlier runs, so from three runs on, one slow run after an Xcode update or a cold cache doesn't set it. A finished run shows `(usual 1:50)` beside its own time, on the band and in a toast, instead of `(avg …)` or a "2× its usual" verdict. `/xcrew history` says `usual` where it said `avg`, and a scope's failed runs show their median too.
 - A run's outcome line on the band, in a toast and in a notification keeps its whole first error or failing test's name, cut only by the band's width or the toast's own limit; on the band, a subagent's words and then a long outcome are cut, to the column the band is drawn in, before `/xcrew failures` and the target are. Before, xcrew cut it at 100 characters.
 - After a MobileBuildMCP build or test whose log holds any Swift concurrency diagnostic, Claude reads the note on how many there are and where `xcrew concurrency` lists them. Before, the note came only at 10 or more.
