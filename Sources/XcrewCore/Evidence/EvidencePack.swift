@@ -81,7 +81,7 @@ public enum EvidencePack {
     }
 
     /// Each entry's images, in their order: those of one run's bundle and one suite from one export of that suite, a few
-    /// exports at a time.
+    /// exports at a time, which share that limit with the reads each starts.
     static func imagesOf(_ entries: [EvidenceInput.Entry], open: @escaping @Sendable (String) -> ResultBundle, keptIn images: URL) async -> [Found] {
         var results = [Found](repeating: Found(), count: entries.count)
         var readable: [(index: Int, bundle: String)] = []
@@ -97,10 +97,13 @@ public enum EvidencePack {
             readable.append((index, path))
         }
         let reads = grouped(readable) { read in
-            let suite = TestID(xcresultID: entries[read.index].test).suite
-            return [read.bundle, suite.isEmpty ? entries[read.index].test : suite]
+            let test = TestID(xcresultID: entries[read.index].test)
+            return [read.bundle, test.suite.isEmpty ? test.xcresultID : test.suite]
         }
-        let found = await inOrder(reads) { read in await kept(of: read.map { TestID(xcresultID: entries[$0.index].test) }, in: open(read[0].bundle), keptIn: images) }
+        let within = max(1, FailureNotes.mostAtOnce / min(max(reads.count, 1), FailureNotes.mostAtOnce))
+        let found = await inOrder(reads) { read in
+            await kept(of: read.map { TestID(xcresultID: entries[$0.index].test) }, in: open(read[0].bundle), keptIn: images, atOnce: within)
+        }
         for (read, kept) in zip(reads, found) {
             for (entry, one) in zip(read, kept) { results[entry.index] = one }
         }
@@ -111,41 +114,46 @@ public enum EvidencePack {
         return results
     }
 
-    /// The images of `tests`, all of one suite or a lone test, from one export: the suite's, or the test's alone. With
-    /// no manifest to name each test's files, as when the export failed, each test of a suite is read from an export of
-    /// its own; a lone test, read so already, has none.
-    static func kept(of tests: [TestID], in bundle: ResultBundle, keptIn images: URL) async -> [Found] {
+    /// The images of `tests`, all of one suite or one test spelled however the ledger spelled it, in their order, from
+    /// one export: the suite's, or the test's alone. A test repeated is read once. With no manifest to name each test's
+    /// files, as when the export failed (docs/findings.md, *One export a suite*), each test of a suite is read from an
+    /// export of its own; a lone test, read so already, still gets its screen at the failure, which its files name.
+    static func kept(of tests: [TestID], in bundle: ResultBundle, keptIn images: URL, atOnce: Int = FailureNotes.mostAtOnce) async -> [Found] {
+        var seen: Set<TestID> = []
+        let unique = tests.filter { seen.insert($0).inserted }
         let run = bundle.runFolder(in: images)
-        let lone = tests.count == 1
-        let read: [Found]? = await bundle.attachments(identifiedBy: lone ? tests[0].xcresultID : tests[0].suite, onlyFailures: false) { export -> [Found]? in
-            guard FileManager.default.fileExists(atPath: export.appending(path: "manifest.json").path) else { return nil }
-            let snapshots = tests.map { FailureImages.keep(of: $0, from: export, in: run) }
-            let unseen = zip(tests, snapshots).filter { $0.1 == nil }.map(\.0)
+        let lone = unique.count == 1
+        let read: [Found]? = await bundle.attachments(identifiedBy: lone ? unique[0].xcresultID : unique[0].suite, onlyFailures: false) { export -> [Found]? in
+            let named = FileManager.default.fileExists(atPath: export.appending(path: "manifest.json").path)
+            guard named || lone else { return nil }
+            let snapshots = unique.map { named ? FailureImages.keep(of: $0, from: export, in: run) : nil }
+            let unseen = zip(unique, snapshots).filter { $0.1 == nil }.map(\.0)
             let files = Look.files(in: export)
-            let screens = await inOrder(unseen) { test -> FailureScreen? in
+            let screens = await inOrder(unseen, atOnce: atOnce) { test -> FailureScreen? in
                 guard let failed = FailedRun.runs(activities: await bundle.activities(of: test))?.first(where: \.hasRecording) else { return nil }
                 return await FailureScreen.keep(of: test, run: failed, files: files, in: run)
             }
             let screenOf = Dictionary(zip(unseen, screens).compactMap { test, screen in screen.map { (test, $0) } }) { first, _ in first }
-            return zip(tests, snapshots).map { test, snapshot in
+            return zip(unique, snapshots).map { test, snapshot in
                 if let snapshot { return Found.attached("Images from its failing run", paths: snapshot.shown) }
                 return screenOf[test].map { Found.attached("The screen when it failed", paths: [$0.path]) } ?? Found()
             }
         }
-        if let read { return read }
-        guard !lone else { return [Found()] }
-        return await inOrder(tests) { await kept(of: [$0], in: bundle, keptIn: images)[0] }
+        let found: [Found]
+        if let read { found = read } else { found = await inOrder(unique, atOnce: atOnce) { await kept(of: [$0], in: bundle, keptIn: images, atOnce: 1)[0] } }
+        let foundOf = Dictionary(zip(unique, found)) { first, _ in first }
+        return tests.map { foundOf[$0] ?? Found() }
     }
 
-    /// `work` on each item, a few at a time, its answers in the items' order.
-    static func inOrder<Item: Sendable, Answer: Sendable>(_ items: [Item], _ work: @escaping @Sendable (Item) async -> Answer) async -> [Answer] {
+    /// `work` on each item, `atOnce` at a time, its answers in the items' order.
+    static func inOrder<Item: Sendable, Answer: Sendable>(_ items: [Item], atOnce: Int = FailureNotes.mostAtOnce, _ work: @escaping @Sendable (Item) async -> Answer) async -> [Answer] {
         await withTaskGroup(of: (Int, Answer).self) { group in
             var pending = items.enumerated().makeIterator()
             func next() {
                 guard let (index, item) = pending.next() else { return }
                 group.addTask { (index, await work(item)) }
             }
-            for _ in 0..<FailureNotes.mostAtOnce { next() }
+            for _ in 0..<max(1, atOnce) { next() }
             var answers = [Answer?](repeating: nil, count: items.count)
             while let (index, answer) = await group.next() {
                 answers[index] = answer

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import XcrewCore
 import XcrewTestSupport
@@ -441,6 +442,54 @@ import XcrewTestSupport
         let text = try await Self.packReading(["CartTests/testA()", "CartTests/testUnnamed()"], bundle: root.appending(path: "test_sim_1.xcresult"), export: try Self.snapshotExport(["CartTests/testA()"], in: root), runner: runner)
         #expect(Self.asked(runner, "export attachments") == ["CartTests"], "\(runner.asked)")
         #expect(text.block.hasSuffix("\n  - `CartTests/testUnnamed` (\"failed\")."), "\(text.block)")
+    }
+
+    /// One test the ledger spells two ways is one test: exported once, and both its lines name its images.
+    @Test func aTestSpelledTwoWaysIsReadOnce() async throws {
+        let root = Self.scratch()
+        let bundle = root.appending(path: "test_sim_1.xcresult")
+        try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
+        let export = try Self.snapshotExport(["CartTests/testA()"], in: root)
+        let runner = RecordingRunner(FakeRunner())
+        let text = try #require(await Self.pack(try Self.input([Self.entry("CartTests/testA", bundle: bundle.path), Self.entry("CartTests/testA()", bundle: bundle.path)])) {
+            ResultBundle(path: $0, runner: runner, exportFolder: export)
+        })
+        #expect(Self.asked(runner, "export attachments") == ["CartTests/testA()"], "\(runner.asked)")
+        #expect(text.block.components(separatedBy: "Images from its failing run: attached below.").count == 3, "\(text.block)")
+    }
+
+    /// A lone test whose export wrote no manifest still reads its activities, for its screen at the failure.
+    @Test func aLoneTestWithoutAManifestStillLooksForItsScreen() async throws {
+        let root = Self.scratch()
+        let runner = RecordingRunner(FakeRunner())
+        let empty: @Sendable () -> URL = { root.appending(path: "export-\(UUID().uuidString)") }
+        _ = try await Self.packReading(["CartTests/testA()"], bundle: root.appending(path: "test_sim_1.xcresult"), export: empty, runner: runner)
+        #expect(Self.asked(runner, "get test-results activities") == ["CartTests/testA()"], "\(runner.asked)")
+    }
+
+    /// Tests with no suite, top-level Swift Testing functions, are each exported by their own id, never by an empty one.
+    @Test func testsWithoutASuiteAreExportedOneByOne() async throws {
+        let root = Self.scratch()
+        let bundle = root.appending(path: "test_sim_1.xcresult")
+        try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
+        let runner = RecordingRunner(FakeRunner())
+        _ = await Self.pack(try Self.input([Self.entry("seededFailure()", bundle: bundle.path), Self.entry("otherFailure()", bundle: bundle.path)])) {
+            ResultBundle(path: $0, runner: runner, exportFolder: try! Self.snapshotExport([], in: root))
+        }
+        #expect(Self.asked(runner, "export attachments").sorted() == ["otherFailure()", "seededFailure()"], "\(runner.asked)")
+    }
+
+    /// Work run in order never runs more than its limit at once.
+    @Test func inOrderKeepsToItsLimit() async {
+        let running = Mutex((now: 0, most: 0))
+        let answers = await EvidencePack.inOrder(Array(1...12), atOnce: 2) { number in
+            running.withLock { $0.now += 1; $0.most = max($0.most, $0.now) }
+            try? await Task.sleep(for: .milliseconds(5))
+            running.withLock { $0.now -= 1 }
+            return number * 10
+        }
+        #expect(answers == [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120])
+        #expect(running.withLock { $0.most } == 2)
     }
 
     /// Tests red in two runs keep each run's images: each bundle is exported for its own tests.
