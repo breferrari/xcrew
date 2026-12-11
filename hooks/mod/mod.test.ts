@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import { historyKey, scopeKey, testsKey } from './timing'
-import { BUILT_BINARY, callTool, stubCli, type CliCall } from './testing'
+import { BUILT_BINARY, callTool, stubCli, submitPrompt, type CliCall } from './testing'
 
 const MALFORMED =
   "External macro implementation type 'MockableMacros.MockableMacro' could not be found; plugin for module 'MockableMacros' produced malformed response"
@@ -734,19 +734,61 @@ test('the mod asks the shim for its build once, then runs the build directly', a
   expect(direct.every(call => call.program === BUILT_BINARY)).toBe(true)
 })
 
-test('the build is asked for again after 30 s, so a development checkout\'s rebuild is picked up', async ($, on) => {
+/** Between your prompts the build's sources don't change but by an edit you see at the next one (docs/findings.md, *When the mod asks the shim again*). */
+test('the build is asked for once however long a turn goes, and again after your next prompt', async ($, on) => {
   const clock = mock.clock(on)
   const seen = watch(on)
+  on('prompt.submit', (_, e) => ({ text: e.text }))
   on('tool.call', async () => {
-    await clock.advance(31_000)
+    await clock.advance(60_000)
     return { result: {}, text: 'ok' }
   })
+  const asked = () => seen.cli.filter(call => call.args[0] === '--binary-path').length
 
   await callTool($, 'mcp__xcode__BuildProject')
   await callTool($, 'mcp__xcode__BuildProject')
+  expect(asked()).toBe(1)
 
-  // Asked at the first call's start, for the repository's root, then for each report more than 30 s after the last.
-  expect(seen.cli.filter(call => call.args[0] === '--binary-path')).toHaveLength(3)
+  await submitPrompt($, 'go on')
+  await clock.settle()
+  await callTool($, 'mcp__xcode__BuildProject')
+  expect(asked()).toBe(2)
+})
+
+/** An answer asked for before your prompt may predate an edit made before it, so it isn't kept past the prompt. */
+test('an answer the shim gives after your prompt, to an ask made before it, is not kept', async ($, on) => {
+  const clock = mock.clock(on)
+  // The shim answers once the clock has moved on a second, as the kit's late answer does.
+  const held = clock.sleep(1_000)
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('ui.status', () => ({ value: undefined }))
+  on('tool.describe', (_, e) => ({ description: e.description }))
+  const cli = stubCli(on, { spawn: { held } })
+  on('tool.call', () => ({ result: {}, text: 'ok' }))
+
+  const first = callTool($, 'mcp__xcode__BuildProject')
+  await clock.settle()
+  await submitPrompt($, 'go on')
+  await clock.advance(1_000)
+  await first
+  await callTool($, 'mcp__xcode__BuildProject')
+
+  expect(cli.filter(call => call.args[0] === '--binary-path')).toHaveLength(2)
+})
+
+test('a prompt you didn\'t send keeps the build', async ($, on) => {
+  const clock = mock.clock(on)
+  const seen = watch(on)
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('tool.call', () => ({ result: {}, text: 'ok' }))
+
+  await callTool($, 'mcp__xcode__BuildProject')
+  await $.prompt.submit({ text: 'a task ended', wait: false, origin: { kind: 'task-notification' } })
+  await clock.settle()
+  await callTool($, 'mcp__xcode__BuildProject')
+
+  expect(seen.cli.filter(call => call.args[0] === '--binary-path')).toHaveLength(1)
 })
 
 /** A failed build is the call's answer: the shim isn't asked to run the command, which would build again. */

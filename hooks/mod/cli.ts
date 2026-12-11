@@ -72,14 +72,6 @@ export type Problem = { status: 'fail' | 'warn'; id: string; message: string }
 /** A finished program's output, as the hooks module hands it back, with its exit status where the engine gave one. */
 export type Ran = { stdout: string; stderr: string; exitCode?: number }
 
-/**
- * How long the shim's answer is trusted before asking again, and a build that named nothing remembered: a development
- * checkout rebuilds when its sources change, and shows it within this. A freshness window, which stops no work; nothing
- * measured it.
- */
-const RECHECK_MS = 30_000
-
-
 export function shimPath(pluginRoot: string): string {
   return `${pluginRoot}/libexec/xcrew`
 }
@@ -87,9 +79,9 @@ export function shimPath(pluginRoot: string): string {
 /** A build the shim couldn't make: why, from what it wrote. */
 export type FailedBuild = { failed: string }
 
-/** The build to run while the shim's last answer is fresh, or why it failed; `ask` when it's stale or there is none. */
-export function knownBuild(known: CliBuild | null, now: number): string | FailedBuild | undefined | 'ask' {
-  if (!known || now < known.at || now - known.at >= RECHECK_MS) return 'ask'
+/** The build the shim last named, or why it failed; `ask` when there's no answer since your last prompt or the session's start. */
+export function knownBuild(known: CliBuild | null): string | FailedBuild | undefined | 'ask' {
+  if (!known) return 'ask'
   return known.path ?? (known.failed ? { failed: known.failed } : undefined)
 }
 
