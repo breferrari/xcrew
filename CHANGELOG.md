@@ -3,7 +3,6 @@
 ## Unreleased
 
 - `xcrew why` reads each compiler error in a build log once; the line the compiler draws under it no longer counts as a second error.
-||||||| parent of bd0ce07 (fix: List every test plan of several configurations a scheme names in xcrew plans (#575))
 - `xcrew plans` lists every test plan of several configurations a scheme names, not only those a scheme runs by default, and says which schemes run each by default and which only name it.
 - A failed build whose compiler excerpt shows code holding `error: ` now counts one error, not one more for each excerpt line MobileBuildMCP lists under Errors.
 - The evidence for a pull request reads the images of tests that failed in one run and one suite from one export of that suite, where it read each test's alone, and reads a test's steps only when it has no images of its own: twelve tests with snapshot images take one `xcresulttool` call, not 24.
