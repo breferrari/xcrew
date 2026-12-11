@@ -839,6 +839,35 @@ import XcrewTestSupport
     }
 
     /// A release is proposed only after every channel passes, as CI checks its pull request: release.sh names each.
+    /// Claude Code's own scan of the hooks module, from `claude plugin validate --json`, which the marketplace step writes
+    /// to `XCREW_VALIDATE_REPORT`: every call on `$` it lists is one `register.ts` spells `$.noun.method(...)`, and every
+    /// one it spells is listed, so a reviewer of the source reads what the mod can reach. A call it reaches only through
+    /// a helper that takes `$` is listed "(via helper)": only the helpers still allowed to take it, and none once they're
+    /// gone. The state library's `read` and `update` make `$.state` calls the source doesn't spell while they're used.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["XCREW_VALIDATE_REPORT"] != nil))
+    func marketplaceScanSeesEveryCallWhereTheHooksModuleWritesIt() throws {
+        let report = try Data(contentsOf: URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["XCREW_VALIDATE_REPORT"])))
+        let contents = try #require((try JSONSerialization.jsonObject(with: report) as? [String: Any])?["contents"] as? [[String: Any]])
+        let line = try #require(contents.flatMap { $0["notes"] as? [String] ?? [] }.first { $0.contains("register.ts calls: ") })
+        let listed = line.matches(of: /\$\.(\w+\.\w+)(?: \(via ([^)]*)\))?/)
+        let scanned = Set(listed.map { String($0.1) })
+        let via = Set(listed.flatMap { $0.2.map { $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } } ?? [] })
+        let source = DirectoryRule.blanked(try text("hooks/mod/register.ts"))
+        let spelled = Set(source.matches(of: /\$\.(\w+)\.(\w+)\s*(?:<[^()]*>)?\(/).map { "\($0.1).\($0.2)" })
+        let library: Set<String> = source.contains(/\b(?:read|update)\(\$/) ? ["state.get", "state.set"] : []
+        #expect(!scanned.isEmpty)
+        #expect(scanned.subtracting(spelled).subtracting(library).isEmpty, "listed, not spelled: \(scanned.subtracting(spelled).sorted())")
+        #expect(spelled.subtracting(scanned).isEmpty, "spelled, not listed: \(spelled.subtracting(scanned).sorted())")
+        #expect(via.subtracting(ModBoundaryTests.stillTakingTheAPI).isEmpty, "reached through: \(via.subtracting(ModBoundaryTests.stillTakingTheAPI).sorted())")
+    }
+
+    /// The marketplace step hands its scan to the test above; without it, that test wouldn't run.
+    @Test func marketplaceStepHandsItsScanToItsTests() throws {
+        let script = try text("scripts/distribution.sh")
+        #expect(script.contains("export XCREW_VALIDATE_REPORT"))
+        #expect(script.contains("claude plugin validate --json . >| \"$XCREW_VALIDATE_REPORT\""))
+    }
+
     @Test func marketplaceReleaseChecksEveryChannel() throws {
         let call = try #require(try text("scripts/release.sh").firstMatch(of: /scripts\/distribution\.sh ([a-z ]+)/)).1
         #expect(call.split(separator: " ").map(String.init) == distributionChannels())
@@ -1727,8 +1756,23 @@ import XcrewTestSupport
         #expect(register.contains(/(?m)^[ \t]*on\(['"]/))
     }
 
+    /// The hooks module's helpers that still take `$`, and the state library's `read` and `update`, which take it whole,
+    /// while the mod moves to closures that each make one plain `$` call. Empty, and gone, once none does.
+    static let stillTakingTheAPI: Set = [
+        "read", "update",
+        "agentDescription", "afterSetup", "anotherRunGoing", "answer", "answerFor", "answerInBackground", "applyNewestProblems", "applyProblems",
+        "ask", "askForBuild", "asked", "asksForPassed", "branchLedger", "branchState", "build", "buildInBackground", "cardNow", "cliText",
+        "closeFailures", "countFullRun", "currentHead", "dismissFailedRun", "dropCurrent", "dropScope", "earlierRuns", "endAfterResult",
+        "evidenceNow", "followElsewhere", "history", "isGeneratedProject", "keepWait", "keptMarks", "ledgerNow", "loadProblems", "markStale",
+        "openFailures", "openForm", "pickInForm", "printedText", "profileScheme", "pruneGone", "pruneHistory", "readChoices", "readElsewhere",
+        "readProblems", "readTask", "readWent", "readXcodeStart", "readsYaml", "recordEnding", "recordLedger", "recordRun", "runPhase",
+        "saveCard", "sessionRoot", "showEnding", "showEndingOf", "showVisibleProblems", "start", "storedHistory", "tidy", "writeFromForm",
+        "writeLedger", "xcrew",
+    ]
+
     /// The directory's rule (`DirectoryRule`) read on snippets, so the test below holds the mod to what the rule says,
-    /// not to what the reader happens to do.
+    /// not to what the reader happens to do. `allowed` stands for a helper that still takes `$` while the mod moves off
+    /// that shape.
     @Test func theDirectoryRuleReadsEachUseOfDollarAndOn() {
         let module = #"""
         import { atom, read, update } from 'claude-code'
@@ -1769,14 +1813,33 @@ import XcrewTestSupport
           void g<T>(() => helper($)).then(() => 1)
           on('t', async (engine, e, next) => next(e),
           )
+          void quietly(() => $.clock.now())
+          void $.clock.after(1, () => $.ui.status('y'))
+          const held = await $.state.get<Held>(REF)
+          void $.ui.close({ id }).catch(() => undefined)
+          const a = ($).ui.status('x')
+          const b = $!.ui.status('x')
+          const c = $?.ui.status('x')
+          const d = ($ as X).ui.status('x')
+          const f = $['ui'].status('x')
+          const g = $.ui['status']('x')
+          allowed($)
+          void (await $.clock.now()).toFixed()
+          const spawn = (request: Request) => $.process.spawn(request)
         }
         async function helper($: EngineInterface, n?: number): Promise<void> { return update($, state, () => n) }
         async function other(engine: EngineInterface) { return 1 }
         async function third(engine?: EngineInterface) { return 1 }
         async function fourth(x: CoreEngineInterface) { return 1 }
+        function allowed($: EngineInterface): Promise<{ a: 1 }> {
+          return quietly(() => other($))
+        }
+        const later = $
         """#
-        #expect(DirectoryRule.breaches(in: module).map(\.description) == [
+        #expect(DirectoryRule.breaches(in: module, allowing: ["allowed"]).map(\.description) == [
             "5: const said = `${$.session.cwd} and '$.x'`",
+            "6: return helper($, read($, state), /\\$.plugin/)",
+            "8: on('tool.call', { tool: 'a' }, async $ => ({ result: await helper($) }))",
             "10: other.helper($)",
             "11: imported($)",
             "12: const alias = $",
@@ -1799,12 +1862,27 @@ import XcrewTestSupport
             "30: on(\"w\", matcher, async engine => next(e))",
             "31: on('v', function (engine, e, next) { return next(e) })",
             "32: on('u', async ($, e, next) => next(e)).catch(async (engine, e, next) => next(e))",
+            "33: void quietly(() => helper($)).then(() => 1)",
             "35: void (helper($) || fallback).y",
+            "36: void g<T>(() => helper($)).then(() => 1)",
             "37: on('t', async (engine, e, next) => next(e),",
-            "41: async function other(engine: EngineInterface) { return 1 }",
-            "42: async function third(engine?: EngineInterface) { return 1 }",
-            "43: async function fourth(x: CoreEngineInterface) { return 1 }",
+            "42: void $.ui.close({ id }).catch(() => undefined)",
+            "43: const a = ($).ui.status('x')",
+            "44: const b = $!.ui.status('x')",
+            "45: const c = $?.ui.status('x')",
+            "46: const d = ($ as X).ui.status('x')",
+            "47: const f = $['ui'].status('x')",
+            "48: const g = $.ui['status']('x')",
+            "50: void (await $.clock.now()).toFixed()",
+            "53: async function helper($: EngineInterface, n?: number): Promise<void> { return update($, state, () => n) }",
+            "54: async function other(engine: EngineInterface) { return 1 }",
+            "55: async function third(engine?: EngineInterface) { return 1 }",
+            "56: async function fourth(x: CoreEngineInterface) { return 1 }",
+            "60: const later = $",
         ])
+        // Without the allowance, the helper and the call to it are breaches too.
+        let strict = Set(DirectoryRule.breaches(in: module).map(\.line))
+        #expect(strict.subtracting(DirectoryRule.breaches(in: module, allowing: ["allowed"]).map(\.line)) == [49, 57, 58])
         // A registration the reader can't find the end of is one it can't read.
         #expect(DirectoryRule.breaches(in: "on('x', async ($) => {").map(\.line) == [1])
         // A file with Windows line endings is read line by line all the same.
@@ -1817,9 +1895,13 @@ import XcrewTestSupport
         let sources = try Self.sources()
         #expect(sources.contains { $0.name == "register.ts" })
         for source in sources {
-            let breaches = DirectoryRule.breaches(in: source.text)
+            let breaches = DirectoryRule.breaches(in: source.text, allowing: source.name == "register.ts" ? Self.stillTakingTheAPI : [])
             #expect(breaches.isEmpty, "\(source.name): \(breaches)")
         }
+        // Each name allowed is still a function of the hooks module that takes `$`, so the list only shrinks.
+        let register = try #require(sources.first { $0.name == "register.ts" }).text
+        let taking = Set(register.matches(of: /(?m)^(?:export )?(?:async )?function (\w+)\(\$/).map { String($0.1) })
+        #expect(Self.stillTakingTheAPI.subtracting(["read", "update"]).subtracting(taking).isEmpty)
     }
 
     /// Reading named fields of a server's JSON answer is fine where the mod keeps what it learns; parsing text isn't.

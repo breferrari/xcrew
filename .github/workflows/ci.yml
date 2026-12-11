@@ -51,7 +51,7 @@ jobs:
               *) code=true ;;
             esac
             case "$file" in
-              .claude-plugin/* | techpack.yaml | mcs/* | README.md | hooks/hooks.json | libexec/* | bin/* | Tests/ManifestTests/* | scripts/distribution.sh | .github/workflows/ci.yml) distribution=true ;;
+              .claude-plugin/* | techpack.yaml | mcs/* | README.md | hooks/hooks.json | hooks/mod/register.ts | libexec/* | bin/* | Tests/ManifestTests/* | scripts/distribution.sh | .github/workflows/ci.yml) distribution=true ;;
             esac
           done
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"

@@ -491,7 +491,7 @@ export const register: Register = on => {
   on('ui.render', { component: 'Pane', requestId: SETUP_PANE }, async ($, e) => formTree($.ui.resolve(e) as unknown as FormElements, await read($, formState), {
     pick: (key, value) => void quietly(() => pickInForm($, key, value)),
     write: () => void quietly(() => writeFromForm($)),
-    close: () => void $.ui.close({ id: SETUP_PANE }).catch(() => undefined),
+    close: () => void quietly(() => $.ui.close({ id: SETUP_PANE })),
   }))
   // The one unmatched session start hook: offers `/xcrew`, and looks for problems without holding the session up.
   on('session.start', async ($, e, next) => {
