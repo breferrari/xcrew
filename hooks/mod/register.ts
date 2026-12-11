@@ -1,7 +1,7 @@
 import { atom } from 'claude-code'
 import type { EngineInterface, Register, RenderElement, ToolCallResult } from 'claude-code'
 import type { BandProblems, BandRun, CliBuild, ElsewhereRuns, FailureList, FullRun, FullRuns, ResultRow, SetupForm, StaleProject } from '../../types'
-import { changedRun, elsewhereTree, endedRun, outcomeLine, problemsTree, promptLine, resultTree, runTree, shownFor, showsRun } from './band'
+import { changedRun, elsewhereTree, endedRun, outcomeLine, problemsTree, promptLine, resultTree, runTree } from './band'
 import { shortDescription } from './agent'
 import { afterRead, ELSEWHERE_EVERY_MS } from './elsewhere'
 import { type Phase, answerOf, buildFailure, progressLines, type FailedBuild, overlappedOf, couldntRun, flakyMarksOf, generatedOf, goneOf, type Head, hashOf, headOf, isGeneratedOf, knownBuild, readsYamlOf, manifestEditOf, namedBuild, notesOf, phaseArgs, profileSchemeOf, phaseOf, problemsOf, textAndProblemsOf, endedQuietly, printedOr, readLine, reportArgs, reportOf, elsewhereOf, sessionOf, setupOfferOf, shimPath, stampOf, withPinNamedOnce, xcodeHostsServerOf, xcodeSelectionOf, type Failure, type Problem, type Ran, type Report } from './cli'
@@ -625,7 +625,7 @@ export const register: Register = on => {
     if (run && !run.ended) return withElsewhere(runTree(elements, run, now))
     const problems = await readValue(reach.problemsValue, problemsState.initial)
     if (problems?.isRestart) return withElsewhere(problemsTree(elements, problems))
-    if (showsRun(run, now)) return withElsewhere(runTree(elements, await withListedFailures(reach, run), now))
+    if (run) return withElsewhere(runTree(elements, await withListedFailures(reach, run), now))
     if (problems) return withElsewhere(problemsTree(elements, problems))
     return elsewhere ? elsewhereTree(elements, elsewhere.runs) : next(e)
   })
@@ -853,6 +853,8 @@ export const register: Register = on => {
       doctorOnNextPrompt = false
       void quietly(() => loadProblems(reach))
     }
+    // A prompt you sent at the terminal had the band in front of you: a pass, which asks for nothing, goes with it.
+    if (e.origin?.kind === 'composer') void quietly(() => updateValue(reach.runValue, runState.initial, run => (run?.ended?.ok ? null : run)))
     void (async () => {
       if (!drawsBand((await quietly(() => $.session.surfaces())) ?? [])) return
       void quietly(() => followElsewhere(reach))
@@ -924,7 +926,7 @@ async function recordEnding({ spawn, root, now, after, buildValue, problemsValue
     const ending = endingOf(outcome, ended, elapsed, overlapped ? [] : earlier)
     const requestId = run.toolUseId
     if (drawsRow(kind) && requestId) await quietly(() => updateValue(rowAt(rowValue, requestId), rowState.initial, () => rowOf(ending, outcome.failures, run.by) ?? null))
-    await showEnding({ after, runValue, toast }, tool, ending, run.usesBand, run.by, run.startedAt)
+    await showEnding({ runValue, toast }, tool, ending, run.usesBand, run.by, run.startedAt)
     // Long enough that the person has likely looked away; their notification settings decide how it arrives.
     if (elapsed >= LONG_RUN_MS) await quietly(() => notify(outcomeLine(tool, ending)))
   }
@@ -1135,7 +1137,7 @@ async function xcrew({ spawn, root, now, buildValue }: RunReach, args: string[],
  * the overlap check, it ends only that run's entry: a run that started meanwhile stays going, and this ending goes to a
  * toast. A failure the person closed after its result came back (`failureClosedAt`) isn't put back.
  */
-async function showEnding({ after, runValue, toast }: Pick<Reach, 'after' | 'runValue' | 'toast'>, tool: string, ending: NonNullable<BandRun['ended']>, usesBand: boolean, by?: string, startedAt?: number): Promise<void> {
+async function showEnding({ runValue, toast }: Pick<Reach, 'runValue' | 'toast'>, tool: string, ending: NonNullable<BandRun['ended']>, usesBand: boolean, by?: string, startedAt?: number): Promise<void> {
   if (!usesBand) return void (await quietly(() => toast(promptLine(tool, ending))))
   if (!ending.ok && failureClosedAt !== undefined && failureClosedAt >= ending.at) return
   let another = false
@@ -1146,15 +1148,12 @@ async function showEnding({ after, runValue, toast }: Pick<Reach, 'after' | 'run
     }
     return run && !run.ended ? endedRun(run, ending) : { tool, startedAt: ending.at, ended: ending, ...(by === undefined ? {} : { by }) }
   }))
-  if (another) return void (await quietly(() => toast(promptLine(tool, ending))))
-  // The outcome leaves the band on its own; a later run has replaced it by then, or it's this one.
-  await quietly(() => after(shownFor(ending) + 1, () => void quietly(() => updateValue(runValue, runState.initial, run => (run?.ended?.at === ending.at ? null : run)))))
+  if (another) await quietly(() => toast(promptLine(tool, ending)))
 }
 
-/** A run in the background ended on its log's verdict: shown on the band while it's still this run's, then left to clear. */
-async function showEndingOf({ after, runValue }: Pick<Reach, 'after' | 'runValue'>, startedAt: number, ending: NonNullable<BandRun['ended']>): Promise<void> {
+/** A run in the background ended on its log's verdict: shown on the band while it's still this run's. */
+async function showEndingOf({ runValue }: Pick<Reach, 'runValue'>, startedAt: number, ending: NonNullable<BandRun['ended']>): Promise<void> {
   await quietly(() => updateValue(runValue, runState.initial, run => (run?.startedAt === startedAt && !run.ended ? endedRun(run, ending) : run)))
-  await quietly(() => after(shownFor(ending) + 1, () => void quietly(() => updateValue(runValue, runState.initial, run => (run?.ended?.at === ending.at ? null : run)))))
 }
 
 /**

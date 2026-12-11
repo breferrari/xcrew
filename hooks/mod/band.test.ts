@@ -2,8 +2,8 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import { historyKey, scopeKey, testsKey } from './timing'
-import { callTool, runCommand, stubCli } from './testing'
-import { segments, showsRun } from './band'
+import { callTool, runCommand, stubCli, submitPrompt } from './testing'
+import { segments } from './band'
 import * as captured from './fixtures'
 import { replays } from './replays'
 
@@ -70,26 +70,6 @@ test('when it ends the band shows the outcome: success green, failure and its de
   ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect((await ui.find({ type: 'Text', text: '✗' }))?.props.color).toBe('error')
   expect((await ui.find({ type: 'Text', text: /^MacroProbe\.swift:13/ }))?.props.color).toBe('error')
-  await ui.unmount()
-})
-
-test('the band hides a few minutes after the run ends', async ($, on) => {
-  const clock = mock.clock(on)
-  mock.store(on)
-  inTerminal(on)
-  on('ui.status', () => ({ value: undefined }))
-  // Stands for Claude Code's own drawing, which shows when the band steps aside.
-  on('ui.render', ($, e) => {
-    const { Text } = $.ui.resolve(e)
-    return Text({ children: ['engine'] })
-  })
-  on('tool.call', () => ({ result: {}, text: captured.xcodeBuildPassed.text }))
-
-  await callTool($, 'mcp__xcode__BuildProject')
-  await clock.advance(4 * 60_000)
-
-  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /BuildProject/ })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -274,47 +254,6 @@ test('before the run itself begins there is no gauge to draw', () => {
 })
 
 // MARK: How long a finished run stays
-
-test('a passed run leaves the band three minutes after it ends, with nothing else happening', async ($, on) => {
-  const clock = mock.clock(on)
-  mock.store(on)
-  inTerminal(on)
-  on('ui.status', () => ({ value: undefined }))
-  on('ui.render', ($, e) => {
-    const { Text } = $.ui.resolve(e)
-    return Text({ children: ['engine'] })
-  })
-  on('tool.call', () => ({ result: {}, text: captured.xcodeBuildPassed.text }))
-
-  await callTool($, 'mcp__xcode__BuildProject')
-  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  await clock.advance(179_000)
-  expect(await ui.find({ type: 'Text', text: /BuildProject/ })).toBeDefined()
-  await clock.advance(2_000)
-  expect(await ui.find({ type: 'Text', text: /BuildProject/ })).toBeUndefined()
-  await ui.unmount()
-})
-
-test('a failed run stays for up to half an hour, since it asks for action', async ($, on) => {
-  const clock = mock.clock(on)
-  mock.store(on)
-  inTerminal(on)
-  on('ui.status', () => ({ value: undefined }))
-  on('ui.render', ($, e) => {
-    const { Text } = $.ui.resolve(e)
-    return Text({ children: ['engine'] })
-  })
-  stubCli(on, { reports: [{ ok: false, detail: 'App.swift:3 Cannot find Foo in scope' }] })
-  on('tool.call', () => ({ result: {}, isError: true, text: 'the server\'s result' }))
-
-  await callTool($, 'mcp__xcode__BuildProject')
-  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  await clock.advance(29 * 60_000)
-  expect(await ui.find({ type: 'Text', text: /BuildProject/ })).toBeDefined()
-  await clock.advance(2 * 60_000)
-  expect(await ui.find({ type: 'Text', text: /BuildProject/ })).toBeUndefined()
-  await ui.unmount()
-})
 
 test('/xcrew close takes a failed run off the band', async ($, on) => {
   const clock = mock.clock(on)
@@ -505,23 +444,9 @@ test('a finished run is kept with the conversation, and a run still going is not
   expect(going.length).toBeGreaterThan(0)
   expect(going.every(write => write.lasts === undefined)).toBe(true)
   expect(ended.at(-1)?.lasts).toBe('transcript')
-  // Once its time is up the run is cleared by a write that doesn't keep it, so a later resume brings nothing back.
-  await clock.advance(31 * 60_000)
+  // Once closed the run is cleared by a write that doesn't keep it, so a later resume brings nothing back.
+  await runCommand($, 'xcrew', 'close')
   expect(writes.at(-1)).toEqual({ value: null })
-})
-
-/**
- * A run a resume brings back shows for what was left of its time, by the clock alone, as the timer that cleared it went
- * with the process; a resume after that shows nothing.
- */
-test('a finished run shows by the clock alone, so one a resume brings back late shows nothing', () => {
-  const at = Date.UTC(2026, 11, 11, 12, 0)
-  const failed = { tool: 'mcp__xcode__BuildProject', startedAt: at - 12_000, ended: { at, elapsed: 12_000, ok: false } }
-  const passed = { tool: 'mcp__xcode__BuildProject', startedAt: at - 12_000, ended: { at, elapsed: 12_000, ok: true } }
-  expect(showsRun(failed, at + 29 * 60_000)).toBe(true)
-  expect(showsRun(failed, at + 31 * 60_000)).toBe(false)
-  expect(showsRun(passed, at + 2 * 60_000)).toBe(true)
-  expect(showsRun(passed, at + 4 * 60_000)).toBe(false)
 })
 
 /**
@@ -534,5 +459,76 @@ test('a failed run with no failures list in state draws no pointer at the pane',
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: /test_sim/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /\/xcrew failures/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+/** A pass asks for nothing: once you send a prompt after it, you've had the band in front of you, so it goes. */
+test('a passed run stays on the band until you send a prompt, however long that takes', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.store(on)
+  inTerminal(on)
+  on('ui.status', () => ({ value: undefined }))
+  // Stands for Claude Code's own drawing, which shows when the band steps aside.
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return Text({ children: ['engine'] })
+  })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('tool.call', () => ({ result: {}, text: captured.xcodeBuildPassed.text }))
+
+  await callTool($, 'mcp__xcode__BuildProject')
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await clock.advance(60 * 60_000)
+  expect(await ui.find({ type: 'Text', text: /BuildProject/ })).toBeDefined()
+  await submitPrompt($, 'go on')
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: /BuildProject/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+/** Only your own prompt at the terminal is a look: a background task's notification or another session's message isn't. */
+test('a prompt you didn\'t send leaves a passed run on the band', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.store(on)
+  inTerminal(on)
+  on('ui.status', () => ({ value: undefined }))
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return Text({ children: ['engine'] })
+  })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('tool.call', () => ({ result: {}, text: captured.xcodeBuildPassed.text }))
+
+  await callTool($, 'mcp__xcode__BuildProject')
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await clock.advance(60 * 60_000)
+  for (const kind of ['task-notification', 'peer', 'scheduled-trigger'] as const) {
+    await $.prompt.submit({ text: 'not yours', wait: false, origin: { kind } })
+  }
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: /BuildProject/ })).toBeDefined()
+  await ui.unmount()
+})
+
+/** A failure asks for action: it stays through prompts and time until the next run, `/xcrew close` or `/xcrew failures`. */
+test('a failed run stays on the band through prompts and time', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.store(on)
+  inTerminal(on)
+  on('ui.status', () => ({ value: undefined }))
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return Text({ children: ['engine'] })
+  })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  stubCli(on, { reports: [{ ok: false, detail: 'App.swift:3 Cannot find Foo in scope' }] })
+  on('tool.call', () => ({ result: {}, isError: true, text: 'the server\'s result' }))
+
+  await callTool($, 'mcp__xcode__BuildProject')
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await clock.advance(2 * 60 * 60_000)
+  await submitPrompt($, 'go on')
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: /BuildProject/ })).toBeDefined()
   await ui.unmount()
 })

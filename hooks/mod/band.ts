@@ -3,9 +3,6 @@ import type { BandProblems, BandRun, ElsewhereRun, ResultRow } from '../../types
 import { ELSEWHERE_LABEL, elsewhereRuns } from './elsewhere'
 import { estimate, stopwatch } from './format'
 
-/** How long a finished run stays on the band: a pass asks for nothing, a failure asks to be looked at. */
-export const PASSED_FOR_MS = 3 * 60_000
-export const FAILED_FOR_MS = 30 * 60_000
 /** The X's orange, the brand colour; everything else follows the person's theme. */
 const ORANGE = '#ec501d'
 
@@ -106,14 +103,6 @@ function text(parts: Segment[]): string {
 /** The two elements of a `ui.render` hook's element table that this mod's trees use. */
 export type Elements = { Box: ElementConstructor<any>; Text: ElementConstructor<any> }
 
-export function shownFor(ended: NonNullable<BandRun['ended']>): number {
-  return ended.ok ? PASSED_FOR_MS : FAILED_FOR_MS
-}
-
-/** Whether the band shows a run: one is going, or ended within the time its outcome stays. */
-export function showsRun(run: BandRun | null, now: number): run is BandRun {
-  return run !== null && !(run.ended && now - run.ended.at > shownFor(run.ended))
-}
 
 /** A row of pieces, each separator drawn inside its value's text. */
 function line({ Box, Text }: Elements, parts: Segment[]): RenderElement {
