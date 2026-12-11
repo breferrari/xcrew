@@ -6,6 +6,16 @@ import XcrewTestSupport
 /// A workspace's modules as its projects declare them, and each import of one of them classed by where it lands in that
 /// graph: a direct dependency, reachable only through others, not reachable, or depending on the importer.
 @Suite struct ModuleGraphTests {
+    /// Other projects' code is what the project walk skips: a path from the root through a hidden folder, such as the
+    /// checkouts Tuist installs under `Tuist/.build`, or through a dependency folder.
+    @Test(arguments: [
+        ("Tuist/.build/checkouts/kit/Sources/View.swift", true), ("Pods/Charts/Chart.swift", true), ("web/node_modules/x/a.swift", true),
+        ("Carthage/Checkouts/k/A.swift", true), ("App/.hidden/A.swift", true), ("App/Sources/View.swift", false), ("Tuist/Project.swift", false),
+    ])
+    func otherProjectsCodeIsWhatTheWalkSkips(path: String, other: Bool) {
+        #expect(ProjectLayout.isOtherProjectsCode(path) == other)
+    }
+
     /// Xcode 27.2's JSON format: `App` on `Feature` on `Data` on `Core`, each in a folder of its own; `Island` is a
     /// framework nothing depends on; `CoreTests` tests `Core`; `AppUITests` drives `App`.
     static let layers = """

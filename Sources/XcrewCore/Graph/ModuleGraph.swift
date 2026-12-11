@@ -18,6 +18,8 @@ public struct ModuleGraph: Sendable, Equatable, Codable {
         public let tests: [String]
         /// Frameworks it embeds without linking or naming them as dependencies; absent when none.
         public var embeds: [String]?
+        /// In other projects' code, such as a package's checkout; absent when not.
+        public var external: Bool?
     }
 
     /// Where an imported module sits relative to the target that imports it.
@@ -41,6 +43,8 @@ public struct ModuleGraph: Sendable, Equatable, Codable {
         public let placement: Placement
         /// Inside `#if`; absent when not.
         public var conditional: Bool?
+        /// In a source of other projects' code; absent when not.
+        public var external: Bool?
     }
 
     /// A direct dependency on a framework or library that none of the target's sources imports.
@@ -126,7 +130,8 @@ public struct ModuleGraph: Sendable, Equatable, Codable {
             Module(
                 name: moduleNames[target.name, default: target.name], target: target.name, kind: target.kind, project: projectOf[target.name] ?? "",
                 dependencies: (declared[target.name] ?? []).sorted(), tests: testers[target.name, default: []].sorted(),
-                embeds: target.embedded.isEmpty ? nil : target.embedded.sorted()
+                embeds: target.embedded.isEmpty ? nil : target.embedded.sorted(),
+                external: projectOf[target.name].map(ProjectLayout.isOtherProjectsCode) == true ? true : nil
             )
         }.sorted { ($0.name, $0.target) < ($1.name, $1.target) }
         var imported: [String: Set<String>] = [:]
@@ -150,7 +155,7 @@ public struct ModuleGraph: Sendable, Equatable, Codable {
                     let placed = candidates.map { ($0, placement(of: $0)) }
                     guard let (importedTarget, placement) = Placement.allCases.lazy.compactMap({ wanted in placed.first { $0.1 == wanted } }).first else { continue }
                     imported[owner, default: []].insert(importedTarget)
-                    graph.imports.append(Import(target: owner, file: fromRoot(file), line: found.line, module: found.module, placement: placement, conditional: found.isConditional ? true : nil))
+                    graph.imports.append(Import(target: owner, file: fromRoot(file), line: found.line, module: found.module, placement: placement, conditional: found.isConditional ? true : nil, external: ProjectLayout.isOtherProjectsCode(fromRoot(file)) ? true : nil))
                 }
             }
         }

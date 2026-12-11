@@ -34,13 +34,53 @@ import XcrewTestSupport
         let run = await Run("graph", context: .fake(project: project()))
         #expect(run.status == 0)
         #expect(run.output == [
-            "3 modules, as the projects declare them:",
-            "  App (application, App.xcodeproj): depends on Feature; tested by AppTests",
-            "  Core (framework, App.xcodeproj): depends on nothing",
-            "  Feature (framework, App.xcodeproj): depends on Core",
-            "Imports of these modules: 2 declared, 1 transitive-only.",
+            "3 modules, as the projects declare them.",
+            "Imports of them in this project's own sources: 2 declared, 1 transitive-only.",
             "  transitive-only: App imports Core at App/App.swift:3",
         ])
+    }
+
+    /// The field's shape: a Tuist app whose workspace also holds the packages it installed, their sources under
+    /// `Tuist/.build/checkouts`, where one package module imports another it doesn't declare. On a large app that was
+    /// thousands of undeclared imports, all in those checkouts, and none in the app's own code.
+    func fieldProject() -> Project {
+        let project = project()
+        project.write(#"<?xml version="1.0" encoding="UTF-8"?><Workspace version="1.0"><FileRef location="group:App.xcodeproj"/><FileRef location="group:Tuist/.build/checkouts/kit/Kit.xcodeproj"/></Workspace>"#, to: "App.xcworkspace/contents.xcworkspacedata")
+        project.write("""
+            {
+              "files": [
+                { "kind": "folder", "path": "Sources/KitCore", "target-membership": [ "KitCore" ] },
+                { "kind": "folder", "path": "Sources/KitUI", "target-membership": [ "KitUI" ] },
+              ],
+              "targets": [
+                { "name": "KitCore", "id": "K", "product-type": "framework", "product": "Products/KitCore.framework" },
+                { "name": "KitUI", "id": "U", "product-type": "framework", "product": "Products/KitUI.framework" },
+              ],
+            }
+            """, to: "Tuist/.build/checkouts/kit/Kit.xcodeproj/project.xcproj")
+        project.write("import KitCore\n", to: "Tuist/.build/checkouts/kit/Sources/KitUI/View.swift")
+        return project
+    }
+
+    /// Words are a summary: modules counted, imports audited in this project's own sources only, and the rest counted.
+    @Test func wordsAuditOnlyThisProjectsOwnSources() async {
+        let run = await Run("graph", context: .fake(project: fieldProject()))
+        #expect(run.status == 0)
+        #expect(run.output == [
+            "5 modules, 2 of them in other projects' code, as the projects declare them.",
+            "Imports of them in this project's own sources: 2 declared, 1 transitive-only.",
+            "  transitive-only: App imports Core at App/App.swift:3",
+            "Not audited: 1 import in other projects' code.",
+        ])
+    }
+
+    /// JSON keeps everything, with what's other projects' code marked.
+    @Test func jsonMarksOtherProjectsCode() async throws {
+        let run = await Run("graph", "--json", context: .fake(project: fieldProject()))
+        let graph = try JSONDecoder().decode(ModuleGraph.self, from: Data(run.text.utf8))
+        #expect(graph.modules.filter { $0.external == true }.map(\.name) == ["KitCore", "KitUI"])
+        #expect(graph.imports.filter { $0.external == true }.map { "\($0.target) \($0.module) \($0.placement.rawValue)" } == ["KitUI KitCore undeclared"])
+        #expect(graph.imports.filter { $0.external != true }.count == 3)
     }
 
     @Test func jsonCarriesTheWholeGraph() async throws {

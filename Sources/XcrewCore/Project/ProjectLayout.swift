@@ -83,6 +83,17 @@ public struct ProjectLayout: Sendable {
     /// Folders that hold other projects' code, never this one's manifests.
     static let dependencyFolders: Set = ["node_modules", "Pods", "Carthage", "DerivedData", "build"]
 
+    /// Whether a folder holds other projects' code: a dependency folder, or a hidden one, such as `.build`, where Tuist
+    /// and SwiftPM keep the packages they check out. The walk doesn't go into one.
+    static func holdsOtherProjectsCode(_ folder: String) -> Bool {
+        folder.hasPrefix(".") || dependencyFolders.contains(folder)
+    }
+
+    /// Whether a path from the root lies in a folder that holds other projects' code.
+    static func isOtherProjectsCode(_ path: String) -> Bool {
+        path.split(separator: "/").dropLast().contains { holdsOtherProjectsCode(String($0)) }
+    }
+
     /// Where the walk starts. Listing a URL doesn't follow a symlink at its end, so a project opened through one is
     /// walked from where it leads.
     let root: URL
@@ -296,11 +307,11 @@ public struct ProjectLayout: Sendable {
         canonical(URL(fileURLWithPath: path))
     }
 
-    /// Whether the walk goes into `entry`: a folder that is neither hidden, a dependency, nor a bundle. A bundle is a
+    /// Whether the walk goes into `entry`: a folder that holds no other projects' code and is no bundle. A bundle is a
     /// package to the file system, or one of Xcode's own folder types, all named `.xc…`; an asset catalog isn't a
     /// package (docs/findings.md).
     static func isSearched(_ entry: URL) -> Bool {
-        guard (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true, !dependencyFolders.contains(entry.lastPathComponent) else { return false }
+        guard (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true, !holdsOtherProjectsCode(entry.lastPathComponent) else { return false }
         let pathExtension = entry.pathExtension.lowercased()
         // A folder is a package by its extension or by a flag it rarely carries; asking only about named ones spares a lookup per folder.
         return pathExtension.isEmpty || (!pathExtension.hasPrefix("xc") && (try? entry.resourceValues(forKeys: [.isPackageKey]).isPackage) != true)
