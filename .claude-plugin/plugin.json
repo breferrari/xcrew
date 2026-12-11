@@ -11,6 +11,9 @@
   "repository": "https://github.com/breferrari/xcrew",
   "license": "MIT",
   "privacyPolicyUrl": "https://github.com/breferrari/xcrew#privacy",
+  "engines": {
+    "claude-code": ">=2.1.333"
+  },
   "documentationUrl": "https://github.com/breferrari/xcrew#your-xcode-crew-inside-claude-code",
   "supportUrl": "https://github.com/breferrari/xcrew/issues",
   "keywords": [

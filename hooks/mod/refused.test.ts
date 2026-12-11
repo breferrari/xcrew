@@ -30,19 +30,20 @@ test('a build another plugin refuses when Claude Code checks it keeps no run', a
   expect(calls.some(call => call.args[0] === 'report')).toBe(false)
 })
 
-/** Claude Code's text for a call a `PreToolUse` hook blocked with exit 2, as docs/findings.md records it. */
+/** A call the project's own `PreToolUse` hook blocks never runs, as one refused at the check. */
 test('a build the project\'s own PreToolUse hook blocks keeps no run', async ($, on) => {
   timed(on)
   const calls = stubCli(on, { project: () => ({ isGenerated: false }) })
-  const blocked = `PreToolUse:${BUILD} hook error: [bash "$CLAUDE_PROJECT_DIR/.claude/hooks/prebuild.sh"]: a package host is unreachable`
-  on('tool.call', () => ({ isError: true, result: `Error: ${blocked}`, text: blocked }))
+  on('classic.PreToolUse', () => ({ deny: 'a package host is unreachable' }))
+  on('tool.call', () => ({ result: {}, text: 'done' }))
   const result = await callTool($, BUILD)
   expect(result.deny).toBeUndefined()
-  expect(result.text).toBe(blocked)
+  expect(result.isError).toBe(true)
+  expect(String(result.text)).toContain('a package host is unreachable')
   expect(calls.some(call => call.args[0] === 'report')).toBe(false)
 })
 
-/** A build that ran and failed is still read: only a refusal's own words mark a call that never ran. */
+/** A build that ran and failed is still read: only a call Claude Code never ran is left. */
 test('a build that failed on its own is still reported', async ($, on) => {
   timed(on)
   const calls = stubCli(on, { project: () => ({ isGenerated: false }), reports: [{ ok: false, detail: 'error: no such module' }] })
@@ -51,13 +52,30 @@ test('a build that failed on its own is still reported', async ($, on) => {
   expect(calls.some(call => call.args[0] === 'report')).toBe(true)
 })
 
-/** Claude Code's text for a call another plugin refused at the check, as docs/findings.md records it: a plugin ahead of xcrew may refuse it before xcrew's check runs. */
-test('a build another plugin refused before xcrew could check it keeps no run', async ($, on) => {
+/**
+ * A call the person refuses at the permission prompt, or a permission rule denies, never runs: Claude Code raises no
+ * `tool.run` for it (docs/findings.md, *A generate the mod doesn't see*). A test plays the person's no as a
+ * `PermissionRequest` hook's deny.
+ */
+test('a build refused at the permission prompt keeps no run', async ($, on) => {
   timed(on)
   const calls = stubCli(on, { project: () => ({ isGenerated: false }) })
-  const refused = `Permission to use ${BUILD} denied by plugins other: not on this machine`
-  on('tool.call', () => ({ isError: true, result: `Error: ${refused}`, text: refused }))
+  on('tool.check', () => ({ decision: 'ask' }))
+  on('classic.PermissionRequest', () => ({ decision: { behavior: 'deny', message: 'not now' } }))
+  on('tool.call', () => ({ result: {}, text: 'done' }))
   const result = await callTool($, BUILD)
-  expect(result.text).toBe(refused)
+  expect(result.deny).toBeUndefined()
+  expect(result.isError).toBe(true)
+  expect(result.text).toBe('not now')
   expect(calls.some(call => call.args[0] === 'report')).toBe(false)
+})
+
+/** A failure whose text begins as a refusal's does but that ran is still read: only a call that never ran is left. */
+test('a build that ran and failed with a refusal\'s words is still reported', async ($, on) => {
+  timed(on)
+  const calls = stubCli(on, { project: () => ({ isGenerated: false }), reports: [{ ok: false, detail: 'error: denied' }] })
+  const text = `Permission to use ${BUILD} denied by plugins other: a script the build ran printed this`
+  on('tool.call', () => ({ isError: true, result: `Error: ${text}`, text }))
+  await callTool($, BUILD)
+  expect(calls.some(call => call.args[0] === 'report')).toBe(true)
 })

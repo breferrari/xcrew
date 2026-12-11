@@ -137,6 +137,16 @@ import XcrewTestSupport
         #expect(named == required)
     }
 
+    /// The oldest Claude Code a field report confirms raises `tool.run`, which the mod hooks: a build that doesn't name it
+    /// refuses the whole module (docs/findings.md, *Claude Code checks a call after the project's hooks ran*).
+    @Test func pluginAndReadmeNameTheSameMinimumClaudeCode() throws {
+        let engines = try #require(try json(".claude-plugin/plugin.json")["engines"] as? [String: String])
+        let required = try #require(engines["claude-code"]?.firstMatch(of: /^>=(\d+\.\d+\.\d+)$/)?.1)
+        let named = try #require(try text("README.md").firstMatch(of: /\[Claude Code\]\([^)]*\) (\d+\.\d+\.\d+) or later/)?.1, "the README no longer says \"[Claude Code](…) <version> or later\"; this test reads the version there")
+        #expect(String(required) == "2.1.333")
+        #expect(named == required)
+    }
+
     @Test func hooksLoadTheMod() async throws {
         let modules = try #require(try json("hooks/hooks.json")["modules"] as? [String])
         #expect(modules == ["./mod/register.ts"])
@@ -734,7 +744,7 @@ import XcrewTestSupport
     static let manifestFields: Set = [
         "$schema", "name", "displayName", "version", "description", "author", "homepage", "repository", "license", "keywords",
         "metadata", "icon", "documentationUrl", "supportUrl", "privacyPolicyUrl", "termsOfServiceUrl", "defaultEnabled",
-        "dependencies", "settings", "userConfig", "types", "channels", "skills", "commands", "agents", "hooks", "mcpServers",
+        "engines", "dependencies", "settings", "userConfig", "types", "channels", "skills", "commands", "agents", "hooks", "mcpServers",
         "lspServers", "outputStyles", "workflows", "experimental",
     ]
 

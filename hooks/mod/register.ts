@@ -25,7 +25,7 @@ import { afterGenerate, editedNote, isGeneratedSince, isUndone, isUndoneAfterRef
 import { DURATIONS_PREFIX, drawsBand, endingOf, failedKey, type Following, historyKey, historyScopes, HISTORY, isStale, keepsScope, keyParts, labelOf, LONG_RUN_MS, logsKey, phaseStep, quietly, resultFor, SCOPE_PREFIXES, scopeKey, statusLine, storedScopes, testsKey, updatedKey, withContext } from './timing'
 import { drawsRow, rowOf } from './rows'
 import { keptTimings, type Step, TIMINGS_KEY, timingsText, waitOf } from './timings'
-import { blockedBeforeRunning, buildsProject, FILE_EDITOR, forwardedTool, generatedPart, isYaml, kindOf, launchesAfterBuild, mayBeGenerated, mayBeManifest, MCP_TOOL, SAYS_FAILED_READS, parseTool, PROJECT_REWRITER, PROJECT_REWRITER_CALL, runsGenerate, runsSetup, type ToolKind } from './tools'
+import { buildsProject, FILE_EDITOR, forwardedTool, generatedPart, isYaml, kindOf, launchesAfterBuild, mayBeGenerated, mayBeManifest, MCP_TOOL, SAYS_FAILED_READS, parseTool, PROJECT_REWRITER, PROJECT_REWRITER_CALL, runsGenerate, runsSetup, type ToolKind } from './tools'
 
 // The mod's state, which the loader reads only from atoms declared in the hooks module itself.
 const RUN = { plugin: 'xcrew', key: 'run' } as const
@@ -191,14 +191,12 @@ export const register: Register = on => {
     const described = await next(e)
     return (await isGeneratedProject(reach)) ? { ...described, description: describedForGenerated(described.description) } : described
   })
-  // Registered before the stale-project check, so it hears every refusal decided when Claude Code checks a call, as
-  // another plugin's. Claude Code hands it back as an error, which the innermost hook hands up as a deny.
-  on('tool.check', { tool: MCP_TOOL }, async ($, e, next) => {
-    const decision = await next(e)
-    const earlier = e.tool_use_id === undefined ? undefined : checked.get(e.tool_use_id)
-    // The stale check's own refusal stays its own; one elsewhere overrides its let-through.
-    if (decision.decision === 'deny' && e.tool_use_id && !(earlier && 'refused' in earlier)) checked.set(e.tool_use_id, { refusedElsewhere: true })
-    return decision
+  // Claude Code raises it only for a call allowed to run, whoever refused the others: a PreToolUse hook, a permission
+  // rule, a plugin's check or the person at the prompt (docs/findings.md, *Claude Code checks a call after the project's
+  // hooks ran*). The innermost tool.call hook reads a call it never marked as one that never ran.
+  on('tool.run', { tool: MCP_TOOL }, async ($, e, next) => {
+    if (e.tool_use_id !== undefined) ran.add(e.tool_use_id)
+    return next(e)
   }).catch(async ($, e, next) => next(e))
   // After a manifest edit, the first call that builds the project is refused with the generate command; the next goes
   // through. Decided when Claude Code checks the call, after the project's own PreToolUse hooks, which may have
@@ -882,20 +880,19 @@ export const register: Register = on => {
   on('tool.call', { tool: MCP_TOOL }, async ($, e, next) => {
     const result = await next(e).catch((error: unknown) => {
       forgetVerdict(e.tool_use_id)
+      takeRan(e.tool_use_id)
       throw error
     })
-    // Claude Code's permission error, never a result of a call that ran: a check above this one may have let it through.
-    const verdict = takeVerdict(e.tool_use_id, 'refused')
-    if (verdict && result.isError === true) return { deny: verdict.refused }
-    // Another refusal at the check, or a PreToolUse hook's block, never ran either: xcrew's hooks read it as a deny, and
-    // the outer hook gives Claude Claude Code's own result back.
     const id = e.tool_use_id
-    const refusedElsewhere = takeVerdict(id, 'refusedElsewhere') !== undefined
-    if (id === undefined || result.isError !== true) return result
-    const text = String(result.text ?? '')
-    if (!refusedElsewhere && !blockedBeforeRunning(text)) return result
+    const didRun = takeRan(id)
+    // Claude Code's permission error, never a result of a call that ran: a check above this one may have let it through.
+    const verdict = takeVerdict(id, 'refused')
+    if (verdict && result.isError === true && !didRun) return { deny: verdict.refused }
+    // Any other refusal never ran either: xcrew's hooks read it as a deny, and the outer hook gives Claude Claude Code's
+    // own result back.
+    if (id === undefined || result.isError !== true || didRun) return result
     handedUp.set(id, result)
-    return { deny: text }
+    return { deny: String(result.text ?? '') }
   }).catch(async ($, e, next) => next(e))
 }
 
@@ -1543,8 +1540,16 @@ function takeHandedUp(id: string | undefined): ToolCallResult | undefined {
   return original
 }
 
-/** A call's verdict when Claude Code checked it: refused by the stale-project check, with its reason, or by something else there; or let through by that check without a generate. */
-type Verdict = { refused: string } | { refusedElsewhere: true } | { letThrough: readonly string[]; marks: readonly Mark[] }
+/** A call's verdict when Claude Code checked it: refused by the stale-project check, with its reason, or let through by that check without a generate. */
+type Verdict = { refused: string } | { letThrough: readonly string[]; marks: readonly Mark[] }
+
+/** The calls Claude Code allowed to run (`tool.run`), by `tool_use_id`, until the innermost `tool.call` hook reads it. */
+const ran = new Set<string>()
+
+/** Whether the call ran, taken out of `ran`. */
+function takeRan(id: string | undefined): boolean {
+  return id !== undefined && ran.delete(id)
+}
 
 /** Drops a call's verdict, as when the call ended without its hooks reading it. */
 function forgetVerdict(id: string | undefined): void {
