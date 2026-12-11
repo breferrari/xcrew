@@ -44,22 +44,19 @@ public struct Report: Sendable, Equatable {
         (self.repeated, self.passed, self.reading, self.bundle, self.xcodePinNote, self.cause, self.concurrency, self.scheme) = (repeated, passed, reading, bundle, xcodePinNote, cause, concurrency, scheme)
     }
 
-    /// The warnings in lines the branch changed, a few named, marked as xcrew's; nothing when there are none.
+    /// The warnings in lines the branch changed, each named, marked as xcrew's; nothing when there are none.
     static func warningsNote(_ inChanged: [ToolOutput.Warning], of total: Int, cut: Bool = false) -> String? {
-        warningsSentence(inChanged, of: total, rest: inTheResult, cut: cut).map { "xcrew: " + $0 }
+        warningsSentence(inChanged, of: total, cut: cut).map { "xcrew: " + $0 }
     }
 
-    /// Where a result's warnings are all listed, for the ones its note only counts.
-    static let inTheResult = "the result lists them all above"
-
-    /// The warnings in the lines this branch changed, a few named and the rest counted with `rest`, which says where they
-    /// all are; every one without it. Of a result `cut` inside its warnings, `total` is the ones listed before the cut.
-    static func warningsSentence(_ inChanged: [ToolOutput.Warning], of total: Int, rest: String?, cut: Bool = false) -> String? {
+    /// The warnings in the lines this branch changed, each named. Of a result `cut` inside its warnings, `total` is the
+    /// ones listed before the cut.
+    static func warningsSentence(_ inChanged: [ToolOutput.Warning], of total: Int, cut: Bool = false) -> String? {
         guard !inChanged.isEmpty else { return nil }
         // Messages carry commas, so a semicolon parts them.
         let named = inChanged.map { "\(ToolOutput.basename($0.path ?? "")):\($0.line ?? 0) \($0.message)" }
         let of = cut ? "of the \(total) warnings listed before the result was cut" : "of \(total) warnings"
-        return "\(inChanged.count) \(of) are in lines this branch changed\(ResultBundle.listed(named, separator: "; ", rest: rest))."
+        return "\(inChanged.count) \(of) are in lines this branch changed\(ResultBundle.listed(named, separator: "; "))."
     }
 
     /// What makes a run of no tests, after either note's evidence: the result doesn't tell them apart (docs/findings.md,
@@ -68,8 +65,8 @@ public struct Report: Sendable, Equatable {
 
     /// A run of no tests whose filter matched some, which MobileBuildMCP lists, with the plan of several configurations
     /// its scheme runs by default.
-    static func selectedNoneNote(discovered: Int, plan: TestPlans.Configured?, cli: CLICommand) -> String {
-        "xcrew: this test run executed no tests, though it reports SUCCEEDED and its filter matched \(discovered == 1 ? "1 test" : "\(discovered) tests"), which MobileBuildMCP lists as discovered: the filter matched, and none executed." + (plan.map { " " + $0.sentence(cli) } ?? "")
+    static func selectedNoneNote(discovered: Int, plan: TestPlans.Configured?) -> String {
+        "xcrew: this test run executed no tests, though it reports SUCCEEDED and its filter matched \(discovered == 1 ? "1 test" : "\(discovered) tests"), which MobileBuildMCP lists as discovered: the filter matched, and none executed." + (plan.map { " " + $0.sentence } ?? "")
     }
     static let noTestsNote = "xcrew: this test run ran no tests (passed, failed and skipped are all 0), though it reports SUCCEEDED. \(noTestsCause)"
     /// The same, for a run whose text gave no count and whose result bundle counts 0 tests.
@@ -169,26 +166,24 @@ public struct Report: Sendable, Equatable {
 
     /// The tests the text lists as failed that aren't among the bundle's failures, each with what the bundle records
     /// under the name the text gives, `results` each recorded test's results: every one it records, the clearing ones
-    /// first, as passed and skipped for one skipped under another configuration. It names `ResultBundle.mostNamed` at
-    /// most and counts the rest, each among MobileBuildMCP's failures in the result. Nil when there are none.
+    /// first, as passed and skipped for one skipped under another configuration. It names every one. Nil when there are
+    /// none.
     static func notFailedInBundleNote(_ tests: [TestID], results: [TestID: Set<String>], ambiguous: Set<TestID> = []) -> String? {
         guard !tests.isEmpty else { return nil }
         let cleared = ResultBundle.cleared(in: results)
-        let shown = tests.prefix(ResultBundle.mostNamed)
-        let named = shown.map { test in
+        let named = tests.map { test in
             if ambiguous.contains(test) { return "\(test.shown), which names more than one of the bundle's tests" }
             guard let found = results[test] else { return "\(test.shown), which the bundle has no entry for under that name" }
             let worded = ResultBundle.clearing.filter { found.contains($0.result) }.map(\.counts) + found.subtracting(ResultBundle.clearingResults).subtracting([ResultBundle.noResult]).map { $0.lowercased() }.sorted()
-            if cleared.contains(test) { return "\(test.shown), which the bundle counts as \(ResultBundle.joined(worded, rest: "the rest of them"))" }
-            let recorded = (worded.isEmpty ? [] : ["as " + ResultBundle.joined(worded, rest: "the rest of them")]) + (found.contains(ResultBundle.noResult) ? ["with no result"] : [])
+            if cleared.contains(test) { return "\(test.shown), which the bundle counts as \(ResultBundle.joined(worded))" }
+            let recorded = (worded.isEmpty ? [] : ["as " + ResultBundle.joined(worded)]) + (found.contains(ResultBundle.noResult) ? ["with no result"] : [])
             return "\(test.shown), which the bundle records \(recorded.joined(separator: worded.count > 1 ? ", and " : " and "))"
         }
         let these = tests.count == 1 ? "a test its result bundle doesn't list among its failures under that name" : "tests its result bundle doesn't list among its failures under that name"
-        let clearing = ResultBundle.joined(ResultBundle.clearing.map(\.counts), or: true, rest: "the rest of them")
-        let leftOut = shown.contains(where: cleared.contains) ? " A test the bundle counts as \(clearing) in every entry, test plan configuration and device is left out of the failures here." : ""
-        let kept = shown.contains { !cleared.contains($0) } ? " A test the bundle doesn't count as \(clearing) in every entry, test plan configuration and device stays in the failures here, as MobileBuildMCP gives it." : ""
-        let more = tests.count > ResultBundle.mostNamed ? "; and \(tests.count - ResultBundle.mostNamed) more, each among MobileBuildMCP's failures in the result" : ""
-        return "xcrew: MobileBuildMCP's result lists as failed \(these): \(named.joined(separator: "; "))\(more).\(leftOut)\(kept)"
+        let clearing = ResultBundle.joined(ResultBundle.clearing.map(\.counts), or: true)
+        let leftOut = tests.contains(where: cleared.contains) ? " A test the bundle counts as \(clearing) in every entry, test plan configuration and device is left out of the failures here." : ""
+        let kept = tests.contains { !cleared.contains($0) } ? " A test the bundle doesn't count as \(clearing) in every entry, test plan configuration and device stays in the failures here, as MobileBuildMCP gives it." : ""
+        return "xcrew: MobileBuildMCP's result lists as failed \(these): \(named.joined(separator: "; ")).\(leftOut)\(kept)"
     }
 
     /// A summary that names its first failing test, naming `first` in place of `named`, the text's first, when that one
@@ -404,7 +399,7 @@ public struct Report: Sendable, Equatable {
             if let discovered = read.discovered, discovered > 0 {
                 // The filter matched: none ran is what happened, not that no test was there to run.
                 summary = ToolOutput.Summary(ok: false, detail: "\(discovered) selected, none ran")
-                notes.append(selectedNoneNote(discovered: discovered, plan: project.flatMap { project in runScheme().flatMap { TestPlans.configured(forScheme: $0, in: project) } }, cli: cli))
+                notes.append(selectedNoneNote(discovered: discovered, plan: project.flatMap { project in runScheme().flatMap { TestPlans.configured(forScheme: $0, in: project) } }))
             } else {
                 notes.append(bundleCounts == nil ? noTestsNote : noTestsInBundleNote)
             }

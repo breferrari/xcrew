@@ -387,7 +387,7 @@ import XcrewTestSupport
         let runNotes: [String] = [
             Report.noTestsNote,
             Report.noTestsInBundleNote,
-            Report.selectedNoneNote(discovered: 2, plan: nil, cli: .bare),
+            Report.selectedNoneNote(discovered: 2, plan: nil),
             Report.listedOtherwise("passed"),
             FailureNotes.severalByThatName([TestID(xcresultID: "A/Inner/test()"), TestID(xcresultID: "B/Inner/test()")]),
             Report.reported(TestID(suite: "Inner", name: "test"), matching: [TestID(xcresultID: "A/Inner/test()"), TestID(xcresultID: "B/Inner/test()")]),

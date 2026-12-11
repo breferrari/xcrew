@@ -698,7 +698,7 @@ func failingRunText(passing: Int) -> String {
         #expect(ResultBundle.expectedFailuresNote(summary: summary, names: ["A/a()", "B/b()"])
             == "xcrew: 2 tests also ran as expected failures (XCTExpectFailure): A/a() and B/b(). They count as neither passed nor failed in the result: 5 tests ran in all.")
         let many = (1...7).map { "T/t\($0)()" }
-        #expect(ResultBundle.expectedFailuresNote(summary: #"{"expectedFailures":7}"#, names: many)?.contains("T/t1(), T/t2(), T/t3(), T/t4(), T/t5() and 2 more") == true)
+        #expect(ResultBundle.expectedFailuresNote(summary: #"{"expectedFailures":7}"#, names: many)?.contains("T/t1(), T/t2(), T/t3(), T/t4(), T/t5(), T/t6() and T/t7(). They count") == true)
     }
 
     /// A run with both names each by the API it used: XCTest's expected failures and Swift Testing's known issues.
@@ -1264,12 +1264,12 @@ struct RepeatedRunReportTests {
         #expect(found.map { "\($0.failed)/\($0.runs) \($0.verdict)" } == ["1/4 flaky"])
     }
 
-    /// The note names the tests that need a decision, and only a few of them: a whole target repeated mustn't flood it.
-    @Test func theNoteNamesAFewAndCountsTheRest() {
+    /// The note names every test that needs a decision, and counts the ones that passed every run.
+    @Test func theNoteNamesEveryDecisionAndCountsThePasses() {
         let cases = (1...8).map { testCase("testFlaky\($0)", repetitions(["Passed", "Failed"])) } + (1...30).map { testCase("testFine\($0)", repetitions(["Passed", "Passed"])) }
         let note = ResultBundle.repetitionsNote(ResultBundle.repetitions(listing: TestList(listing(cases)))) ?? ""
-        #expect(note.contains("S/testFlaky5 is flaky") && !note.contains("S/testFlaky6"))
-        #expect(note.contains("and 3 more flaky or failing"))
+        #expect((1...8).allSatisfy { note.contains("S/testFlaky\($0) is flaky") }, "\(note)")
+        #expect(!note.contains("more flaky or failing"), "\(note)")
         #expect(note.contains("30 more passed every run"))
         #expect(!note.contains("testFine"))
     }

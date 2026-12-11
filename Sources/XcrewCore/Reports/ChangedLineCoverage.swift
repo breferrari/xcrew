@@ -230,7 +230,7 @@ struct ChangedLineCoverage: Sendable, Equatable {
     /// What Claude reads: the sentence, marked as xcrew's.
     var note: String? { sentence.map { "xcrew: " + $0 } }
 
-    /// How many changed lines ran, those that didn't, a few named, the targets with changed files the runs didn't reach
+    /// How many changed lines ran, those that didn't, each named, the targets with changed files the runs didn't reach
     /// and those their coverage holds nothing of, the changed files the coverage doesn't hold, and those changed after every run that
     /// covered them. Nothing when
     /// none of that has anything to say.
@@ -240,27 +240,27 @@ struct ChangedLineCoverage: Sendable, Equatable {
         if total > 0 {
             let counted = ran == total ? (total == 1 ? "the 1 changed line that can run" : "all \(total) changed lines that can run") : "\(ran) of \(total) changed lines that can run"
             let named = notRun.flatMap { file in Self.ranges(file.lines).map { "\(ToolOutput.basename(file.path)):\($0)" } }
-            sentences.append("\(counted) ran in \(runs == 1 ? "this test run" : "these test runs")." + (named.isEmpty ? "" : " Not run\(ResultBundle.listed(named, rest: nil))."))
+            sentences.append("\(counted) ran in \(runs == 1 ? "this test run" : "these test runs")." + (named.isEmpty ? "" : " Not run\(ResultBundle.listed(named))."))
         }
         if !unreached.isEmpty {
             let files = unreached.reduce(0) { $0 + $1.files }
-            let named = ResultBundle.joined(unreached.map(\.target), or: true, rest: nil)
+            let named = ResultBundle.joined(unreached.map(\.target), or: true)
             let these = runs == 1 ? "test run" : "test runs"
             sentences.append("\(sentences.isEmpty ? (runs == 1 ? "this" : "these") : (runs == 1 ? "This" : "These")) \(these) ran nothing in \(named), where \(files == 1 ? "1 changed file is" : "\(files) changed files are").")
         }
         if !unbuilt.isEmpty {
             let files = unbuilt.reduce(0) { $0 + $1.files }
-            let named = ResultBundle.joined(unbuilt.map(\.target), or: true, rest: nil)
+            let named = ResultBundle.joined(unbuilt.map(\.target), or: true)
             let whose = runs == 1 ? "test run's" : "test runs'"
             sentences.append("\(sentences.isEmpty ? (runs == 1 ? "this" : "these") : (runs == 1 ? "This" : "These")) \(whose) coverage holds nothing of \(named), where \(files == 1 ? "1 changed file is" : "\(files) changed files are").")
         }
         if !outside.isEmpty {
             let files = outside.count == 1 ? "1 changed file isn't" : "\(outside.count) changed files aren't"
-            sentences.append("\(files) in \(runs == 1 ? "this run's" : "these runs'") coverage\(ResultBundle.listed(outside.map(ToolOutput.basename), rest: nil)).")
+            sentences.append("\(files) in \(runs == 1 ? "this run's" : "these runs'") coverage\(ResultBundle.listed(outside.map(ToolOutput.basename))).")
         }
         if !stale.isEmpty {
             let files = stale.count == 1 ? "1 changed file" : "\(stale.count) changed files"
-            sentences.append("\(files) changed after every run that covered \(stale.count == 1 ? "it" : "them")\(ResultBundle.listed(stale.map(ToolOutput.basename), rest: nil)).")
+            sentences.append("\(files) changed after every run that covered \(stale.count == 1 ? "it" : "them")\(ResultBundle.listed(stale.map(ToolOutput.basename))).")
         }
         return sentences.isEmpty ? nil : sentences.joined(separator: " ")
     }

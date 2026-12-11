@@ -57,5 +57,5 @@ xcrew look: UITests/testPlanA, in UITests.xcresult
         StaticText "Plan B", identifier "plan"
         Button "Continue", identifier "continue"
   passed under: Plan A · iPhone 18 Pro Max, iOS 27.2
-and 1 more failed test: `xcrew look UITests/testRenamedLabel --bundle /runs/UITests.xcresult`
+and 1 more failed test: `UITests/testRenamedLabel`; `xcrew look <test> --bundle /runs/UITests.xcresult` shows one, its name as listed
 --- exit 0

@@ -4,37 +4,33 @@ import Foundation
 /// one and pass under another: those they run by default, or every one. Read from the schemes `TestSchemes` reads, never
 /// by walking the whole tree.
 public enum TestPlans {
-    /// Where every plan of several configurations, with every scheme that runs it by default or names it, is listed.
-    static func listedBy(_ cli: CLICommand) -> String { "`\(cli("plans"))` lists them all" }
-
     struct Configured: Sendable, Equatable {
         let plan: String
-        /// The plan's file.
-        let file: String
         /// The schemes whose default it is, each once, in the order their names sort.
         let schemes: [String]
         let configurations: [String]
         /// The schemes that name it without it being their default, each once, in the order their names sort.
         var namedBy: [String] = []
 
-        /// The plan, the schemes that run it by default and those that only name it, a few of each and the rest counted
-        /// with where they're listed, and its configurations, in a sentence: what a hook's context, which has a cap, and a test result say.
-        func sentence(_ cli: CLICommand) -> String { sentence(schemesRest: TestPlans.listedBy(cli)) }
+        /// The plan, every scheme that runs it by default and every one that only names it, and its configurations, in a
+        /// sentence: what a test result and `xcrew plans` say.
+        var sentence: String { sentence(countingSchemes: false) }
 
-        /// The sentence with every scheme that runs it by default or names it, as `xcrew plans` gives it; a few of each and
-        /// the rest counted with `schemesRest` when one is given.
-        func sentence(schemesRest: String?) -> String {
-            let list = { (names: [String]) in String(ResultBundle.listed(names.map { "`\($0)`" }, rest: schemesRest).dropFirst(2)) }
-            let scheme = { (names: [String]) in names.count == 1 ? "scheme" : "schemes" }
-            let defaults = "the default of \(scheme(schemes)) \(list(schemes))"
+        /// The same, with the schemes only counted when `countingSchemes`: the briefing's, which a large app's schemes
+        /// would carry past the cap on a session-start hook's context.
+        func sentence(countingSchemes: Bool) -> String {
+            let group = { (names: [String]) in
+                countingSchemes ? Space.counted(names.count, "scheme") : (names.count == 1 ? "scheme " : "schemes ") + String(ResultBundle.listed(names.map { "`\($0)`" }).dropFirst(2))
+            }
+            let defaults = "the default of \(group(schemes))"
             let whose = if namedBy.isEmpty {
                 ", \(defaults),"
             } else if schemes.isEmpty {
-                ", which \(scheme(namedBy)) \(list(namedBy)) \(namedBy.count == 1 ? "names" : "name") but \(namedBy.count == 1 ? "doesn't" : "don't") run by default,"
+                ", which \(group(namedBy)) \(namedBy.count == 1 ? "names" : "name") but \(namedBy.count == 1 ? "doesn't" : "don't") run by default,"
             } else {
-                ", \(defaults) and named by \(scheme(namedBy)) \(list(namedBy)),"
+                ", \(defaults) and named by \(group(namedBy)),"
             }
-            return "Test plan `\(plan)`\(whose) runs each test under each of its configurations\(ResultBundle.listed(configurations, rest: "`\(file)` lists them all"))."
+            return "Test plan `\(plan)`\(whose) runs each test under each of its configurations\(ResultBundle.listed(configurations))."
         }
     }
 
@@ -42,7 +38,7 @@ public enum TestPlans {
     /// and every other that names it, as `xcrew plans` prints them; nil when there's none.
     public static func listing(for project: Project) -> String? {
         let plans = configured(containers: project.repositoryContainers, everyNamed: true)
-        return plans.isEmpty ? nil : plans.map { $0.sentence(schemesRest: nil) }.joined(separator: "\n")
+        return plans.isEmpty ? nil : plans.map { $0.sentence }.joined(separator: "\n")
     }
 
     /// The plan of several configurations a scheme runs by default, if any, from the project's containers.
@@ -55,7 +51,7 @@ public enum TestPlans {
     /// plans schemes run by default, the one a run takes when none is named, or with `everyNamed` every plan they name.
     static func configured(containers: [URL], everyNamed: Bool = false) -> [Configured] {
         var order: [String] = []
-        var plans: [String: (name: String, file: String, configurations: [String], schemes: Set<String>, namedBy: Set<String>)] = [:]
+        var plans: [String: (name: String, configurations: [String], schemes: Set<String>, namedBy: Set<String>)] = [:]
         for container in TestSchemes.containers(from: containers) {
             let base = container.deletingLastPathComponent()
             for file in TestSchemes.sharedSchemeFiles(of: container) {
@@ -69,7 +65,7 @@ public enum TestPlans {
                     let key = TestSchemes.key(plan)
                     if plans[key] == nil {
                         let names = (TestSchemes.plan(at: plan)?["configurations"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
-                        plans[key] = (plan.deletingPathExtension().lastPathComponent, plan.path, names, [], [])
+                        plans[key] = (plan.deletingPathExtension().lastPathComponent, names, [], [])
                         order.append(key)
                     }
                     if reference === taken { plans[key]?.schemes.insert(scheme.name) } else { plans[key]?.namedBy.insert(scheme.name) }
@@ -78,7 +74,7 @@ public enum TestPlans {
         }
         return order.compactMap { key -> Configured? in
             guard let found = plans[key], found.configurations.count > 1 else { return nil }
-            return Configured(plan: found.name, file: found.file, schemes: found.schemes.sorted(), configurations: found.configurations, namedBy: found.namedBy.subtracting(found.schemes).sorted())
+            return Configured(plan: found.name, schemes: found.schemes.sorted(), configurations: found.configurations, namedBy: found.namedBy.subtracting(found.schemes).sorted())
         }
     }
 }

@@ -231,14 +231,14 @@ struct RunOrderTests {
         #expect(Report.naming(ToolOutput.shorten("1 of 312 failed · " + spaced), first: nil, insteadOf: spaced) == "1 of 312 failed")
     }
 
-    /// The note names five disagreeing tests at most and says where the rest are.
-    @Test func theNoteNamesFiveTestsAtMost() {
+    /// The note names every disagreeing test: no size is set for it.
+    @Test func theNoteNamesEveryTest() {
         let tests = (1...7).map { TestID(suite: "Suite", name: "t\($0)") }
         let note = Report.notFailedInBundleNote(tests, results: [:]) ?? ""
-        #expect(note.contains("Suite/t5, which the bundle has no entry for under that name; and 2 more, each among MobileBuildMCP's failures in the result."))
-        #expect(!note.contains("Suite/t6") && !note.contains("Suite/t7"))
-        let sixthCleared = Report.notFailedInBundleNote(tests, results: [tests[5]: ["Passed"]]) ?? ""
-        #expect(!sixthCleared.contains("is left out of the failures here"))
+        #expect(note.contains("Suite/t6, which the bundle has no entry for under that name; Suite/t7, which the bundle has no entry for under that name."), "\(note)")
+        #expect(!note.contains("more"), "\(note)")
+        let seventhCleared = Report.notFailedInBundleNote(tests, results: [tests[6]: ["Passed"]]) ?? ""
+        #expect(seventhCleared.contains("is left out of the failures here"), "\(seventhCleared)")
     }
 
     /// The run order takes the report's resolutions: a test the text names that two of the bundle's ids end with, one of

@@ -4,7 +4,7 @@ import Foundation
 /// config defines, the scheme that launches its app for the Xcode MCP's runs, the Xcode it pins, the simulators booted
 /// now, whatever this Mac or project still lacks, the project card, then the test plans that run each test under
 /// several configurations. Claude Code passes on 10,000 characters of a session-start hook's context, so what can run
-/// long comes last and names a few.
+/// long comes last, every plan named and its schemes counted.
 /// Silent in any other project.
 public struct SessionBriefing: Sendable {
     let project: Project
@@ -20,7 +20,7 @@ public struct SessionBriefing: Sendable {
         let layout = project.layout(.repository)
         guard layout.isApplePlatform else { return nil }
         let containers = layout.containers.map { project.root.appending(path: $0) }
-        async let plans = Self.testPlans(in: containers, cli: cli)
+        async let plans = Self.testPlans(in: containers)
         async let offer = project.hasSchemeToBuild ? nil : Self.setupOffer(for: project, using: machine.runner, cli: cli)
         async let status = MobileBuildMCPStatus.assess(machine)
         async let bootedNow = booted()
@@ -33,7 +33,9 @@ public struct SessionBriefing: Sendable {
         let lines = [cli.filling(routing).trimmingCharacters(in: .whitespacesAndNewlines)] + notes.map { "- **xcrew:** \($0)" }
         let card = ProjectCard.text(folder: project.canonicalRoot, branch: ProjectCard.branchKey(await head), on: machine)
         let planned = (await plans).map { "- **xcrew:** \($0)" }
-        return lines.joined(separator: "\n") + (card.map { "\n\n" + $0 } ?? "") + (planned.isEmpty ? "" : "\n\nTest plans here:\n" + planned.joined(separator: "\n"))
+        let pointer = "- **xcrew:** `\(cli("plans"))` names each plan's schemes."
+        let plansBlock = planned.isEmpty ? "" : "\n\nTest plans here:\n" + (planned + [pointer]).joined(separator: "\n")
+        return lines.joined(separator: "\n") + (card.map { "\n\n" + $0 } ?? "") + plansBlock
     }
 
     /// The Xcode the project pins, read from its file alone: whether the server started with it is the doctor's to say,
@@ -56,16 +58,12 @@ public struct SessionBriefing: Sendable {
     }
 
     /// Each test plan the schemes run by default that tests under several configurations, so Claude knows a test can fail
-    /// under one and pass under another, and that `look` says which; a few at most, the rest counted. Read beside the
-    /// other checks, since a large workspace has many schemes to read.
-    static func testPlans(in containers: [URL], cli: CLICommand) async -> [String] {
-        let plans = TestPlans.configured(containers: containers)
-        let named = plans.prefix(ResultBundle.mostNamed).map { found in
-            "\(found.sentence(cli)) A test can fail under one and pass under another; `look` names which."
+    /// under one and pass under another, and that `look` says which; every one, its schemes counted. Read beside the other
+    /// checks, since a large workspace has many schemes to read.
+    static func testPlans(in containers: [URL]) async -> [String] {
+        TestPlans.configured(containers: containers).map { found in
+            "\(found.sentence(countingSchemes: true)) A test can fail under one and pass under another; `look` names which."
         }
-        let more = plans.count - named.count
-        if more == 0 { return named }
-        return named + ["and \(more) more test \(more == 1 ? "plan runs" : "plans run") each test under several configurations (\(TestPlans.listedBy(cli)))."]
     }
 
     /// Said at the start, and by the mod with the session's first MobileBuildMCP build or test, while MobileBuildMCP has
