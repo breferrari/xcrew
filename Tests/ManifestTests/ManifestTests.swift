@@ -1774,13 +1774,11 @@ import XcrewTestSupport
     /// while the mod moves to closures that each make one plain `$` call. Empty, and gone, once none does.
     static let stillTakingTheAPI: Set = [
         "read", "update",
-        "afterSetup", "agentDescription", "anotherRunGoing", "applyNewestProblems", "applyProblems", "ask", "asksForPassed", "branchLedger",
-        "branchState", "cardNow", "closeFailures", "countFullRun", "currentHead", "dismissFailedRun", "dropCurrent", "dropScope",
-        "earlierRuns", "endAfterResult", "evidenceNow", "followElsewhere", "history", "isGeneratedProject", "keepWait", "keptMarks",
-        "ledgerNow", "loadProblems", "markStale", "openFailures", "openForm", "pickInForm", "profileScheme", "pruneGone", "pruneHistory",
-        "reachOf", "readChoices", "readElsewhere", "readProblems", "readsYaml", "readTask", "readXcodeStart", "recordEnding",
-        "recordLedger", "recordRun", "runPhase", "saveCard", "sessionRoot", "showEnding", "showEndingOf", "storedHistory", "tidy",
-        "writeFromForm", "writeLedger",
+        "afterSetup", "agentDescription", "anotherRunGoing", "applyNewestProblems", "applyProblems", "ask", "closeFailures",
+        "countFullRun", "dismissFailedRun", "dropCurrent", "followElsewhere", "isGeneratedProject", "loadProblems",
+        "markStale", "openFailures", "openForm", "pickInForm", "profileScheme", "reachOf", "readChoices", "readElsewhere",
+        "readProblems", "readTask", "readXcodeStart", "readsYaml", "recordEnding", "recordRun", "runPhase", "showEnding",
+        "showEndingOf", "writeFromForm",
     ]
 
     /// The directory's rule (`DirectoryRule`) read on snippets, so the test below holds the mod to what the rule says,
@@ -1938,7 +1936,7 @@ import XcrewTestSupport
         let register = try #require(sources.first { $0.name == "register.ts" }).text
         let taking = Set(register.matches(of: /(?m)^(?:export )?(?:async )?function (\w+)\(\$/).map { String($0.1) })
         #expect(Self.stillTakingTheAPI.subtracting(["read", "update"]).subtracting(taking).isEmpty)
-        #expect(Self.stillTakingTheAPI.count == 54)
+        #expect(Self.stillTakingTheAPI.count == 33)
     }
 
     /// Reading named fields of a server's JSON answer is fine where the mod keeps what it learns; parsing text isn't.
