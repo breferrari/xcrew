@@ -117,8 +117,11 @@ public struct ToolOutput: Sendable {
     /// A test run whose counts are all 0 reports SUCCEEDED; it's usually a filter that matched nothing.
     static let noTestsRan = "no tests ran"
 
+    /// The run's outcome, its detail one line: each whitespace run, a newline among them, one space, as the band draws
+    /// one line. The report Claude reads keeps its newlines.
     public var summary: Summary {
-        foundSummary ?? Summary(ok: !isError)
+        guard let found = foundSummary else { return Summary(ok: !isError) }
+        return Summary(ok: found.ok, detail: found.detail.map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") })
     }
 
     /// Whether the text holds nothing in its server's own forms: no JSON shape it uses, and from MobileBuildMCP not one

@@ -64,6 +64,13 @@ enum Captured {
         #expect(ToolOutput(text: tests, server: .mobileBuildMCP).reportedDuration == nil)
     }
 
+    /// A multi-line message is one line in the outcome: its whitespace runs, newlines among them, become one space, so
+    /// the band stays one line.
+    @Test func aMultiLineDetailIsOneLine() {
+        let text = #"{"buildResult":"The build failed","errors":[{"classification":"error","filePath":"/a/B.swift","lineNumber":1,"message":"Unable to run.\n  Reason:\tthe device is busy.\n"}]}"#
+        #expect(ToolOutput(text: text, server: .xcode).summary.detail?.hasSuffix("B.swift:1 Unable to run. Reason: the device is busy.") == true, "\(ToolOutput(text: text, server: .xcode).summary.detail ?? "")")
+    }
+
     /// A long detail stays whole: the band and its rows cut to their width, and a toast and a notification apply the
     /// platform's own limits.
     @Test func aLongDetailStaysWhole() {
