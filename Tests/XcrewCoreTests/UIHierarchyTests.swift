@@ -19,7 +19,7 @@ import Testing
     /// and the containers that name nothing are left out, their children moved up.
     @Test func eachNamedElementIsALineIndentedByDepth() throws {
         let hierarchy = try #require(UIHierarchy(text: Self.captured))
-        #expect(hierarchy.lines(query: nil, most: 10).lines == [
+        #expect(hierarchy.lines(query: nil).lines == [
             #"Application "App""#,
             #"  StaticText "Welcome", identifier "title""#,
             #"  StaticText "Plan B", identifier "plan""#,
@@ -30,10 +30,10 @@ import Testing
     /// The element a failing query asked for is marked, matched by identifier or label as XCUITest matches a subscript.
     @Test func theQueriedElementIsMarked() throws {
         let hierarchy = try #require(UIHierarchy(text: Self.captured))
-        let shown = hierarchy.lines(query: UIQuery(text: "continue", type: "Button"), most: 10)
+        let shown = hierarchy.lines(query: UIQuery(text: "continue", type: "Button"))
         #expect(shown.lines.last == #"  Button "Continue", identifier "continue"   ← the query"#)
         #expect(shown.found)
-        #expect(!hierarchy.lines(query: UIQuery(text: "checkout", type: "Button"), most: 10).found)
+        #expect(!hierarchy.lines(query: UIQuery(text: "checkout", type: "Button")).found)
     }
 
     /// A value is shown when it says more than the label; quotes in a label survive.
@@ -43,20 +43,11 @@ import Testing
               TextField, 0x2, {{0.0, 0.0}, {1.0, 1.0}}, identifier: 'email', label: 'Email', value: 'a@b.c'
               StaticText, 0x3, {{0.0, 0.0}, {1.0, 1.0}}, label: 'It\\'s, done'
             """))
-        #expect(hierarchy.lines(query: nil, most: 10).lines == [
+        #expect(hierarchy.lines(query: nil).lines == [
             #"Application "App""#,
             #"  TextField "Email", identifier "email", value "a@b.c""#,
             #"  StaticText "It's, done""#,
         ])
-    }
-
-    /// Past the budget, the rest is counted.
-    @Test func aLongHierarchyIsCutToItsBudget() throws {
-        let rows = (1...12).map { "  Button, 0x\($0), {{0.0, 0.0}, {1.0, 1.0}}, label: 'B\($0)'" }
-        let hierarchy = try #require(UIHierarchy(text: (["Application, 0x0, pid: 1, label: 'App'"] + rows).joined(separator: "\n")))
-        let shown = hierarchy.lines(query: nil, most: 5)
-        #expect(shown.lines.count == 5)
-        #expect(shown.more == 8)
     }
 
     /// XCTest may leave an apostrophe in a label unescaped, and print a value without quotes; a label's text can hold
@@ -68,21 +59,12 @@ import Testing
               Switch, 0x3, {{0.0, 0.0}, {1.0, 1.0}}, identifier: 'wifi', label: 'Wi-Fi', value: 1 <AX element pid: 1>
               StaticText, 0x4, {{0.0, 0.0}, {1.0, 1.0}}, identifier: 'note, label: 'x'', label: 'Note'
             """))
-        #expect(hierarchy.lines(query: nil, most: 10).lines == [
+        #expect(hierarchy.lines(query: nil).lines == [
             #"Application "App""#,
             #"  Button "Don't have an account?""#,
             #"  Switch "Wi-Fi", identifier "wifi", value "1""#,
             #"  StaticText "Note", identifier "note, label: 'x'""#,
         ])
-    }
-
-    /// The queried element is shown even past the budget, so its mark is never cut.
-    @Test func theQueriedElementIsShownPastTheBudget() throws {
-        let rows = (1...12).map { "  Button, 0x\($0), {{0.0, 0.0}, {1.0, 1.0}}, label: 'B\($0)'" }
-        let hierarchy = try #require(UIHierarchy(text: (["Application, 0x0, pid: 1, label: 'App'"] + rows).joined(separator: "\n")))
-        let shown = hierarchy.lines(query: UIQuery(text: "B10", type: "Button"), most: 5)
-        #expect(shown.lines.last == #"  Button "B10"   ← the query"#)
-        #expect(shown.more == 7)
     }
 
     /// Text in another shape isn't a hierarchy: a query's debug description, as XCTest attaches beside it.

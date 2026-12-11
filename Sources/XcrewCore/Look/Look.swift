@@ -3,11 +3,6 @@ import Foundation
 /// What a run kept about the moment each failed UI test failed, for Claude to look at before changing a test or a view:
 /// per failed run, its configuration and device, the steps before the failure, the failure, and the screen at it.
 public enum Look {
-    /// Failed UI tests shown when none is named; the rest are named for a later look.
-    static let mostTests = 3
-    /// Elements of a hierarchy shown under a failed run; the rest are counted, with the file that holds them all.
-    static let mostElements = 30
-
     /// What `look` says about one test in `bundle`, or, with none named, about its failed UI tests: those whose failed
     /// runs kept a screen recording. Screens are kept under `folder`, in a folder per run, and runs kept there too long
     /// before `now` are removed.
@@ -61,40 +56,18 @@ public enum Look {
             return "xcrew: couldn't read the tests in \(name); \(testsCommand(bundle.path)) says why"
         }
         guard !failed.isEmpty else { return "xcrew: nothing failed in \(name)" }
-        // A few at a time, in the listing's order, until enough UI tests are found, every failed test if need be: a unit
-        // test costs one read of its steps.
-        var shown: [String] = []
-        var unshown: [TestID] = []
-        var next = 0
-        while next < failed.count, shown.count < mostTests {
-            let batch = Array(failed[next..<min(next + FailureNotes.mostAtOnce, failed.count)])
-            next += batch.count
-            let passedUnder = batch.map { FailedRun.passedConfigurations(of: cases[$0] ?? []) }
-            let looked = await withTaskGroup(of: (Int, String?).self) { group in
-                for (index, test) in batch.enumerated() {
-                    let passed = passedUnder[index]
-                    group.addTask {
-                        guard let read = FailedRun.read(activities: await bundle.activities(of: test), passedUnder: passed),
-                              read.failed.contains(where: \.hasRecording)
-                        else { return (index, nil) }
-                        return (index, await look(at: test, runs: read.failed, passed: read.passed, in: bundle, named: name, keptIn: run))
-                    }
-                }
-                var found = [String?](repeating: nil, count: batch.count)
-                for await (index, text) in group { found[index] = text }
-                return found
-            }
-            for (test, text) in zip(batch, looked) {
-                guard let text else { continue }
-                if shown.count < mostTests { shown.append(text) } else { unshown.append(test) }
-            }
-        }
+        let items = failed.map { ($0, FailedRun.passedConfigurations(of: cases[$0] ?? [])) }
+        let shown = await EvidencePack.inOrder(items) { test, passed -> String? in
+            guard let read = FailedRun.read(activities: await bundle.activities(of: test), passedUnder: passed),
+                  read.failed.contains(where: \.hasRecording)
+            else { return nil }
+            return await look(at: test, runs: read.failed, passed: read.passed, in: bundle, named: name, keptIn: run)
+        }.compactMap(\.self)
         FailureImages.record(run)
         guard !shown.isEmpty else {
             return noRecording(in: name, bundle: bundle.path, cli: cli)
         }
-        unshown += failed.dropFirst(next)
-        return (shown + (unshown.isEmpty ? [] : [moreLine(unshown, bundle: bundle.path, cli: cli)])).joined(separator: "\n")
+        return shown.joined(separator: "\n")
     }
 
     /// The backticked command listing the tests in `bundle`.
@@ -103,13 +76,6 @@ public enum Look {
     /// The line on a run, `name` at `bundle`, none of whose failed tests kept a screen recording.
     static func noRecording(in name: String, bundle: String, cli: CLICommand) -> String {
         "xcrew: no failed test in \(name) kept a screen recording, as a UI test's failed run does; `\(TestID.lookCommand(naming: "<Suite/test>", bundle: bundle, cli: cli))` shows one test's steps"
-    }
-
-    /// The line naming the failed tests not shown, each as a `look` command takes it, one shell word, which the mod's tool
-    /// also takes, and the command on this bundle once.
-    static func moreLine(_ unshown: [TestID], bundle: String, cli: CLICommand) -> String {
-        "and \(unshown.count) more failed \(unshown.count == 1 ? "test" : "tests")" + ResultBundle.listed(unshown.map { "`\(ShellWord.word($0.lookName))`" })
-            + "; `\(TestID.lookCommand(naming: "<test>", bundle: bundle, cli: cli))` shows one, its name as listed"
     }
 
     /// One test's failed runs, each with its steps, failure and screen, then where it passed; nil when none failed. A
@@ -128,7 +94,7 @@ public enum Look {
                 let files = files(in: export)
                 var kept: [(screen: FailureScreen?, hierarchy: FailureHierarchy?)] = []
                 for (failed, number) in zip(runs, numbers) {
-                    kept.append((await FailureScreen.keep(of: test, run: failed, number: number, files: files, in: run), FailureHierarchy.keep(of: test, run: failed, number: number, files: files, in: run)))
+                    kept.append((await FailureScreen.keep(of: test, run: failed, number: number, files: files, in: run), FailureHierarchy.read(run: failed, files: files)))
                 }
                 return kept
             }
@@ -159,9 +125,9 @@ public enum Look {
 
     /// Each run's elements on screen, as `hierarchyLines` lists them, nil for a run whose aren't listed: a list the same as
     /// an earlier run's is said once, by that run's label, as under a test plan's configurations whose screens hold the
-    /// same elements. Two lists are the same though each names its own file for the elements past those listed, and
-    /// though only one has a screenshot that may show a system alert: that line stays under its own run, and isn't part of
-    /// the elements. A run whose screen lists no element, as one that kept no hierarchy, says so itself.
+    /// same elements. Two lists are the same though only one has a screenshot that may show a system alert: that line
+    /// stays under its own run, and isn't part of the elements. A run whose screen lists no element, as one that kept no
+    /// hierarchy, says so itself.
     static func elements(of runs: [(label: String, lines: [String]?)]) -> [[String]?] {
         var listedUnder: [[String]: String] = [:]
         return runs.map { run in
@@ -169,9 +135,8 @@ public enum Look {
             let alert = given.first == appsOnly ? [appsOnly] : []
             let lines = Array(given.dropFirst(alert.count))
             guard lines.count > 1 else { return given }
-            let same = lines.map { $0.firstMatch(of: #/^(  and \d+ more) in /#).map { String($0.1) } ?? $0 }
-            if let first = listedUnder[same] { return alert + ["on screen: the same as under \(first)"] }
-            listedUnder[same] = run.label
+            if let first = listedUnder[lines] { return alert + ["on screen: the same as under \(first)"] }
+            listedUnder[lines] = run.label
             return given
         }
     }
@@ -181,16 +146,15 @@ public enum Look {
     /// another process, so when the query found nothing and there's a `screenshot`, the list says it shows only the app.
     static func hierarchyLines(_ kept: FailureHierarchy?, query: UIQuery?, screenshot: Bool) -> [String] {
         guard let kept else { return ["on screen: no hierarchy kept; XCTest attaches one when a query fails"] }
-        let more = { (count: Int) in count > 0 ? ["  and \(count) more in \(kept.path)"] : [] }
         switch kept.content {
         case let .asWritten(text):
             let raw = text.split(separator: "\n").map(String.init)
-            return ["on screen, as XCTest wrote it:"] + raw.prefix(mostElements).map { "  \($0)" } + more(raw.count - mostElements)
+            return ["on screen, as XCTest wrote it:"] + raw.map { "  \($0)" }
         case let .read(hierarchy):
-            let shown = hierarchy.lines(query: query, most: mostElements)
-            guard let query, !shown.found else { return ["on screen:"] + shown.lines.map { "  \($0)" } + more(shown.more) }
+            let shown = hierarchy.lines(query: query)
+            guard let query, !shown.found else { return ["on screen:"] + shown.lines.map { "  \($0)" } }
             let head = "on screen, nothing the query's \"\(query.text)\" \(query.type) matches:"
-            return (screenshot ? [Self.appsOnly, head] : [head]) + shown.lines.map { "  \($0)" } + more(shown.more)
+            return (screenshot ? [Self.appsOnly, head] : [head]) + shown.lines.map { "  \($0)" }
         }
     }
 

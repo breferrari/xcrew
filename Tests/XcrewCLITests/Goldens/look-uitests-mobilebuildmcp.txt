@@ -1,5 +1,7 @@
 xcrew look: UITests/testFailsAfterTaps, in UITests.xcresult
   Plan A · iPhone 18 Pro Max, iOS 27.2
+    Start Test at 2026-10-30 15:55:09.376
+    Set Up
     Open dev.xcrew.testbed.App
     Tap "continue" Button
     Tap "continue" Button
@@ -8,6 +10,8 @@ xcrew look: UITests/testFailsAfterTaps, in UITests.xcresult
     screen: <home>/Library/Caches/xcrew/images/UITests/UITests/testFailsAfterTaps/screen at failure, iPhone 18 Pro Max, iOS 27.2, Plan A.png
     on screen: no hierarchy kept; XCTest attaches one when a query fails
   Plan B · iPhone 18 Pro Max, iOS 27.2
+    Start Test at 2026-10-30 15:55:44.428
+    Set Up
     Open dev.xcrew.testbed.App
     Tap "continue" Button
     Tap "continue" Button
@@ -17,6 +21,7 @@ xcrew look: UITests/testFailsAfterTaps, in UITests.xcresult
     on screen: no hierarchy kept; XCTest attaches one when a query fails
 xcrew look: UITests/testMissingElement, in UITests.xcresult
   Plan A · iPhone 18 Pro Max, iOS 27.2
+    Start Test at 2026-10-30 15:55:14.694
     Set Up
     Open dev.xcrew.testbed.App
     Tap "checkout" Button
@@ -30,6 +35,7 @@ xcrew look: UITests/testMissingElement, in UITests.xcresult
         StaticText "Plan A", identifier "plan"
         Button "Continue", identifier "continue"
   Plan B · iPhone 18 Pro Max, iOS 27.2
+    Start Test at 2026-10-30 15:55:49.483
     Set Up
     Open dev.xcrew.testbed.App
     Tap "checkout" Button
@@ -44,6 +50,7 @@ xcrew look: UITests/testMissingElement, in UITests.xcresult
         Button "Continue", identifier "continue"
 xcrew look: UITests/testPlanA, in UITests.xcresult
   Plan B · iPhone 18 Pro Max, iOS 27.2
+    Start Test at 2026-10-30 15:56:02.468
     Set Up
     Open dev.xcrew.testbed.App
     Waiting 2.0s for "Plan A" StaticText to exist
@@ -57,5 +64,33 @@ xcrew look: UITests/testPlanA, in UITests.xcresult
         StaticText "Plan B", identifier "plan"
         Button "Continue", identifier "continue"
   passed under: Plan A · iPhone 18 Pro Max, iOS 27.2
-and 1 more failed test: `UITests/testRenamedLabel`; `xcrew look <test> --bundle /runs/UITests.xcresult` shows one, its name as listed
+xcrew look: UITests/testRenamedLabel, in UITests.xcresult
+  Plan A · iPhone 18 Pro Max, iOS 27.2
+    Start Test at 2026-10-30 15:55:33.937
+    Set Up
+    Open dev.xcrew.testbed.App
+    Waiting 2.0s for "Hello" StaticText to exist
+    Collecting debug information to assist test failure triage
+    ✗ XCTAssertTrue failed
+    screen: <home>/Library/Caches/xcrew/images/UITests/UITests/testRenamedLabel/screen at failure, iPhone 18 Pro Max, iOS 27.2, Plan A.png
+    the elements below are the app's only; a system alert, as a permission request, shows only in the screenshot
+    on screen, nothing the query's "Hello" StaticText matches:
+      Application "App"
+        StaticText "Welcome", identifier "title"
+        StaticText "Plan A", identifier "plan"
+        Button "Continue", identifier "continue"
+  Plan B · iPhone 18 Pro Max, iOS 27.2
+    Start Test at 2026-10-30 15:56:09.759
+    Set Up
+    Open dev.xcrew.testbed.App
+    Waiting 2.0s for "Hello" StaticText to exist
+    Collecting debug information to assist test failure triage
+    ✗ XCTAssertTrue failed
+    screen: <home>/Library/Caches/xcrew/images/UITests/UITests/testRenamedLabel/screen at failure, iPhone 18 Pro Max, iOS 27.2, Plan B.png
+    the elements below are the app's only; a system alert, as a permission request, shows only in the screenshot
+    on screen, nothing the query's "Hello" StaticText matches:
+      Application "App"
+        StaticText "Welcome", identifier "title"
+        StaticText "Plan B", identifier "plan"
+        Button "Continue", identifier "continue"
 --- exit 0

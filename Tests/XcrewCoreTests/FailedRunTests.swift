@@ -28,6 +28,20 @@ import Testing
         #expect(run.failedAt == 4)
     }
 
+    /// Every step before the failure is shown, however many: no size is set for them.
+    @Test func everyStepBeforeTheFailureIsShown() throws {
+        let runs = try #require(FailedRun.runs(activities: Self.activities(#"""
+            {"title":"Set Up","isAssociatedWithFailure":false,"startTime":1},
+            {"title":"Open App","isAssociatedWithFailure":false,"startTime":2},
+            {"title":"Tap \"Email\" TextField","isAssociatedWithFailure":false,"startTime":3},
+            {"title":"Type \"a@b.c\" into TextField","isAssociatedWithFailure":false,"startTime":4},
+            {"title":"Tap \"Password\" SecureTextField","isAssociatedWithFailure":false,"startTime":5},
+            {"title":"Type \"secret\" into SecureTextField","isAssociatedWithFailure":false,"startTime":6},
+            {"title":"Failed to tap \"Log in\" Button: No matches found","isAssociatedWithFailure":true,"startTime":7}
+            """#)))
+        #expect(runs.first?.steps == ["Set Up", "Open App", #"Tap "Email" TextField"#, #"Type "a@b.c" into TextField"#, #"Tap "Password" SecureTextField"#, #"Type "secret" into SecureTextField"#])
+    }
+
     /// A run keeps a recording when one of its steps holds an `.mp4` attachment, as XCTest names its recordings.
     @Test func aRunKnowsWhetherItKeptARecording() throws {
         let recorded = try #require(FailedRun.runs(activities: Self.activities(#"""
