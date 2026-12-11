@@ -9,11 +9,11 @@ import XcrewTestSupport
     /// 2026-10-30 14:24 UTC, in the mod's milliseconds.
     static let at = 1_793_370_240_000.0
 
-    static func entry(_ test: String, message: String = "failed", green: Bool = true, bundle: String? = nil, flaky: (Int, Int)? = nil) -> String {
-        let red = #"{"scope":"test_sim · App","at":\#(at),"message":"\#(message)"\#(bundle.map { #","bundle":"\#($0)""# } ?? "")}"#
-        let passed = green ? #","green":{"scope":"test_sim · App","at":\#(at + 60_000)}"# : ""
+    static func entry(_ test: String, message: String = "failed", redIn redScope: String = "test_sim · App", greenIn greenScope: String = "test_sim · App", green: Bool = true, bundle: String? = nil, flaky: (Int, Int)? = nil) -> String {
+        let red = #"{"scope":"\#(redScope)","at":\#(at),"message":"\#(message)"\#(bundle.map { #","bundle":"\#($0)""# } ?? "")}"#
+        let passed = green ? #","green":{"scope":"\#(greenScope)","at":\#(at + 60_000)}"# : ""
         let marked = flaky.map { #","flaky":{"failed":\#($0.0),"runs":\#($0.1)}"# } ?? ""
-        return #"{"test":"\#(test)","red":\#(red),"failing":"test_sim · App"\#(passed)\#(marked),"last":\#(at)}"#
+        return #"{"test":"\#(test)","red":\#(red),"failing":"\#(redScope)"\#(passed)\#(marked),"last":\#(at)}"#
     }
 
     /// The input as the mod sends it; with `times`, as a mod before run times left the evidence sent it.
@@ -164,6 +164,72 @@ import XcrewTestSupport
         #expect(EvidencePack.when("the test run", at: commit, lastCommit: run) == "From the test run of 2026-10-30 15:00 UTC")
         #expect(EvidencePack.when("the build", at: run, lastCommit: nil) == "From the build of 2026-10-30 14:24 UTC")
     }
+
+    /// A run of six suites, as a branch's tests are run together, from neutral names.
+    static let sixSuites = "test_sim · App › AppTests/CartTests, AppTests/CheckoutTests, AppTests/ProfileTests, AppTests/SearchTests, AppTests/SettingsTests, AppTests/StoreTests"
+
+    static let unknown = "Its images aren't known: its failing run was recorded before xcrew kept the run's result bundle."
+
+    /// The field's shape: twelve tests turned red and green by one run of six suites. The scope is named once, and every
+    /// test is listed with its message.
+    @Test func twelveTestsSharingAScopeNameItOnce() async throws {
+        let tests = (1...12).map { "CartTests/testCase\($0)" }
+        let text = try #require(await Self.pack(try Self.input(tests.map { Self.entry($0, message: "failed \($0)", redIn: Self.sixSuites, greenIn: Self.sixSuites) })))
+        #expect(text.block.components(separatedBy: Self.sixSuites).count == 2, "\(text.block)")
+        #expect(text.block.contains("- 12 tests failed, then passed, in `\(Self.sixSuites)`:\n"), "\(text.block)")
+        for test in tests { #expect(text.block.contains("\n  - `\(test)` (\"failed \(test)\"). \(Self.unknown)\n") || text.block.hasSuffix("\n  - `\(test)` (\"failed \(test)\"). \(Self.unknown)"), "\(test)") }
+        #expect(!text.block.contains("more"))
+    }
+
+    /// Tests red in a selection and green in the whole suite name each scope once.
+    @Test func testsRedInOneScopeAndGreenInAnotherNameEachOnce() async throws {
+        let selection = "test_sim · App › AppTests/CartTests"
+        let entries = (1...3).map { Self.entry("CartTests/test\($0)", redIn: selection, greenIn: "test_sim · App") }
+        let text = try #require(await Self.pack(try Self.input(entries)))
+        #expect(text.block == """
+            ## Evidence
+
+            Tests this branch took from red to green:
+            - 3 tests failed in `\(selection)`, then passed in `test_sim · App`:
+              - `CartTests/test1` ("failed"). \(Self.unknown)
+              - `CartTests/test2` ("failed"). \(Self.unknown)
+              - `CartTests/test3` ("failed"). \(Self.unknown)
+            """)
+    }
+
+    /// Groups keep the order of their first tests, a test alone in its scopes keeps its line, a flaky test's clause
+    /// stays with it, and a message with a backtick is quoted as it is.
+    @Test func interleavedGroupsKeepTheirFirstTestsOrder() async throws {
+        let selection = "test_sim · App › AppTests/CartTests"
+        let text = try #require(await Self.pack(try Self.input([
+            Self.entry("CartTests/testA", redIn: selection),
+            Self.entry("StoreTests/testB", message: "expected `nil`"),
+            Self.entry("CartTests/testC", redIn: selection, flaky: (2, 5)),
+            Self.entry("StoreTests/testD"),
+            Self.entry("ProfileTests/testE", redIn: "test_sim · App › AppTests/ProfileTests", greenIn: "test_sim · App › AppTests/ProfileTests"),
+        ])))
+        #expect(text.block == """
+            ## Evidence
+
+            Tests this branch took from red to green:
+            - 2 tests failed in `\(selection)`, then passed in `test_sim · App`:
+              - `CartTests/testA` ("failed"). \(Self.unknown)
+              - `CartTests/testC` ("failed"). \(Self.unknown)
+            - 2 tests failed, then passed, in `test_sim · App`:
+              - `StoreTests/testB` ("expected `nil`"). \(Self.unknown)
+              - `StoreTests/testD` ("failed"). \(Self.unknown)
+            - `ProfileTests/testE`: failed in `test_sim · App › AppTests/ProfileTests` ("failed"), then passed in `test_sim · App › AppTests/ProfileTests`. \(Self.unknown)
+            """)
+    }
+
+    /// A scope a group shares is scrubbed as every other text in the block.
+    @Test func aSharedScopeHoldingAPathIsScrubbed() async throws {
+        let project = Project.temporary()
+        let scope = "test_plan · \(project.root.path)/App.xctestplan"
+        let text = try #require(await Self.pack(try Self.input([Self.entry("A/test1", redIn: scope, greenIn: scope), Self.entry("A/test2", redIn: scope, greenIn: scope)]), project: project))
+        #expect(text.block.contains("- 2 tests failed, then passed, in `test_plan · App.xctestplan`:"), "\(text.block)")
+        #expect(!text.block.contains(project.root.path))
+    }
 }
 
 /// The ledger keeps a red run's result bundle, which the report names.
@@ -175,4 +241,5 @@ import XcrewTestSupport
         let build = await Report.make(kind: .build, output: ToolOutput(text: output, server: .mobileBuildMCP), home: "/home", runner: FakeRunner())
         #expect(build.bundle == nil)
     }
+
 }
