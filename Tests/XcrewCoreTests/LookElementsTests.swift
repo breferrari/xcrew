@@ -50,7 +50,7 @@ import XcrewTestSupport
     }
 
     static func hierarchy() throws -> FailureHierarchy {
-        FailureHierarchy(content: .read(try #require(UIHierarchy(text: UIHierarchyTests.captured))), path: "hierarchy.txt")
+        FailureHierarchy(content: .read(try #require(UIHierarchy(text: UIHierarchyTests.captured))))
     }
     static let appsOnly = "the elements below are the app's only; a system alert, as a permission request, shows only in the screenshot"
 
@@ -58,10 +58,10 @@ import XcrewTestSupport
     @Test func everyElementOnTheScreenIsListed() throws {
         let rows = (1...40).map { "  Button, 0x\($0), {{0.0, 0.0}, {1.0, 1.0}}, label: 'B\($0)'" }
         let text = (["Application, 0x0, pid: 1, label: 'App'"] + rows).joined(separator: "\n")
-        let read = Look.hierarchyLines(FailureHierarchy(content: .read(try #require(UIHierarchy(text: text))), path: "h.txt"), query: nil, screenshot: false)
+        let read = Look.hierarchyLines(FailureHierarchy(content: .read(try #require(UIHierarchy(text: text)))), query: nil, screenshot: false)
         #expect(read.count == 42, "\(read)")
         #expect(read.last == #"    Button "B40""#, "\(read)")
-        let written = Look.hierarchyLines(FailureHierarchy(content: .asWritten(text), path: "h.txt"), query: nil, screenshot: false)
+        let written = Look.hierarchyLines(FailureHierarchy(content: .asWritten(text)), query: nil, screenshot: false)
         #expect(written.count == 42, "\(written)")
         #expect(written.last == "    Button, 0x40, {{0.0, 0.0}, {1.0, 1.0}}, label: 'B40'", "\(written)")
     }

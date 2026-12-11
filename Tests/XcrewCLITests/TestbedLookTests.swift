@@ -215,18 +215,16 @@ struct TestbedLookTests {
         #expect(lines.dropFirst(screen + 1).first == "    on screen: no hierarchy kept; XCTest attaches one when a query fails", "\(text)")
     }
 
-    /// The hierarchy is told from the query's debug descriptions beside it by its shape, and kept whole beside the screen.
-    @Test func theHierarchyIsFoundByItsShapeAndKeptWhole() async throws {
+    /// The hierarchy is told from the query's debug descriptions beside it by its shape.
+    @Test func theHierarchyIsFoundByItsShape() async throws {
         try await Self.inFolder { root in
             let export = root.appending(path: "export")
             try FileManager.default.copyItem(at: Self.captures.appending(path: "xcodebuild"), to: export)
             let test = TestID(suite: "UITests", name: "testPlanA")
             let run = try #require(FailedRun.runs(activities: try Self.capture("xcodebuild", "activities-testPlanA.json"))?.first)
-            let kept = try #require(FailureHierarchy.keep(of: test, run: run, number: nil, files: Look.files(in: export), in: root.appending(path: "images")))
+            let kept = try #require(FailureHierarchy.read(run: run, files: Look.files(in: export)))
             guard case let .read(hierarchy) = kept.content else { Issue.record("not read: \(kept.content)"); return }
             #expect(hierarchy.elements.contains { $0.label == "Plan B" })
-            #expect(try String(contentsOfFile: kept.path, encoding: .utf8).hasPrefix("Application, 0x"))
-            #expect(kept.path.hasPrefix(root.appending(path: "images/UITests/testPlanA").path))
 
         }
     }
@@ -242,9 +240,9 @@ struct TestbedLookTests {
             let run = try #require(FailedRun.runs(activities: try Self.capture("xcodebuild", "activities-testMissingElement.json"))?.first)
             let files = Look.files(in: export)
             let without = FailedRun(device: run.device, configuration: run.configuration, steps: run.steps, failure: run.failure, failedAt: run.failedAt, attachments: run.attachments.filter { !$0.name.hasPrefix("App UI hierarchy") })
-            #expect(FailureHierarchy.keep(of: test, run: without, number: nil, files: files, in: root.appending(path: "images")) == nil)
+            #expect(FailureHierarchy.read(run: without, files: files) == nil)
             let earlier = FailedRun(device: run.device, configuration: run.configuration, steps: run.steps, failure: run.failure, failedAt: run.failedAt - 0.001, attachments: run.attachments)
-            #expect(FailureHierarchy.keep(of: test, run: earlier, number: nil, files: files, in: root.appending(path: "images")) != nil)
+            #expect(FailureHierarchy.read(run: earlier, files: files) != nil)
         }
     }
 
@@ -258,7 +256,7 @@ struct TestbedLookTests {
             let files = Look.files(in: export)
             let named = try #require(run.attachments.first { $0.name.hasPrefix("App UI hierarchy") })
             try "a shape XCTest may use one day\n  with a second line".write(to: try #require(files[named.id]), atomically: true, encoding: .utf8)
-            let kept = try #require(FailureHierarchy.keep(of: test, run: run, number: nil, files: files, in: root.appending(path: "images")))
+            let kept = try #require(FailureHierarchy.read(run: run, files: files))
             #expect(kept.content == .asWritten("a shape XCTest may use one day\n  with a second line"))
         }
     }

@@ -73,9 +73,8 @@ struct UIHierarchy: Sendable, Equatable {
         return nil
     }
 
-    /// The elements that name something, as lines, every one, with the element `query` names marked, and whether the
-    /// query's element is among them. An element that names nothing is left out,
-    /// and its children move up to its place.
+    /// Every element that names something, as lines, the one `query` names marked, and whether it is among them. An
+    /// element that names nothing is left out, and its children move up to its place.
     func lines(query: UIQuery?) -> (lines: [String], found: Bool) {
         var shown: [String] = []
         var found = false

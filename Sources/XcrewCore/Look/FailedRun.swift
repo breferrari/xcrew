@@ -1,7 +1,7 @@
 import Foundation
 
 /// One failed run of a UI test, from `xcresulttool get test-results activities`: the device and test-plan configuration
-/// it ran on, the last steps before it failed, the failing step, when that step started, and the run's own attachments.
+/// it ran on, every step before it failed, the failing step, when that step started, and the run's own attachments.
 struct FailedRun: Sendable, Equatable {
     /// One of a run's attachments: its name as XCTest gave it, and its id, which names its file in an export.
     struct Attachment: Sendable, Equatable {

@@ -56,29 +56,13 @@ public enum Look {
             return "xcrew: couldn't read the tests in \(name); \(testsCommand(bundle.path)) says why"
         }
         guard !failed.isEmpty else { return "xcrew: nothing failed in \(name)" }
-        // A few at a time, in the listing's order: a unit test costs one read of its steps.
-        var shown: [String] = []
-        var next = 0
-        while next < failed.count {
-            let batch = Array(failed[next..<min(next + FailureNotes.mostAtOnce, failed.count)])
-            next += batch.count
-            let passedUnder = batch.map { FailedRun.passedConfigurations(of: cases[$0] ?? []) }
-            let looked = await withTaskGroup(of: (Int, String?).self) { group in
-                for (index, test) in batch.enumerated() {
-                    let passed = passedUnder[index]
-                    group.addTask {
-                        guard let read = FailedRun.read(activities: await bundle.activities(of: test), passedUnder: passed),
-                              read.failed.contains(where: \.hasRecording)
-                        else { return (index, nil) }
-                        return (index, await look(at: test, runs: read.failed, passed: read.passed, in: bundle, named: name, keptIn: run))
-                    }
-                }
-                var found = [String?](repeating: nil, count: batch.count)
-                for await (index, text) in group { found[index] = text }
-                return found
-            }
-            shown += looked.compactMap(\.self)
-        }
+        let items = failed.map { ($0, FailedRun.passedConfigurations(of: cases[$0] ?? [])) }
+        let shown = await EvidencePack.inOrder(items) { test, passed -> String? in
+            guard let read = FailedRun.read(activities: await bundle.activities(of: test), passedUnder: passed),
+                  read.failed.contains(where: \.hasRecording)
+            else { return nil }
+            return await look(at: test, runs: read.failed, passed: read.passed, in: bundle, named: name, keptIn: run)
+        }.compactMap(\.self)
         FailureImages.record(run)
         guard !shown.isEmpty else {
             return noRecording(in: name, bundle: bundle.path, cli: cli)
@@ -110,7 +94,7 @@ public enum Look {
                 let files = files(in: export)
                 var kept: [(screen: FailureScreen?, hierarchy: FailureHierarchy?)] = []
                 for (failed, number) in zip(runs, numbers) {
-                    kept.append((await FailureScreen.keep(of: test, run: failed, number: number, files: files, in: run), FailureHierarchy.keep(of: test, run: failed, number: number, files: files, in: run)))
+                    kept.append((await FailureScreen.keep(of: test, run: failed, number: number, files: files, in: run), FailureHierarchy.read(run: failed, files: files)))
                 }
                 return kept
             }
@@ -141,8 +125,9 @@ public enum Look {
 
     /// Each run's elements on screen, as `hierarchyLines` lists them, nil for a run whose aren't listed: a list the same as
     /// an earlier run's is said once, by that run's label, as under a test plan's configurations whose screens hold the
-    /// same elements. Two lists are the same though only one has a screenshot that may show a system alert: that line stays under its own run, and isn't part of
-    /// the elements. A run whose screen lists no element, as one that kept no hierarchy, says so itself.
+    /// same elements. Two lists are the same though only one has a screenshot that may show a system alert: that line
+    /// stays under its own run, and isn't part of the elements. A run whose screen lists no element, as one that kept no
+    /// hierarchy, says so itself.
     static func elements(of runs: [(label: String, lines: [String]?)]) -> [[String]?] {
         var listedUnder: [[String]: String] = [:]
         return runs.map { run in
