@@ -3,7 +3,7 @@ import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import { historyKey, scopeKey, testsKey } from './timing'
 import { callTool, runCommand, stubCli } from './testing'
-import { segments } from './band'
+import { segments, showsRun } from './band'
 import * as captured from './fixtures'
 import { replays } from './replays'
 
@@ -472,4 +472,51 @@ test('a build refused before it ran leaves the run already on the band', async (
   release()
   await going
   expect(shown).toBeDefined()
+})
+
+/** The band's run as `$.state` names it. */
+const RUN = { plugin: 'xcrew', key: 'run' } as const
+
+/**
+ * A finished run is kept with the conversation, so `claude --resume` brings it back; a run still going isn't, as the
+ * process that ran it is gone (docs/findings.md, *A resumed session's band*).
+ */
+test('a finished run is kept with the conversation, and a run still going is not', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.store(on)
+  inTerminal(on)
+  on('ui.status', () => ({ value: undefined }))
+  const writes: { value: unknown; lasts?: string }[] = []
+  on('state.set', ($, e, next) => {
+    if (e.plugin === RUN.plugin && e.key === RUN.key) writes.push({ value: e.value, ...(e.lasts === undefined ? {} : { lasts: e.lasts }) })
+    return next(e)
+  })
+  stubCli(on, { reports: [{ ok: false, detail: 'App.swift:3 Cannot find Foo in scope' }] })
+  on('tool.call', async () => {
+    await clock.advance(12_000)
+    return { result: {}, isError: true, text: 'the server\'s result' }
+  })
+
+  await callTool($, 'mcp__xcode__BuildProject')
+  await clock.settle()
+
+  const going = writes.filter(write => (write.value as { ended?: unknown } | null)?.ended === undefined)
+  const ended = writes.filter(write => (write.value as { ended?: unknown } | null)?.ended !== undefined)
+  expect(going.length).toBeGreaterThan(0)
+  expect(going.every(write => write.lasts === undefined)).toBe(true)
+  expect(ended.at(-1)?.lasts).toBe('transcript')
+})
+
+/**
+ * A run a resume brings back shows for what was left of its time, by the clock alone, as the timer that cleared it went
+ * with the process; a resume after that shows nothing.
+ */
+test('a finished run shows by the clock alone, so one a resume brings back late shows nothing', () => {
+  const at = Date.UTC(2026, 11, 11, 12, 0)
+  const failed = { tool: 'mcp__xcode__BuildProject', startedAt: at - 12_000, ended: { at, elapsed: 12_000, ok: false } }
+  const passed = { tool: 'mcp__xcode__BuildProject', startedAt: at - 12_000, ended: { at, elapsed: 12_000, ok: true } }
+  expect(showsRun(failed, at + 29 * 60_000)).toBe(true)
+  expect(showsRun(failed, at + 31 * 60_000)).toBe(false)
+  expect(showsRun(passed, at + 2 * 60_000)).toBe(true)
+  expect(showsRun(passed, at + 4 * 60_000)).toBe(false)
 })

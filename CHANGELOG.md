@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- After `claude --resume`, the line above the prompt shows the last finished run again, for as long as it would have stayed: 3 minutes for a pass, 30 for a failure, counted from when the run ended. A resume after that time shows nothing.
 - A crash note shows the crashed thread's frames down to the test's own frame however deep it is, and the whole thread when no frame is the project's. Before, it stopped at 10 frames, which could end above the test's frame, and showed 5 when no frame was the project's.
 - The `affected` tool gives every selected test target its `-only-testing:` argument and names every scheme with all its targets. It used to stop at 20 arguments and 10 names and point to `xcrew affected` for the rest.
 - The ledger, `/xcrew ledger` and a pull request's evidence show a failed test's message line whole, not cut at 100 characters.
