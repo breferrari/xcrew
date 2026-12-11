@@ -139,6 +139,25 @@ test('a build let through after a refusal and then refused below the mod keeps n
   expect(contextOf(ran)).toContain('ran without')
 })
 
+/** Let through after a refusal, a build the person then refuses at the permission prompt never ran either. */
+test('a build let through after a refusal and then refused at the permission prompt keeps its marks', async ($, on) => {
+  const calls = tuistProject(on)
+  let personSaysNo = false
+  on('tool.check', () => (personSaysNo ? { decision: 'ask' } : { decision: 'allow' }))
+  on('classic.PermissionRequest', () => ({ decision: { behavior: 'deny', message: 'not now' } }))
+  await editManifest($)
+  expect((await build($)).deny).toContain(GENERATE)
+  personSaysNo = true
+  const result = await build($)
+  expect(result.text).toBe('not now')
+  expect(contextOf(result)).not.toContain('ran without')
+  expect(calls.some(call => call.args[0] === 'report')).toBe(false)
+  personSaysNo = false
+  const ran = await build($)
+  expect(ran.deny).toBeUndefined()
+  expect(contextOf(ran)).toContain('ran without')
+})
+
 /** A build let through runs while another app's manifest is edited: only the marks it ran without go. */
 test('an edit made while a let-through build runs keeps only the new mark', async ($, on) => {
   let release = () => {}
