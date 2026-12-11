@@ -689,13 +689,14 @@ import XcrewTestSupport
         #expect(names == Set([ResultBundle.Verdict.flaky, .real, .passed, .none].map(\.rawValue)))
     }
 
-    /// The ledger words a real failure's red as the CLI words its verdict, so Claude reads one wording for one fact.
+    /// The ledger words the red of a test that failed all its repeated runs as the CLI words it, so Claude reads one
+    /// wording for one fact.
     @Test func theLedgerWordsAVerdictAsTheCLIDoes() throws {
         let note = try #require(ResultBundle.repetitionsNote([
             .init(test: "S/real", failed: 5, passed: 0, runs: 5, verdict: .real),
         ]))
         let ledger = try text("hooks/mod/ledger.ts")
-        #expect(note.contains("failed every run, a real failure") && ledger.contains("'failed every run, a real failure'"))
+        #expect(note.contains("S/real failed all 5 runs") && ledger.contains("`failed all ${verdict.runs} runs`"))
     }
 
     /// Each tool the mod defines is registered at session start and answered by a hook matching its full name.

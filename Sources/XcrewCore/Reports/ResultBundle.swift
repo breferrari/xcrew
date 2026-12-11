@@ -460,7 +460,8 @@ extension ResultBundle {
     }
 
     /// Flaky when some runs failed and some passed, real when every run failed, passed when every run passed; none when
-    /// the runs say neither, as when they were skipped.
+    /// the runs say neither, as when they were skipped. What Claude reads of `real` is only that every run failed: a few
+    /// runs can't tell a real failure from a frequent flake (docs/findings.md, *Flaky or real*).
     public enum Verdict: String, Sendable, Codable {
         case flaky, real, passed, none
     }
@@ -485,7 +486,7 @@ extension ResultBundle {
         guard let runs = repeated.first?.runs else { return nil }
         let decisions = repeated.filter { $0.verdict == .flaky || $0.verdict == .real }
         let named = decisions.map { test in
-            test.verdict == .flaky ? "\(test.test) is flaky, failing \(test.failed) of \(test.runs)" : "\(test.test) failed every run, a real failure"
+            test.verdict == .flaky ? "\(test.test) is flaky, failing \(test.failed) of \(test.runs)" : "\(test.test) failed all \(test.runs) runs"
         }
         let passed = repeated.count { $0.verdict == .passed }
         let undecided = repeated.count { $0.verdict == .none }
