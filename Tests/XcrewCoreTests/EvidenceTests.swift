@@ -490,15 +490,16 @@ import XcrewTestSupport
         #expect(Self.asked(runner, "export attachments").sorted() == ["otherFailure()", "seededFailure()"], "\(runner.asked)")
     }
 
-    /// Work run in order runs side by side, never more than its limit at once: the first two items wait for each other,
-    /// so work run one at a time never ends, and the test's time limit ends it.
-    @Test(.timeLimit(.minutes(1))) func inOrderRunsSideBySideWithinItsLimit() async {
-        let meeting = LookupConcurrencyTests.Rendezvous()
+    /// Work run in order runs side by side, never more than its limit at once: each item waits a moment for another to
+    /// run beside it, which work run one at a time never sees.
+    @Test func inOrderRunsSideBySideWithinItsLimit() async {
+        let meeting = Meeting()
         let answers = await EvidencePack.inOrder(Array(1...12), atOnce: 2) { number in
-            _ = await meeting.run([], stdin: nil)
+            await meeting.arrive()
             return number * 10
         }
         #expect(answers == [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120])
+        #expect(await meeting.met)
         #expect(await meeting.mostAtOnce == 2)
     }
 
