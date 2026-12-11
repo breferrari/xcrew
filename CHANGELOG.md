@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- `xcrew why` and a failed run's report read each compile error in the build log once, where the compiler's caret line under it counted as a second error.
+- `xcrew why` reads each compiler error in a build log once; the line the compiler draws under it no longer counts as a second error.
 - A failed build whose compiler excerpt shows code holding `error: ` now counts one error, not one more for each excerpt line MobileBuildMCP lists under Errors.
 - The evidence for a pull request reads the images of tests that failed in one run and one suite from one export of that suite, where it read each test's alone, and reads a test's steps only when it has no images of its own: twelve tests with snapshot images take one `xcresulttool` call, not 24.
 - After an update and `/reload-plugins`, the warning that Claude still has the earlier xcrew's rules now stays in the line above the prompt until you restart Claude Code. Before, it left after two minutes, so a reload looked complete when it wasn't.
