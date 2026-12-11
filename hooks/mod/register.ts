@@ -748,6 +748,7 @@ type Backgrounded = Ending & { repeated: boolean; launches: boolean; log?: strin
  * the budget.
  */
 async function recordEnding($: EngineInterface, run: Ending, outcome: Report, isRead: boolean, ended: number, elapsed: number): Promise<string | undefined> {
+  const reach = reachOf($)
   const { tool, scope, key, kind, earlier } = run
   const show = async (overlapped: boolean) => {
     const ending = endingOf(outcome, ended, elapsed, overlapped ? [] : earlier)
@@ -757,15 +758,15 @@ async function recordEnding($: EngineInterface, run: Ending, outcome: Report, is
     // Long enough that the person has likely looked away; their notification settings decide how it arrives.
     if (elapsed >= LONG_RUN_MS) await quietly(() => $.ui.notify(outcomeLine(tool, ending)))
   }
-  void quietly(() => endAfterResult(reachOf($), run, outcome.ok, ended, elapsed, show))
+  void quietly(() => endAfterResult(reach, run, outcome.ok, ended, elapsed, show))
   await quietly(() => recordRun($, scope, outcome.ok, outcome.failures, outcome.cause))
   // Only what the CLI read goes in the ledger: without it, or from a log's verdict alone, the outcome says no test's own.
   const readTests = kind === 'test' && isRead && !outcome.isVerdictOnly
-  if (readTests) await quietly(() => recordLedger(reachOf($), { scope, at: ended, ok: outcome.ok, failures: outcome.failures, repeated: outcome.repeated ?? [], ...(outcome.passed ? { passed: outcome.passed } : {}), bundle: outcome.bundle, ...(run.allOfScope ? {} : { narrowed: true as const }) }))
+  if (readTests) await quietly(() => recordLedger(reach, { scope, at: ended, ok: outcome.ok, failures: outcome.failures, repeated: outcome.repeated ?? [], ...(outcome.passed ? { passed: outcome.passed } : {}), bundle: outcome.bundle, ...(run.allOfScope ? {} : { narrowed: true as const }) }))
   // A failed run may have stopped early: its count is no total for the next run's.
   if (key !== undefined && outcome.ok && outcome.tests !== undefined) await quietly(() => $.store.set(testsKey(key), outcome.tests))
-  saveCard(reachOf($))
-  if (kind === 'test' && run.server === 'MobileBuildMCP') tidy(reachOf($))
+  saveCard(reach)
+  if (kind === 'test' && run.server === 'MobileBuildMCP') tidy(reach)
   // A whole suite run again and again: past the budget, the tests the change can break would do.
   // Only a run the CLI read and that ran tests counts: a test build that failed ran none.
   const ranTests = outcome.tests === undefined ? outcome.ok || outcome.failures.some(failure => failure.isTest) : outcome.tests > 0
@@ -780,7 +781,7 @@ async function recordEnding($: EngineInterface, run: Ending, outcome: Report, is
  * run on its own (docs/findings.md, *Runs that overlap another checkout's*). A CLI that can't answer counts as none, as
  * before the check; a run kept under no scope asks nothing.
  */
-async function endAfterResult({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, setStored, storedKeys, cwd }: Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'getBuild' | 'setBuild' | 'getProblems' | 'setProblems' | 'getStored' | 'setStored' | 'storedKeys' | 'cwd'>, run: Ending, ok: boolean, ended: number, elapsed: number, show: (overlapped: boolean) => Promise<void>): Promise<void> {
+async function endAfterResult({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, setStored, storedKeys, cwd }: AnswerReach & Pick<Reach, 'getStored' | 'setStored' | 'storedKeys' | 'cwd'>, run: Ending, ok: boolean, ended: number, elapsed: number, show: (overlapped: boolean) => Promise<void>): Promise<void> {
   const key = run.key
   // The run went from the call's start for `elapsed`: the server's own duration where it gives one, else until the call
   // answered, or for a call moved to the background, until its notification.
@@ -814,13 +815,14 @@ const durationWrites = new Map<string, Promise<void>>()
  * how the run ended, from the call to the notification. Nothing, when neither says.
  */
 async function readTask($: EngineInterface, call: Backgrounded, text: string): Promise<{ result?: string; notes: string[] } | undefined> {
+  const reach = reachOf($)
   // A log the call never saw, as one that appeared only after the call moved, the CLI finds from the tool and its start;
   // the Xcode MCP writes none.
   const finds = call.log === undefined && call.server === 'MobileBuildMCP'
   // What the ledger said at the run's start may be old by now, as after a branch switch, and nothing waits on it here:
   // a test run lists its passed tests, which the report reads within its own time.
   const args = [...reportArgs(call.server, call.kind, false, call.repeated, call.kind === 'test'), '--notification', ...(call.launches ? ['--launches'] : []), ...(call.log !== undefined ? ['--log', call.log] : finds ? ['--tool', call.tool, '--since', String(call.startedAt)] : [])]
-  const reported = await answer(reachOf($), args, text)
+  const reported = await answer(reach, args, text)
   const outcome = withPinNamedOnce(reportOf(reported, false), pinsNamed)
   if (reported === undefined || outcome.isUnread) return undefined
   // A run whose log appeared only after it was moved to the background is kept under the scheme the log names.
@@ -830,7 +832,7 @@ async function readTask($: EngineInterface, call: Backgrounded, text: string): P
   // A run going meanwhile keeps the band: this one ended earlier, in the background. This one, still followed there, isn't another.
   const usesBand = call.usesBand && !(await anotherRunGoing($, call.startedAt))
   // The runs that ended meanwhile count among the earlier ones; the server's time leaves out the wait for the notification.
-  const { passed: earlier, failed: earlierFailed } = await earlierRuns(reachOf($), call.key, ended)
+  const { passed: earlier, failed: earlierFailed } = await earlierRuns(reach, call.key, ended)
   const loop = await recordEnding($, { ...call, usesBand, earlier, earlierFailed }, outcome, true, ended, outcome.durationMs ?? ended - call.startedAt)
   // Given only once it reaches Claude: a note dropped above isn't counted as read.
   const notes = withConcurrencyOnce(outcome, call.scope, concurrencyGiven).notes
@@ -1163,7 +1165,7 @@ let tidyWaits = false
  * plugin's prompt hooks on some plans, so the card can't ride on a prompt. After the ledger's own writes; best-effort,
  * never awaited, and saved one at a time.
  */
-function saveCard({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, storedKeys, cwd }: Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'getBuild' | 'setBuild' | 'getProblems' | 'setProblems' | 'getStored' | 'storedKeys' | 'cwd'>): void {
+function saveCard({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, storedKeys, cwd }: AnswerReach & Pick<Reach, 'getStored' | 'storedKeys' | 'cwd'>): void {
   cardWrites = cardWrites
     .then(async () => {
       const card = await cardNow({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, storedKeys, cwd })
@@ -1180,7 +1182,7 @@ function saveCard({ spawn, root, now, after, getBuild, setBuild, getProblems, se
  * ledger as `/xcrew ledger` shows it, read once the ledger's pending writes have landed. The card and the evidence read
  * the same.
  */
-async function branchState({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, storedKeys, cwd }: Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'getBuild' | 'setBuild' | 'getProblems' | 'setProblems' | 'getStored' | 'storedKeys' | 'cwd'>) {
+async function branchState({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, storedKeys, cwd }: AnswerReach & Pick<Reach, 'getStored' | 'storedKeys' | 'cwd'>) {
   await ledgerWrites
   const [folder, at] = await Promise.all([cwd(), now()])
   const projectRoot = await sessionRoot({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, cwd })
@@ -1191,13 +1193,13 @@ async function branchState({ spawn, root, now, after, getBuild, setBuild, getPro
 }
 
 /** The card as the CLI keeps it: its folder and branch, the time of its newest data, and its text, if it has any. */
-async function cardNow({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, storedKeys, cwd }: Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'getBuild' | 'setBuild' | 'getProblems' | 'setProblems' | 'getStored' | 'storedKeys' | 'cwd'>): Promise<SavedCard | undefined> {
+async function cardNow({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, storedKeys, cwd }: AnswerReach & Pick<Reach, 'getStored' | 'storedKeys' | 'cwd'>): Promise<SavedCard | undefined> {
   const { folder, now: at, head, scopes, entries, updated } = await branchState({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, storedKeys, cwd })
   return head ? savedCard({ folder, head, now: at, scopes, entries, updated }) : undefined
 }
 
 /** The evidence for this branch, as the CLI words it from the ledger. */
-async function evidenceNow({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, storedKeys, cwd }: Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'getBuild' | 'setBuild' | 'getProblems' | 'setProblems' | 'getStored' | 'storedKeys' | 'cwd'>): Promise<string> {
+async function evidenceNow({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, storedKeys, cwd }: AnswerReach & Pick<Reach, 'getStored' | 'storedKeys' | 'cwd'>): Promise<string> {
   const { head, entries } = await branchState({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, storedKeys, cwd })
   if (!head) return EVIDENCE_UNAVAILABLE
   // Its stdout alone: the block is pasted into a pull request as it is, and stderr is the shim's and the tools' own.
@@ -1222,7 +1224,7 @@ async function storedHistory({ getStored, storedKeys }: Pick<Reach, 'getStored' 
  */
 let sessionRootRead: string | undefined
 
-async function sessionRoot({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, cwd }: Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'getBuild' | 'setBuild' | 'getProblems' | 'setProblems' | 'cwd'>): Promise<string> {
+async function sessionRoot({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, cwd }: AnswerReach & Pick<Reach, 'cwd'>): Promise<string> {
   if (sessionRootRead !== undefined) return sessionRootRead
   const current = await currentHead({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems })
   const named = current?.root
@@ -1304,7 +1306,7 @@ async function pruneHistory({ now, getStored, storedKeys, dropStored }: Pick<Rea
  * Drops the scopes and ledgers of checkouts that are gone, as a worktree removed since, as the CLI finds them: each
  * checkout asked about once, apart from the card, which covers only the session's own; nothing when the CLI can't say.
  */
-async function pruneGone({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, storedKeys, dropStored }: Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'getBuild' | 'setBuild' | 'getProblems' | 'setProblems' | 'storedKeys' | 'dropStored'>): Promise<void> {
+async function pruneGone({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, storedKeys, dropStored }: AnswerReach & Pick<Reach, 'storedKeys' | 'dropStored'>): Promise<void> {
   const keys = await storedKeys()
   const scopes = [...storedScopes(keys)].flatMap(key => {
     const root = keyParts(key)?.root
@@ -1352,7 +1354,7 @@ async function currentHead({ spawn, root, now, after, getBuild, setBuild, getPro
 }
 
 /** The checkout the CLI names, and its ledger. */
-async function branchLedger({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored }: Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'getBuild' | 'setBuild' | 'getProblems' | 'setProblems' | 'getStored'>): Promise<{ head?: Head; ledger?: Ledger }> {
+async function branchLedger({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored }: AnswerReach & Pick<Reach, 'getStored'>): Promise<{ head?: Head; ledger?: Ledger }> {
   const head = await currentHead({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems })
   if (!head) return {}
   const ledger = ledgerOf(await getStored(ledgerKey(head)))
@@ -1535,7 +1537,7 @@ let ledgerWritesQueued = 0
  * done, holds a red with no green, so a passing run on a clean ledger reads no test list. A branch the CLI can't name
  * keeps no ledger, so nothing is asked; nor when the store can't be read, as bookkeeping never fails a run.
  */
-async function asksForPassed({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored }: Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'getBuild' | 'setBuild' | 'getProblems' | 'setProblems' | 'getStored'>, kind: string): Promise<boolean> {
+async function asksForPassed({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored }: AnswerReach & Pick<Reach, 'getStored'>, kind: string): Promise<boolean> {
   if (kind !== 'test') return false
   await ledgerWrites
   const read = await quietly(() => branchLedger({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored }))
@@ -1548,7 +1550,7 @@ async function asksForPassed({ spawn, root, now, after, getBuild, setBuild, getP
  * alone, so no hook waits on the CLI through it. The marks are worked out from the ledger once the writes queued before
  * are done, and again when another run queued one meanwhile, so two runs ending together each count.
  */
-async function recordLedger({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, setStored, storedKeys, dropStored }: Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'getBuild' | 'setBuild' | 'getProblems' | 'setProblems' | 'getStored' | 'setStored' | 'storedKeys' | 'dropStored'>, run: TestRun): Promise<void> {
+async function recordLedger({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, setStored, storedKeys, dropStored }: AnswerReach & Pick<Reach, 'getStored' | 'setStored' | 'storedKeys' | 'dropStored'>, run: TestRun): Promise<void> {
   const head = await currentHead({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems })
   if (!head) return
   const key = ledgerKey(head)
@@ -1631,14 +1633,14 @@ async function followElsewhere($: EngineInterface): Promise<void> {
 }
 
 /** The ledger of the branch checked out now, after the writes of a run that just ended, as `text` words it. */
-async function ledgerNow({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored }: Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'getBuild' | 'setBuild' | 'getProblems' | 'setProblems' | 'getStored'>, text: (ledger: Ledger | undefined, head: Head) => string = ledgerText): Promise<string> {
+async function ledgerNow({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored }: AnswerReach & Pick<Reach, 'getStored'>, text: (ledger: Ledger | undefined, head: Head) => string = ledgerText): Promise<string> {
   await ledgerWrites
   const { head, ledger } = await branchLedger({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored })
   return head ? text(ledger, head) : LEDGER_UNAVAILABLE
 }
 
 /** `/xcrew history`: this repository's scopes, those a run updated within the history's time; an undated one is dated now. */
-async function history({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, setStored, storedKeys, dropStored, cwd }: Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'getBuild' | 'setBuild' | 'getProblems' | 'setProblems' | 'getStored' | 'setStored' | 'storedKeys' | 'dropStored' | 'cwd'>): Promise<string> {
+async function history({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, setStored, storedKeys, dropStored, cwd }: AnswerReach & Pick<Reach, 'getStored' | 'setStored' | 'storedKeys' | 'dropStored' | 'cwd'>): Promise<string> {
   const projectRoot = await sessionRoot({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, cwd })
   const everyScope = await storedHistory({ getStored, storedKeys })
   const stored = everyScope.filter(entry => entry.root === projectRoot)
