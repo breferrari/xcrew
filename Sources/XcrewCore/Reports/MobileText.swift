@@ -177,10 +177,12 @@ struct MobileText: Sendable {
         return workspaceFolder.map { $0 + log }
     }
 
-    /// Whether it lists an error besides the compiler's excerpt lines, which are then part of a diagnostic and no error
-    /// of their own. A run that lists nothing else keeps them: they're all it says of why it failed.
+    /// Whether the compiler's excerpt lines it lists are parts of a diagnostic, no errors of their own: unless the run
+    /// failed before its tests, `❌ Build failed` or `❌ Test failed`, and lists no other error, when they're all it says
+    /// of why.
     var excerptsAreParts: Bool {
-        lines.contains { line in line.entry.map { !$0.isExcerpt } == true && !line.isCoverageRuntime }
+        let failedEarly = lines.contains { MobileBuildMCPLine.isBuildFailure($0.text) || MobileBuildMCPLine.isTestRunFailure($0.text) }
+        return !failedEarly || lines.contains { $0.entry.map { !$0.isExcerpt } == true }
     }
 
     /// Each error, with the file it names and the lines that go on from it. A failing test's starts with its name.
@@ -487,8 +489,8 @@ struct MobileText: Sendable {
     }
 
     /// MobileBuildMCP lists lines of the compiler's excerpts as errors of their own, and the coverage runtime's error
-    /// that isn't the run's. This drops them and corrects the count, but keeps excerpt lines when the run lists no other
-    /// error.
+    /// that isn't the run's. This drops them and corrects the count, but keeps excerpt lines when they're all a run that
+    /// failed before its tests says of why (`excerptsAreParts`).
     func withoutExcerpts() -> MobileText? {
         var kept: [Line] = []
         var dropped = 0

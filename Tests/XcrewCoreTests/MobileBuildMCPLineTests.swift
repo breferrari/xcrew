@@ -21,6 +21,7 @@ import XcrewTestSupport
         ("|                `- error: cannot find 'value' in scope", true),
         ("cannot find 'value' in scope", false),
         ("ld: symbol(s) not found for architecture arm64 | see the log", false),
+        ("3 |error: no space after the bar", false),
         ("2026-10-30 18:11:11.785287+0100 xctest[29418:1065289] Swift/ContiguousArrayBuffer.swift:695: Fatal error: Index out of range", false),
     ])
     func anExcerptLineStartsWithItsLineNumberAndABar(entry: String, isExcerpt: Bool) {
@@ -46,6 +47,18 @@ import XcrewTestSupport
         let report = await Report.make(kind: .build, output: output, home: home, runner: FakeRunner())
         #expect(report.result?.contains("Errors (1):") == true, "\(report.result ?? "")")
         #expect(report.result?.contains("✗ 3 |") == false)
+    }
+
+    /// A run that reached its tests, or passed, and lists only a warning's excerpt line under Errors, has no error: the
+    /// line goes, and the section with it.
+    @Test(arguments: [
+        "\n🔨 Build\n\nErrors (1):\n\n  ✗ 3 | func log(error: String)\n\n✅ Build succeeded. (⏱️ 1.7s)",
+        "\n🧪 Test\n\nErrors (1):\n\n  ✗ 3 | func log(error: String)\n\n❌ 2 tests failed, 5 passed, 0 skipped (⏱️ 4.0s)",
+    ])
+    func aRunPastItsBuildDropsALoneExcerptLine(text: String) {
+        let read = MobileText(text)
+        #expect(read.failures.isEmpty)
+        #expect(read.withoutExcerpts()?.text.contains("Errors (") == false)
     }
 
     /// A failed build that lists only an excerpt line, a warning's or a note's, keeps it: it's all the run says of why.
