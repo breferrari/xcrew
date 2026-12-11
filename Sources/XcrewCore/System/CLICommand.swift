@@ -1,0 +1,18 @@
+import Foundation
+
+/// An xcrew command as a note Claude reads names it: by the launcher's full path, since the Bash tool has no plugin
+/// folder on its `PATH`. Text the person reads names `/xcrew <command>` instead. Without a root, as outside the
+/// plugin, it's the bare name.
+public struct CLICommand: Sendable {
+    let launcher: String
+
+    public init(on machine: Machine) {
+        let root = machine.value("CLAUDE_PLUGIN_ROOT") ?? machine.value("XCREW_ROOT")
+        launcher = root.map { URL(fileURLWithPath: $0).appending(path: "libexec/xcrew").path } ?? "xcrew"
+    }
+
+    /// The command line that runs xcrew with `arguments`, written as a shell reads them.
+    public func callAsFunction(_ arguments: String) -> String {
+        "\(ShellWord.word(launcher)) \(arguments)"
+    }
+}
