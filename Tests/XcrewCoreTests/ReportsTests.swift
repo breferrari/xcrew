@@ -1072,7 +1072,7 @@ extension FailureNotes {
     @Test(.enabled(if: Testbed.isCheckedOut, "no test bed"))
     func theWarningsHeadingCountsTheWarningsItLists() throws {
         let text = try #require(ToolOutput(text: try Raw.text("build_sim"), server: .mobileBuildMCP).mobileText)
-        let kept = try #require(text.keepingWarnings({ $0.message.hasPrefix("var 'sharedCount'") }, leftOut: { "\($0) warnings left out" })).text
+        let kept = try #require(text.keepingWarnings({ $0.message.hasPrefix("var 'sharedCount'") }, leftOut: { dropped, _ in "\(dropped) warnings left out" })).text
         #expect(kept.contains("Warnings (1):\n\n  6 warnings left out\n\n  ⚠ var 'sharedCount'"))
     }
 
@@ -1081,7 +1081,7 @@ extension FailureNotes {
     func withNoHeadingTheCountGoesAfterTheHeader() throws {
         let raw = try Raw.text("build_sim").replacingOccurrences(of: "Warnings (7):\n\n", with: "")
         let text = try #require(ToolOutput(text: raw, server: .mobileBuildMCP).mobileText)
-        let kept = try #require(text.keepingWarnings({ $0.message.hasPrefix("var 'sharedCount'") }, leftOut: { "\($0) warnings left out" })).text
+        let kept = try #require(text.keepingWarnings({ $0.message.hasPrefix("var 'sharedCount'") }, leftOut: { dropped, _ in "\(dropped) warnings left out" })).text
         #expect(kept.hasPrefix("\n🔨 Build\n\n  6 warnings left out\n\n"))
     }
 

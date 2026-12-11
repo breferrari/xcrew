@@ -295,7 +295,7 @@ public struct ToolOutput: Sendable {
         let kept = { (warning: RepeatedWarnings.Warning) in Self.placed([warning]).first.map(keep.contains) ?? false }
         switch shape {
         case let .mobileBuildMCPText(text):
-            return text.keepingWarnings(kept) { "(\(Self.leftOut($0, pointer: pointer)))" }.map { ToolOutput($0, isError: isError) }
+            return text.keepingWarnings(kept) { "(\(Self.leftOut($0, cut: $1, pointer: pointer)))" }.map { ToolOutput($0, isError: isError) }
         case let .mobileBuildMCPJSON(result):
             guard let warnings = result.data?.diagnostics?.warnings else { return nil }
             let listed = Self.listed(warnings)
@@ -313,9 +313,16 @@ public struct ToolOutput: Sendable {
         }
     }
 
-    /// What a result says in place of the warnings it leaves out.
-    static func leftOut(_ count: Int, pointer: String) -> String {
-        "\(count) \(count == 1 ? "warning" : "warnings") outside the lines this branch changed left out; the full list is in \(pointer)"
+    /// What a result says in place of the warnings it leaves out: `count` read and outside the lines the branch changed,
+    /// and `cut` that a cut inside its list took unread.
+    static func leftOut(_ count: Int, cut: Int = 0, pointer: String) -> String {
+        let outside = "\(count) \(count == 1 ? "warning" : "warnings") outside the lines this branch changed"
+        let what = switch (count, cut) {
+        case (_, 0): outside
+        case (0, _): "\(cut) \(cut == 1 ? "warning" : "warnings") cut from this result"
+        default: "\(outside) and \(cut) more cut from this result"
+        }
+        return what + " left out; the full list is in \(pointer)"
     }
 
     /// The output with each repeated warning listed once, with its count and every place; nil when none repeats.

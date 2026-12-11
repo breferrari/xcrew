@@ -37,6 +37,92 @@ struct OneLineNotificationTests {
         #expect(result.count < Self.notification.count / 4, "\(result.count) of \(Self.notification.count) characters")
     }
 
+    /// The notification's report, its warnings all outside the lines the branch changed, with `log` as the run's log.
+    static func report(of notification: String, log: String? = nil) async throws -> Report {
+        let (project, home) = try OutsideSchemeTests.setting(log: false)
+        let runner = FakeRunner(responses: FakeRunner.branch(at: project.root, changed: ["Sources/Other.swift"], diffed: [], diff: ""))
+        return await Report.make(kind: .test, notification: notification, log: log, server: .mobileBuildMCP, home: home, runner: runner, project: project)
+    }
+
+    /// That report's result.
+    static func result(of notification: String, log: String? = nil) async throws -> String {
+        try #require(try await report(of: notification, log: log).result)
+    }
+
+    /// A log of the field's run: its invocation, then xcodebuild's refusal of a target outside the scheme.
+    static func logFile() throws -> URL {
+        let log = FileManager.default.temporaryDirectory.appending(path: "xcrew-cut-\(UUID().uuidString).log")
+        try "Command line invocation:\n    xcodebuild test -workspace App.xcworkspace -scheme App -only-testing:CoreTests\n\nxcodebuild: error: Failed to build workspace App with scheme App.: \(OutsideSchemeTests.refusal)\n".write(to: log, atomically: true, encoding: .utf8)
+        return log
+    }
+
+    /// The text cut before most of its 289 warnings counts the 289 its heading gives, not the few listed before the cut
+    /// (#571: a field run's said 39 of 305), and says which were checked against the branch: only the listed ones.
+    @Test func aCutNotificationCountsItsWarningsFromTheHeading() async throws {
+        let result = try await Self.result(of: Self.notification)
+        #expect(result.contains("  (85 warnings outside the lines this branch changed and 204 more cut from this result left out; the full list is in "), "\(result)")
+    }
+
+    /// The report of a notification whose text `body` gives, with the place of a warning in a line the branch changed.
+    static func reportWithAChangedWarning(_ body: (_ place: String) -> String) async -> Report {
+        let project = Project.temporary(containing: ["Sources/Warn"])
+        let file = "\(ProjectLayout.canonical(project.root))/Sources/Warn/Warn.swift"
+        let runner = FakeRunner(responses: FakeRunner.branch(at: project.root, changed: ["Sources/Warn/Warn.swift"], diffed: [file], diff: "+++ Sources/Warn/Warn.swift\n@@ -4,0 +5 @@\n"))
+        return await Report.make(kind: .test, notification: notification.replacingOccurrences(of: Self.body, with: body("\(file):5")), log: nil, server: .mobileBuildMCP, home: Captured.home, runner: runner, project: project)
+    }
+
+    /// The note on the warnings in changed lines counts only the warnings checked, those listed before the cut.
+    @Test func aCutNotificationsChangedLinesNoteCountsTheWarningsChecked() async throws {
+        let report = await Self.reportWithAChangedWarning { place in
+            "🧪 Test Errors (1): ✗ Failed to build workspace App with scheme App.: \(OutsideSchemeTests.refusal) Warnings (289): ⚠ unused x \(place) ⚠ 'old()' is deprecated: use new() instead [#DeprecatedDeclaration] /work/app/Modules/Kit/Sources/File.swift:99 ⚠ 'old… [truncated]"
+        }
+        #expect(report.notes.contains("xcrew: 1 of the 3 warnings listed before the result was cut are in lines this branch changed: Warn.swift:5 unused x."), "\(report.notes)")
+        #expect(try #require(report.result).contains("  (2 warnings outside the lines this branch changed and 286 more cut from this result left out; "))
+    }
+
+    /// Claude Code cut the middle of a result, after a warning in a changed line: the warnings cut away are still counted.
+    @Test func aResultCutAfterItsKeptWarningsCountsTheRest() async throws {
+        let report = await Self.reportWithAChangedWarning { place in
+            "\n🧪 Test\n\nErrors (1):\n\n  ✗ Failed to build workspace App with scheme App.: \(OutsideSchemeTests.refusal)\n\nWarnings (289):\n\n  ⚠ unused x\n    \(place)\n\n... [33393 characters truncated] ...\n\n❌ Test failed. (⏱️ 57.5s)\n"
+        }
+        #expect(try #require(report.result).contains("  (288 warnings cut from this result left out; "), "\(report.result ?? "")")
+    }
+
+    /// The cut took MobileBuildMCP's line naming the log; the log the run was found by is named in its place.
+    @Test func aCutNotificationNamesTheLogItWasGiven() async throws {
+        let log = try Self.logFile()
+        defer { try? FileManager.default.removeItem(at: log) }
+        let result = try await Self.result(of: Self.notification, log: log.path)
+        #expect(result.contains("left out; the full list is in \(log.path))"), "\(result)")
+    }
+
+    /// The cut took the line naming the log, so the note on a target outside the scheme names the scheme the log gives.
+    @Test func aCutNotificationsOutsideSchemeNoteNamesTheLogsScheme() async throws {
+        let log = try Self.logFile()
+        defer { try? FileManager.default.removeItem(at: log) }
+        let notes = try await Self.report(of: Self.notification, log: log.path).notes
+        #expect(notes.contains { $0.hasPrefix("xcrew: the App scheme doesn't test CoreTests, ") }, "\(notes)")
+    }
+
+    /// The notification's report with three warnings listed after `heading`, all outside the lines the branch changed.
+    static func resultListingThree(after heading: String) async throws -> String {
+        let listed = (1...3).map { "⚠ 'old\($0)()' is deprecated: use new() instead [#DeprecatedDeclaration] /work/app/Modules/Kit/Sources/File\($0).swift:99" }
+        let body = "🧪 Test Errors (1): ✗ Failed to build workspace App with scheme App.: \(OutsideSchemeTests.refusal) \(heading)" + listed.joined(separator: " ")
+        return try await result(of: notification.replacingOccurrences(of: Self.body, with: body))
+    }
+
+    /// With its heading cut away, the warnings are counted as listed: nothing gives more.
+    @Test func aTextWithoutAWarningsHeadingCountsItsListedWarnings() async throws {
+        let result = try await Self.resultListingThree(after: "")
+        #expect(result.contains("  (3 warnings outside the lines this branch changed left out; "), "\(result)")
+    }
+
+    /// A heading that counts fewer than it lists, which MobileBuildMCP 2.7.1 never writes, counts the list.
+    @Test func aHeadingSmallerThanItsListCountsTheList() async throws {
+        let result = try await Self.resultListingThree(after: "Warnings (1): ")
+        #expect(result.contains("  (3 warnings outside the lines this branch changed left out; "), "\(result)")
+    }
+
     /// An error's place is the path at its end, spaces and all, and nothing else: a message ending in a version or a
     /// file's name keeps it.
     @Test func aPlaceIsTheWholePathAtTheEnd() {
@@ -106,6 +192,18 @@ struct OneLineTextTests {
             #expect(read.failures.map(\.title) == original.failures.map(\.title), "\(name)")
             #expect(read.warnings.count == original.warnings.count, "\(name)")
         }
+    }
+
+    /// MobileBuildMCP's `Warnings (N):` counts the warnings it lists, which a cut result's left-out count rests on
+    /// (docs/findings.md, *A call moved to the background*).
+    @Test func eachCapturesWarningsHeadingCountsItsList() {
+        var headed = 0
+        for (name, text) in Self.texts {
+            guard let heading = text.split(separator: "\n").compactMap({ MobileBuildMCPLine.warningsCount(in: String($0)) }).first else { continue }
+            headed += 1
+            #expect(heading == text.split(separator: "\n").count { $0.hasPrefix("  ⚠ ") }, "\(name)")
+        }
+        #expect(headed > 3)
     }
 
     /// Every capture named as losing something is one that does.

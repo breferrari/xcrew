@@ -45,20 +45,21 @@ public struct Report: Sendable, Equatable {
     }
 
     /// The warnings in lines the branch changed, a few named, marked as xcrew's; nothing when there are none.
-    static func warningsNote(_ inChanged: [ToolOutput.Warning], of total: Int) -> String? {
-        warningsSentence(inChanged, of: total, rest: inTheResult).map { "xcrew: " + $0 }
+    static func warningsNote(_ inChanged: [ToolOutput.Warning], of total: Int, cut: Bool = false) -> String? {
+        warningsSentence(inChanged, of: total, rest: inTheResult, cut: cut).map { "xcrew: " + $0 }
     }
 
     /// Where a result's warnings are all listed, for the ones its note only counts.
     static let inTheResult = "the result lists them all above"
 
     /// The warnings in the lines this branch changed, a few named and the rest counted with `rest`, which says where they
-    /// all are; every one without it.
-    static func warningsSentence(_ inChanged: [ToolOutput.Warning], of total: Int, rest: String?) -> String? {
+    /// all are; every one without it. Of a result `cut` inside its warnings, `total` is the ones listed before the cut.
+    static func warningsSentence(_ inChanged: [ToolOutput.Warning], of total: Int, rest: String?, cut: Bool = false) -> String? {
         guard !inChanged.isEmpty else { return nil }
         // Messages carry commas, so a semicolon parts them.
         let named = inChanged.map { "\(ToolOutput.basename($0.path ?? "")):\($0.line ?? 0) \($0.message)" }
-        return "\(inChanged.count) of \(total) warnings are in lines this branch changed\(ResultBundle.listed(named, separator: "; ", rest: rest))."
+        let of = cut ? "of the \(total) warnings listed before the result was cut" : "of \(total) warnings"
+        return "\(inChanged.count) \(of) are in lines this branch changed\(ResultBundle.listed(named, separator: "; ", rest: rest))."
     }
 
     /// What makes a run of no tests, after either note's evidence: the result doesn't tell them apart (docs/findings.md,
@@ -246,7 +247,8 @@ public struct Report: Sendable, Equatable {
     /// A call moved to the background, from its task's notification: the server's text, of a task that completed or
     /// failed, read as the call's own, its shorter result put back in the notification Claude reads. MobileBuildMCP's text
     /// on one line, as a failed task's comes, is read on its own lines, and goes back on them; a test run's that names no
-    /// result bundle, as one cut before the files that name it, reads the bundle its log names. Else the run's log at
+    /// result bundle, as one cut before the files that name it, reads the bundle its log names, and one that names no log
+    /// reads `log` as its build log. Else the run's log at
     /// `log`, when there is one, read with `launches` as a call's that installs and launches after its build, whose
     /// build's success is no outcome; else no outcome.
     public static func make(kind: Kind, notification text: String, log: String?, launches: Bool = false, server: Server, repeated: Bool = false, listsPassed: Bool = false, project: Project? = nil, machine: Machine) async -> Report {
@@ -258,7 +260,7 @@ public struct Report: Sendable, Equatable {
             let given = ToolOutput(text: text, server: server, isError: output.isError)
             if !(output.isError && given.isNotTheServers) {
                 let logged = kind == .test && unfolded != nil && given.xcresultPath == nil ? log.flatMap { RunLog.resultBundle(in: RunLog.text(ofLogAt: $0)) } : nil
-                var read = await make(kind: kind, output: given, repeated: repeated, listsPassed: listsPassed, project: project, machine: machine, bundle: logged)
+                var read = await make(kind: kind, output: given, repeated: repeated, listsPassed: listsPassed, project: project, machine: machine, bundle: logged, log: log)
                 if !read.reading.isUnread {
                     if let shorter = read.result ?? unfolded { read.result = notification.replacingResult(with: shorter) }
                     return read
@@ -270,11 +272,13 @@ public struct Report: Sendable, Equatable {
     }
 
     /// A result Claude Code saved to a file is read back from it. A test run's result bundle is the one its text names,
-    /// else `logged`, the one its log names, for a text that names none, as one cut before it.
-    public static func make(kind: Kind, output: ToolOutput, repeated: Bool = false, listsPassed: Bool = false, project: Project? = nil, machine: Machine, bundle logged: String? = nil) async -> Report {
+    /// else `logged`, the one its log names, for a text that names none, as one cut before it; the run's build log is the
+    /// one its text names, else `log`.
+    public static func make(kind: Kind, output: ToolOutput, repeated: Bool = false, listsPassed: Bool = false, project: Project? = nil, machine: Machine, bundle logged: String? = nil, log: String? = nil) async -> Report {
         let (home, runner) = (machine.home.path, machine.runner)
         let saved = savedPath(output.text)
         let read = saved.flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }.map { ToolOutput(text: $0, server: output.server, isError: output.isError) } ?? output
+        let buildLog = read.buildLog(home: home) ?? log
         let isTest = kind == .test
         // MobileBuildMCP's text omits what its result bundle knows; the Xcode MCP's results carry their own.
         let bundle = isTest ? (ResultBundle.path(in: read, home: home) ?? logged).map { ResultBundle(path: $0, runner: runner) } : nil
@@ -288,6 +292,7 @@ public struct Report: Sendable, Equatable {
         // What the branch changed is listed once, by whichever asks first, meanwhile: for the warnings that name a
         // place, and for a test run with coverage.
         let warnings = read.warnings
+        let warningCount = read.mobileText?.warningCount ?? warnings.count
         let change = Once { () async -> GitChanges.Change? in
             guard let project, case let .success(change) = await GitChanges.since(nil, in: project, using: runner) else { return nil }
             return change
@@ -305,7 +310,7 @@ public struct Report: Sendable, Equatable {
         }()
         async let why: String? = {
             guard let project, !readSummary.ok else { return nil }
-            return await Why.note(for: read, home: home, project: project, runner: runner)
+            return await Why.note(for: FailureEvidence(errors: read.reportedErrors, project: project, runner: runner) { buildLog })
         }()
         // Which Xcode builds, for a failed MobileBuildMCP build or test whose errors another SDK or toolchain gives: the pin's
         // note, which the mod names once a session, and the notes on CI's Xcode, a pin to suggest, and the open Xcode.
@@ -316,17 +321,17 @@ public struct Report: Sendable, Equatable {
             // A test run whose build failed lists only that; the compiler's errors are in the build log it names. A failed
             // test's log holds the app's own output, so it isn't read.
             let buildFailed = kind == .test && !read.failures.contains(where: \.isTest) && errors.contains { $0.hasPrefix("Failed to build") }
-            let logged = { buildFailed ? read.buildLog(home: home).flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }.map { BuildLog.errors(in: $0).map(\.message) } ?? [] : [] }
+            let logged = { buildFailed ? buildLog.flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }.map { BuildLog.errors(in: $0).map(\.message) } ?? [] : [] }
             guard errors.contains(where: XcodePinCheck.mayBeTheToolchain) || logged().contains(where: XcodePinCheck.mayBeTheToolchain) else { return (nil, []) }
             let xcodes = await XcodeSnapshot.take(of: project, on: machine)
             return (XcodePinCheck.failureNote(xcodes, hasXcodes: machine.runner.which("xcodes") != nil), XcodeFailureNotes.notes(xcodes))
         }()
         async let concurrency: ConcurrencySummary? = {
-            // MobileBuildMCP's result lists each diagnostic once: one listing fewer than the note's count can't hold that
+            // MobileBuildMCP's result lists each diagnostic once: one counting fewer than the note's count can't hold that
             // many concurrency ones, so its log isn't read.
-            guard read.server == .mobileBuildMCP, let project, warnings.count + read.reportedErrors.count >= ConcurrencyReport.noteAt,
-                  let log = read.buildLog(home: home) else { return nil }
-            return try? await ConcurrencyReport.read(log: URL(fileURLWithPath: log), project: project, machine: machine, readsChanges: false).summary
+            guard read.server == .mobileBuildMCP, let project, warningCount + read.reportedErrors.count >= ConcurrencyReport.noteAt,
+                  let buildLog else { return nil }
+            return try? await ConcurrencyReport.read(log: URL(fileURLWithPath: buildLog), project: project, machine: machine, readsChanges: false).summary
         }()
         var final = read
         var edited = false
@@ -334,7 +339,7 @@ public struct Report: Sendable, Equatable {
         // Only the warnings in lines this branch changed are listed, Claude's to fix; the rest are counted, with where the
         // full list is: the saved result, else the run's build log. Without the branch's changes, every one stays.
         let changedWarnings = await inChanged
-        if let changedWarnings, let kept = read.keepingWarnings(Set(changedWarnings), pointer: saved ?? read.buildLog(home: home) ?? "the run's build log") {
+        if let changedWarnings, let kept = read.keepingWarnings(Set(changedWarnings), pointer: saved ?? buildLog ?? "the run's build log") {
             (final, edited) = (kept, true)
         }
         if let collapsed = final.collapsingWarnings() { (final, edited) = (collapsed, true) }
@@ -386,7 +391,7 @@ public struct Report: Sendable, Equatable {
         var summary = bundleCounts.map { $0.summary(succeeded: final.summary.ok) } ?? final.summary
 
         var notes = ToolErrorNotes.notes(for: output)
-        let runScheme = { read.buildLog(home: home).flatMap { RunLog.scheme(ofLogAt: URL(fileURLWithPath: $0)) } }
+        let runScheme = { buildLog.flatMap { RunLog.scheme(ofLogAt: URL(fileURLWithPath: $0)) } }
         // Xcode refused the run's filter: that, not an empty filter or plan, is why none ran.
         let refused = isTest && read.server == .mobileBuildMCP ? OutsideScheme.targets(in: read.text) : []
         if let project, !refused.isEmpty { notes.append(OutsideScheme.note(targets: refused, scheme: runScheme(), in: project)) }
@@ -414,7 +419,7 @@ public struct Report: Sendable, Equatable {
 
         // The warnings in lines this branch changed, named: those are Claude's to fix. Nothing is said about the rest, or
         // about warnings the change causes in lines it left alone.
-        if let changedWarnings, let note = warningsNote(changedWarnings, of: warnings.count) { notes.append(note) }
+        if let changedWarnings, let note = warningsNote(changedWarnings, of: warnings.count, cut: warningCount > warnings.count) { notes.append(note) }
 
         if let note = await coverage?.note { notes.append(note) }
 
