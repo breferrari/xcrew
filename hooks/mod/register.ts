@@ -451,7 +451,9 @@ export const register: Register = on => {
       const ok = found.outcome
       if (usesBand) await showEndingOf(reach, started, { at: now, elapsed: now - started, ok })
     }
-    // A tick still going holds back the next, so reads of a slow CLI don't pile up behind it.
+    // Once a second, as the band shows a run's time in whole seconds (`format.ts`): each tick is a second shown, and none
+    // is skipped (docs/findings.md, *What a tick costs*). A tick still going holds back the next, so reads of a slow CLI
+    // don't pile up behind it.
     let ticking = false
     const ticker = started === undefined ? undefined : await quietly(() =>
       $.clock.every(1000, async () => {
