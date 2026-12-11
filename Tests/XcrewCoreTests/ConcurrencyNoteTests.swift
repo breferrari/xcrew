@@ -11,15 +11,15 @@ import XcrewTestSupport
         let project = Project.temporary()
         let home = project.root.appending(path: "home")
         var log = "SwiftCompile normal arm64 /p/Kit/Kit.swift (in target 'Kit' from project 'App')\n"
-        for line in stride(from: 1, through: diagnostics, by: 1) {
+        for line in 1..<(diagnostics + 1) {
             if line == 9 { log += "SwiftCompile normal arm64 /p/Feature/Feature.swift (in target 'Feature' from project 'App')\n" }
             let file = line <= 8 ? "/p/Kit/Kit.swift" : "/p/Feature/Feature.swift"
             let group = line % 3 == 0 ? "RegionIsolation::SendingRisksDataRace" : "MutableGlobalVariable"
             log += "\(file):\(line):1: warning: diagnostic \(line) [#\(group)]\n"
         }
         project.write(log, to: "home/logs/build.log")
-        let warnings = stride(from: 1, through: listed, by: 1).map { "  ⚠ diagnostic \($0)\n    /p/Kit/Kit.swift:\($0)\n" }.joined(separator: "\n")
-        let listedJSON = stride(from: 1, through: listed, by: 1).map { #"{"message":"diagnostic \#($0)","location":"/p/Kit/Kit.swift:\#($0)"}"# }.joined(separator: ",")
+        let warnings = (1..<(listed + 1)).map { "  ⚠ diagnostic \($0)\n    /p/Kit/Kit.swift:\($0)\n" }.joined(separator: "\n")
+        let listedJSON = (1..<(listed + 1)).map { #"{"message":"diagnostic \#($0)","location":"/p/Kit/Kit.swift:\#($0)"}"# }.joined(separator: ",")
         // A passing run may answer in JSON, which names its log among its artifacts.
         let text = json
             ? #"{"schema":"mobilebuildmcp.output.build-result","schemaVersion":"3","didError":false,"error":null,"data":{"summary":{"status":"SUCCEEDED","durationMs":3400},"artifacts":{"buildLogPath":"~/logs/build.log"},"diagnostics":{"warnings":[\#(listedJSON)],"errors":[]}}}"#
@@ -44,7 +44,7 @@ import XcrewTestSupport
         #expect(await report(listed: 12, diagnostics: 12, json: true).concurrency?.count == 12)
     }
 
-    /// One concurrency diagnostic is noted as many are: no count is set for the note.
+    /// A log with one concurrency diagnostic gives the note, in the singular.
     @Test func aBuildWithOneGivesItsCount() async {
         let summary = await report(listed: 12, diagnostics: 1).concurrency
         #expect(summary?.note == "xcrew: this build's log has 1 Swift concurrency diagnostic in 1 module; `xcrew concurrency` lists them by compiler group and module.", "\(summary?.note ?? "")")
