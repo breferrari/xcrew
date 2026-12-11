@@ -103,3 +103,10 @@ test('a red\'s long first line goes to the CLI whole, without the lines below it
   expect(first.length).toBeGreaterThan(140)
   expect(sent.ledger?.[0]?.red.message).toBe(first)
 })
+
+test('a red written with Windows line endings goes to the CLI without the carriage return', async ($, on) => {
+  const seen = session(on, BLOCK, [], { ledger: { entries: [{ ...ENTRY, red: { ...ENTRY.red, message: 'XCTAssertTrue failed\r\nsecond line' } }], updated: NOW - 60_000 } })
+  await ask($)
+  const sent = JSON.parse(seen.calls.find(call => call.args[0] === 'evidence')?.stdin ?? '{}') as { ledger?: { red: { message: string } }[] }
+  expect(sent.ledger?.[0]?.red.message).toBe('XCTAssertTrue failed')
+})

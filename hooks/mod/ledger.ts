@@ -262,7 +262,8 @@ function count(tests: number): string {
  * the store keeps the message whole and the pane shows it whole.
  */
 export function shownMessage(message: string): string {
-  return message.split('\n')[0] ?? ''
+  const line = message.split('\n')[0] ?? ''
+  return line.endsWith('\r') ? line.slice(0, -1) : line
 }
 
 /** The tool Claude reads the ledger through, behind ToolSearch as an MCP server's tool is, so it costs a session nothing until searched. */
