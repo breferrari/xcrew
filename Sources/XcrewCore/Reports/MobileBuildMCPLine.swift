@@ -64,7 +64,7 @@ enum MobileBuildMCPLine {
     /// source line, `3 | func log(error: String)`, which MobileBuildMCP lists as an error when its code holds `error: `
     /// (docs/findings.md, *An excerpt line listed as an error*). Either may be padded.
     static func isExcerpt(_ entry: String) -> Bool {
-        entry.prefixMatch(of: #/\s*(?:\d+ \| |\|)/#) != nil
+        CompilerExcerpt.isLine(entry[...])
     }
 
     /// `Suite / test(): message`, the part of a failing test's line after its `✗`. A Swift Testing test is named by its

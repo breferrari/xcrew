@@ -4,11 +4,13 @@ import Foundation
 public enum BuildLog {
     /// Each `error:` the log holds: its message, the `file:line` before it when there is one, and the indented lines under
     /// it. A compiler writes `<file>:<line>[:<column>]: [fatal ]error: <message>`, and the file may hold spaces; a line
-    /// without one, such as `xcodebuild: error: …`, takes what follows its last `error: `.
+    /// without one, such as `xcodebuild: error: …`, takes what follows its last `error: `. The compiler's excerpt under an
+    /// error is part of it: its caret line repeats the message, and is no second error.
     public static func errors(in log: String) -> [ReportedError] {
         let lines = log.split(separator: "\n", omittingEmptySubsequences: false)
         return lines.indices.compactMap { index in
             let line = lines[index]
+            guard line.contains("error: "), !CompilerExcerpt.isLine(line) else { return nil }
             let located = line.firstMatch(of: #/^(.+?):(\d+)(?::\d+)?: (?:fatal )?error: (.*)$/#)
             guard let message = located.map({ $0.3 }) ?? line.ranges(of: "error: ").last.map({ line[$0.upperBound...] }) else { return nil }
             let detail = lines[(index + 1)...].prefix { $0.first == " " || $0.first == "\t" }
