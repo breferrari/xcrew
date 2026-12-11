@@ -39,10 +39,10 @@ export function segments(run: BandRun, now: number, columns?: number): Segment[]
   return fit([...outcomeSegments(run, now), ...pointer(run.ended), ...(run.target ? piece(run.target) : []), ...by(run.by)], columns)
 }
 
-/** The pieces cut to `columns` by those that can run long, in their `cut` order, each ending at a word with `…`
- * inside its `opening` and `closing`. A subagent's words with none left go with their separator; an outcome keeps the
- * `…`. What still doesn't fit is left to the band's own cut at its width. No width known, or room to spare, leaves them
- * whole. */
+/** The pieces cut to `columns` by those that can run long, in their `cut` order, each ending with `…` inside its
+ * `opening` and `closing`, no space before it; one with nothing left goes with its separator, so where the failures
+ * are and the target keep the room. What still doesn't fit is left to the band's own cut at its width. No width
+ * known, or room to spare, leaves them whole. */
 function fit(parts: Segment[], columns: number | undefined): Segment[] {
   if (columns === undefined) return parts
   let fitted = parts
@@ -55,9 +55,7 @@ function fit(parts: Segment[], columns: number | undefined): Segment[] {
     const { opening = '', closing = '' } = long
     const body = [...long.text].slice([...opening].length, [...long.text].length - [...closing].length)
     const kept = body.slice(0, Math.max(0, body.length - over - 1)).join('').trimEnd()
-    fitted = kept || long.cut === 2
-      ? fitted.with(index, { ...long, text: `${opening}${kept}…${closing}` })
-      : fitted.filter((_, at) => at !== index && at !== index - 1)
+    fitted = kept ? fitted.with(index, { ...long, text: `${opening}${kept}…${closing}` }) : fitted.filter((_, at) => at !== index && at !== index - 1)
   }
   return fitted
 }
@@ -65,7 +63,9 @@ function fit(parts: Segment[], columns: number | undefined): Segment[] {
 /** Which subagent started the run, by its own description, quoted since the words are the agent's: last, so a narrow
  * terminal cuts it first. */
 function by(description: string | undefined): Segment[] {
-  return description ? [SEPARATOR, { ...segment(`by "${description}"`), cut: 1, opening: 'by "', closing: '"' }] : []
+  const opening = 'by "'
+  const closing = '"'
+  return description ? [SEPARATOR, { ...segment(`${opening}${description}${closing}`), cut: 1, opening, closing }] : []
 }
 
 /** The run alone: going, with its time, gauge and phase, or ended, with its outcome. */

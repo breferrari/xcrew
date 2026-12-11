@@ -579,8 +579,8 @@ test('a subagent\'s words are cut inside their quotes, and go whole when none fi
   for (const columns of [100, 101, 102, 103]) expect(segments(run, 50_000, columns).map(segment => segment.text).join('')).toBe(whole)
 })
 
-test('a cut outcome ends at its last word, and one with no room left still shows it was cut', () => {
+test('a cut outcome leaves no space before its …, and one with no room left goes with its separator', () => {
   const run = { tool: 'BuildProject', target: 'App on iPhone 18 | Unit', startedAt: 0, ended: { at: 50_000, elapsed: 50_000, ok: false, detail: 'Foo.swift:3 cannot convert', hasFailures: true } }
   expect(segments(run, 50_000, 81).map(segment => segment.text).join('')).toBe('✗ BuildProject · 0:50 · Foo.swift:3… · /xcrew failures · App on iPhone 18 | Unit')
-  expect(segments(run, 50_000, 68).map(segment => segment.text).join('')).toBe('✗ BuildProject · 0:50 · … · /xcrew failures · App on iPhone 18 | Unit')
+  expect(segments(run, 50_000, 68).map(segment => segment.text).join('')).toBe('✗ BuildProject · 0:50 · /xcrew failures · App on iPhone 18 | Unit')
 })
