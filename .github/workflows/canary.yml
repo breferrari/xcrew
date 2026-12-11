@@ -60,10 +60,12 @@ jobs:
         env:
           XCREW_TESTBED: ${{ github.workspace }}/xcrew-testbed
           XCREW_ASSETS: ${{ github.workspace }}/xcrew-assets
-      - name: Plugin validation and mod tests
+      - name: Plugin validation, mod tests and the mod's types
         run: |
           claude plugin validate .
           claude plugin test .
+          scripts/api-types.sh
+          scripts/typecheck.sh
       - name: xcrew reads back a result Claude Code saved to a file
         run: |
           scripts/saved-notice.sh "$(readlink -f "$(command -v claude)")" 2> "$RUNNER_TEMP/reasons" || { cat "$RUNNER_TEMP/reasons" >&2; exit 1; }
