@@ -30,8 +30,9 @@ struct DirectoryRule {
 
     /// Each use of `$` or `on` in `source` that the rule refuses, and each parameter that takes the API under another name.
     /// The helpers named in `helpers` still take `$` while the mod moves off that shape: each takes it as a parameter,
-    /// and `$` may go whole to one in a plain call with nothing chained on what it returns, as the directory read the
-    /// mod before it named a `$` passed inside a closure.
+    /// and `$` may go whole to one with nothing chained on what it returns, as the directory read the mod before it
+    /// named a `$` passed inside a closure. Passed inside a closure, the shape it named, it's still let through until
+    /// the helper moves: the allowance is the gap, and it closes when the list is empty.
     static func breaches(in written: String, allowing helpers: Set<String> = []) -> [Breach] {
         let source = written.replacingOccurrences(of: "\r\n", with: "\n")
         let text = blanked(source)
@@ -160,12 +161,12 @@ struct DirectoryRule {
     }
 
     /// Where a hook or a function takes the mods API under a name other than `$`: a parameter typed `EngineInterface`
-    /// (a type of one of its parts by its key, `EngineInterface['clock']['now']`, is a part's, not the API's),
+    /// (a type of one of its parts, `EngineInterface['clock']['now']`, is a part's, not the API's; an array of it isn't),
     /// or the first parameter of a registration's hook, or of the `.catch` handler chained on it, that's another name
     /// or destructured; and a registration whose end can't be found.
     static func misnamedAPI(in text: String) -> [Int] {
         let code = Array(text)
-        let typed = text.matches(of: /([A-Za-z_$][\w$]*|\})\s*\??\s*:\s*(?:Core)?EngineInterface\b(?!\s*\[\s*['"])/).filter { $0.1 != "$" }
+        let typed = text.matches(of: /([A-Za-z_$][\w$]*|\})\s*\??\s*:\s*(?:Core)?EngineInterface\b(?!\s*\[\s*[^\]\s])/).filter { $0.1 != "$" }
             .map { text.distance(from: text.startIndex, to: $0.range.lowerBound) }
         let misnamed = handlers(in: text).filter { handler in
             if code[handler] == "(" && window(code, before: handler).hasSuffix("on") { return true }

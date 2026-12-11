@@ -1923,12 +1923,12 @@ import XcrewTestSupport
             let breaches = DirectoryRule.breaches(in: source.text, allowing: source.name == "register.ts" ? Self.stillTakingTheAPI : [])
             #expect(breaches.isEmpty, "\(source.name): \(breaches)")
         }
-        // Each name allowed is still a function of the hooks module that takes `$`, and the list grows no longer: each
-        // pull request that moves helpers off `$` lowers the bound.
+        // Each name allowed is still a function of the hooks module that takes `$`, and the list holds as many as this
+        // says: a pull request that moves helpers off `$` lowers it, and one that adds a name has to raise it.
         let register = try #require(sources.first { $0.name == "register.ts" }).text
         let taking = Set(register.matches(of: /(?m)^(?:export )?(?:async )?function (\w+)\(\$/).map { String($0.1) })
         #expect(Self.stillTakingTheAPI.subtracting(["read", "update"]).subtracting(taking).isEmpty)
-        #expect(Self.stillTakingTheAPI.count <= 56)
+        #expect(Self.stillTakingTheAPI.count == 54)
     }
 
     /// Reading named fields of a server's JSON answer is fine where the mod keeps what it learns; parsing text isn't.
@@ -1982,24 +1982,29 @@ import XcrewTestSupport
         #expect(register.matches(of: /spawn:\s*(\w+)\s*=>\s*\$\.process\.spawn\(\s*\1\s*\)/).count == spawns)
         let start = try #require(register.firstMatch(of: /(?ms)^async function start\(.*?^}/))
         // Every call of a spawn, as a name or a member, other than the one a closure makes on `$`.
-        let called = register.ranges(of: "spawn(").filter { call in
-            let before = register[..<call.lowerBound]
-            return !before.hasSuffix("$.process.") && !(before.last.map { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "$" } ?? false)
+        let called = register.matches(of: /(\$\.process\.)?spawn\s*(?:\?\.)?\(/).filter { call in
+            let before = register[..<call.range.lowerBound].last
+            return call.1 == nil && !(before.map { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "$" } ?? false)
         }
-        #expect(!called.isEmpty && called.allSatisfy { start.range.contains($0.lowerBound) }, "spawn called outside start")
+        #expect(!called.isEmpty && called.allSatisfy { start.range.contains($0.range.lowerBound) }, "spawn called outside start")
         // Every call of start names its program: the shim, or the build the shim names.
-        let starts = register.matches(of: /(?:^|[^\w$.])start\(/).count - 1
-        let programs = register.matches(of: /(?:^|[^\w$.])start\(\{[^}]*\},\s*([^,]+),/).map { String($0.1) }
+        let starts = register.matches(of: /(?:^|[^\w$.])start\s*(?:\?\.)?\(/).count - register.matches(of: /function\s+start\s*\(/).count
+        let programs = register.matches(of: /(?:^|[^\w$.])start\s*(?:\?\.)?\(\s*\{[^}]*\},\s*([^,]+),/).map { String($0.1) }
         #expect(programs.count == starts && Set(programs) == ["shimPath(root)", "binary"])
         #expect(register.contains(/const binary = await quietly\(\(\) => build\(/))
     }
 
-    /// A hook's closure for a value reaches that value and no other: each `getX` and `setX` names the const `X` refers to.
+    /// A hook's closure for a value reaches that value and no other: each `getX` and `setX` names the const `X` refers to,
+    /// `getWroteConfig` `WROTE_CONFIG`.
     @Test func eachStateClosureNamesItsOwnValue() throws {
         let register = DirectoryRule.blanked(try #require(try Self.sources().first { $0.name == "register.ts" }).text)
-        let closures = register.matches(of: /(?:get|set)(Build|Problems):[^\n]*?\$\.state\.(?:get|set)\(\s*(\w+)/)
-        #expect(!closures.isEmpty)
-        for closure in closures { #expect(String(closure.2) == closure.1.uppercased(), "\(closure.output.0)") }
+        let keys = register.matches(of: /(?:get|set)[A-Z]\w*:\s*\([^)]*\)\s*=>\s*\$\.state\./).count
+        let closures = register.matches(of: /(?:get|set)([A-Z]\w*):\s*\([^)]*\)\s*=>\s*\$\.state\.(?:get|set)\(\s*(\w+)/)
+        #expect(!closures.isEmpty && closures.count == keys)
+        for closure in closures {
+            let constant = String(closure.1).enumerated().map { $0.offset > 0 && $0.element.isUppercase ? "_\($0.element)" : "\($0.element)" }.joined().uppercased()
+            #expect(String(closure.2) == constant, "\(closure.output.0)")
+        }
     }
 
     @Test func onlyToolNamesAreMatchedByPattern() throws {
