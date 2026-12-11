@@ -338,14 +338,25 @@ test('a config MobileBuildMCP hasn\'t loaded outranks a failure, and stays past 
   await ui.unmount()
 })
 
-test('rules from an earlier xcrew outrank a failure, and stay past two minutes', async ($, on) => {
-  const { clock } = sessionWith(on, [NOT_APPROVED, OLD_RULES])
+test('a failing check comes before rules from an earlier xcrew, which never hide it behind one more', async ($, on) => {
+  const { clock } = sessionWith(on, [OLD_RULES, NOT_APPROVED])
+  await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await clock.advance(3 * 60_000)
+  expect(await ui.find({ type: 'Text', text: /isn't approved/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^\(\+1 more\)$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /restart Claude Code to load 0\.21\.0's/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('rules from an earlier xcrew stay past two minutes, and come before a warning', async ($, on) => {
+  const { clock } = sessionWith(on, [PIN, OLD_RULES])
   await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
   await clock.settle()
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   await clock.advance(3 * 60_000)
   expect(await ui.find({ type: 'Text', text: /restart Claude Code to load 0\.21\.0's/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /isn't approved/ })).toBeUndefined()
   await ui.unmount()
 })
 

@@ -6,7 +6,8 @@ import type { Problem } from './cli'
  * nothing. The doctor lists them worst first, and reports nothing outside an Apple-platform project.
  */
 export function mostSerious(found: Problem[]): BandProblems | null {
-  const first = found.find(asksForRestart) ?? found.find(staysUntilDone) ?? found[0]
+  // A failing check comes before rules from an earlier xcrew, which a restart settles and the failure's fix doesn't.
+  const first = found.find(asksForRestart) ?? found.find(problem => problem.status === 'fail') ?? found.find(staysUntilDone) ?? found[0]
   if (!first) return null
   return { isFailure: first.status === 'fail', message: first.message, more: found.length - 1, ...(asksForRestart(first) ? { isRestart: true } : {}) }
 }
@@ -23,8 +24,8 @@ function asksForRestart(problem: Problem): boolean {
   return problem.id === RESTART_CHECK
 }
 
-/** A restart asked for stays until done. One for an earlier xcrew's rules leads the problems, but not a finished run's
- * outcome, which those rules don't change. */
+/** A restart asked for stays until done. One for an earlier xcrew's rules comes after any failing check, and gives way to
+ * a finished run's outcome, which those rules don't change. */
 function staysUntilDone(problem: Problem): boolean {
   return asksForRestart(problem) || problem.id === BRIEFING_CHECK
 }
