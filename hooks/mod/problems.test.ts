@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On, SessionMessage } from 'claude-code'
-import type { Problem } from './cli'
+import type { Problem, Report } from './cli'
 import { RESTART_CHECK } from './problems'
 import { runCommand, stubCli, submitPrompt } from './testing'
 
@@ -17,7 +17,7 @@ const OLD_RULES: Problem = { status: 'warn', id: 'xcrew/briefing-current', messa
 const NOT_APPROVED: Problem = { status: 'fail', id: 'xcode-mcp/claude-approved', message: "Claude Code isn't approved in Xcode: call XcodeOpenWorkspace and approve it" }
 
 /** Stands for the engine: the doctor prints `problems` whenever asked, and the band draws nothing of its own. */
-function sessionWith(on: On, problems: Problem[], doctorFails = () => false) {
+function sessionWith(on: On, problems: Problem[], doctorFails = () => false, reports?: Partial<Report>[]) {
   const clock = mock.clock(on)
   mock.store(on)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -26,7 +26,7 @@ function sessionWith(on: On, problems: Problem[], doctorFails = () => false) {
   on('session.surfaces', () => ({ value: ['terminal'] }))
   on('ui.invalidate', () => ({ value: undefined }))
   on('ui.status', () => ({ value: undefined }))
-  const calls = stubCli(on, { problems, doctorFails })
+  const calls = stubCli(on, { problems, doctorFails, ...(reports ? { reports } : {}) })
   on('ui.render', ($, e) => {
     const { Text } = $.ui.resolve(e)
     return Text({ children: ['engine'] })
@@ -71,15 +71,21 @@ test('with nothing wrong the band stays as it was', async ($, on) => {
   await ui.unmount()
 })
 
-test('while a run shows, it outranks a problem', async ($, on) => {
-  const { clock } = sessionWith(on, [PIN])
+/** A finished run and the doctor each have their line, as the other worktrees' runs do: neither hides the other. */
+test('a failing check found after a failed run shows on its own line, and the run stays', async ($, on) => {
+  const problems: Problem[] = []
+  const { clock } = sessionWith(on, problems, () => false, [{ ok: false, detail: 'App.swift:3 Cannot find Foo in scope' }])
   await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
   await clock.settle()
   await $.tool.call({ tool: 'mcp__xcode__BuildProject' } as never)
-  await clock.advance(60_000)
+  await clock.settle()
+  problems.push(NOT_APPROVED)
+  await runCommand($, 'xcrew', 'doctor')
+  await clock.settle()
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: '⚠' })).toBeUndefined()
+  expect((await ui.find({ type: 'Text', text: '✗' }))?.props.color).toBe('error')
+  expect(await ui.find({ type: 'Text', text: /isn't approved/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -371,14 +377,15 @@ test('the restart outranks a finished run', async ($, on) => {
   await ui.unmount()
 })
 
-test('rules from an earlier xcrew give way to a finished run, which a build can act on', async ($, on) => {
+test('rules from an earlier xcrew show below a finished run, which a build can act on', async ($, on) => {
   const { clock } = sessionWith(on, [OLD_RULES])
   await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
   await clock.settle()
   await $.tool.call({ tool: 'mcp__xcode__BuildProject' } as never)
   await clock.settle()
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /restart Claude Code/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /BuildProject/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /restart Claude Code/ })).toBeDefined()
   await ui.unmount()
 })
 

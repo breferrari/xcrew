@@ -625,7 +625,10 @@ export const register: Register = on => {
     if (run && !run.ended) return withElsewhere(runTree(elements, run, now))
     const problems = await readValue(reach.problemsValue, problemsState.initial)
     if (problems?.isRestart) return withElsewhere(problemsTree(elements, problems))
-    if (run) return withElsewhere(runTree(elements, await withListedFailures(reach, run), now))
+    // A finished run stays until it's seen or acted on, so the doctor's line goes below it rather than waiting behind it.
+    const finished = run ? runTree(elements, await withListedFailures(reach, run), now) : undefined
+    if (finished && problems) return withElsewhere(elements.Box({ flexDirection: 'column', children: [finished, problemsTree(elements, problems)] }))
+    if (finished) return withElsewhere(finished)
     if (problems) return withElsewhere(problemsTree(elements, problems))
     return elsewhere ? elsewhereTree(elements, elsewhere.runs) : next(e)
   })

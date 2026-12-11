@@ -806,7 +806,7 @@ A finished run stays above the prompt until an event says it has been seen or ac
 
 - **A pass asks for nothing**, so it goes at the next prompt you send at the terminal: `prompt.submit` with origin `composer`, which the mod API's types describe as "The user's own gesture at the terminal, as the engine stamped it … Enter at the prompt, typed or queued" (Claude Code 2.1.345, read December 11, 2026). The band is drawn above that prompt, so a prompt sent is a look. A prompt that isn't yours, as a background task's notification, a scheduled one or another session's message, leaves it. A submit fires at Enter, even typed while a turn ran, so it clears only a run that had ended by then.
 - **A failure asks for action**, so it stays through prompts and time until the next run takes the band, `/xcrew failures` or `/xcrew close`.
-- **What it costs.** A failure left standing keeps the band from a warning the doctor finds meanwhile, until the run is replaced or closed; a restart the doctor asks for still outranks it.
+- **Nothing waits behind it.** A run that stays this long would hide what the doctor finds meanwhile, so the doctor's line draws on a line of its own below a finished run, as the other worktrees' runs do. A restart for a config MobileBuildMCP hasn't loaded still takes the band.
 
 ## Failed reads
 
