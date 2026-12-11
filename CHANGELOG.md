@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A failed test run moved to the background whose result Claude Code cut now counts the warnings it leaves out from MobileBuildMCP's total, not only the ones listed before the cut, and names the run's build log by its path, as the same run's result in the foreground does.
+
 ## 0.20.1 — 2026-12-10
 
 - Session defaults MobileBuildMCP saves into its config, such as a worktree's simulator, no longer make xcrew treat the config as edited: setup rewrites the config without `--force`, keeps your active profile, and keeps the old config as a backup beside it, the doctor stops suggesting `--force`, and a worktree still gets simulators of its own. A change to the tool groups or other server settings is still kept as yours, as is any change to a config last written by xcrew 0.12 or earlier, until setup writes it again.

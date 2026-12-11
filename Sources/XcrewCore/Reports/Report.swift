@@ -258,7 +258,7 @@ public struct Report: Sendable, Equatable {
             let given = ToolOutput(text: text, server: server, isError: output.isError)
             if !(output.isError && given.isNotTheServers) {
                 let logged = kind == .test && unfolded != nil && given.xcresultPath == nil ? log.flatMap { RunLog.resultBundle(in: RunLog.text(ofLogAt: $0)) } : nil
-                var read = await make(kind: kind, output: given, repeated: repeated, listsPassed: listsPassed, project: project, machine: machine, bundle: logged)
+                var read = await make(kind: kind, output: given, repeated: repeated, listsPassed: listsPassed, project: project, machine: machine, bundle: logged, log: log)
                 if !read.reading.isUnread {
                     if let shorter = read.result ?? unfolded { read.result = notification.replacingResult(with: shorter) }
                     return read
@@ -270,8 +270,9 @@ public struct Report: Sendable, Equatable {
     }
 
     /// A result Claude Code saved to a file is read back from it. A test run's result bundle is the one its text names,
-    /// else `logged`, the one its log names, for a text that names none, as one cut before it.
-    public static func make(kind: Kind, output: ToolOutput, repeated: Bool = false, listsPassed: Bool = false, project: Project? = nil, machine: Machine, bundle logged: String? = nil) async -> Report {
+    /// else `logged`, the one its log names, for a text that names none, as one cut before it; the run's build log is the
+    /// one its text names, else `log`.
+    public static func make(kind: Kind, output: ToolOutput, repeated: Bool = false, listsPassed: Bool = false, project: Project? = nil, machine: Machine, bundle logged: String? = nil, log: String? = nil) async -> Report {
         let (home, runner) = (machine.home.path, machine.runner)
         let saved = savedPath(output.text)
         let read = saved.flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }.map { ToolOutput(text: $0, server: output.server, isError: output.isError) } ?? output
@@ -334,7 +335,7 @@ public struct Report: Sendable, Equatable {
         // Only the warnings in lines this branch changed are listed, Claude's to fix; the rest are counted, with where the
         // full list is: the saved result, else the run's build log. Without the branch's changes, every one stays.
         let changedWarnings = await inChanged
-        if let changedWarnings, let kept = read.keepingWarnings(Set(changedWarnings), pointer: saved ?? read.buildLog(home: home) ?? "the run's build log") {
+        if let changedWarnings, let kept = read.keepingWarnings(Set(changedWarnings), pointer: saved ?? read.buildLog(home: home) ?? log ?? "the run's build log") {
             (final, edited) = (kept, true)
         }
         if let collapsed = final.collapsingWarnings() { (final, edited) = (collapsed, true) }

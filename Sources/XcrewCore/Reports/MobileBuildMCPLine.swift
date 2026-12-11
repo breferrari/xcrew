@@ -225,4 +225,9 @@ enum MobileBuildMCPLine {
     static func errorCount(in line: String) -> (range: Range<String.Index>, count: Int)? {
         line.firstMatch(of: #/^Errors \((\d+)\):/#).flatMap { match in Int(match.1).map { (match.range, $0) } }
     }
+
+    /// `Warnings (305):`, the Warnings section's heading, with the count of the warnings it lists.
+    static func warningsCount(_ line: String) -> Int? {
+        line.firstMatch(of: #/^Warnings \((\d+)\):/#).flatMap { Int($0.1) }
+    }
 }

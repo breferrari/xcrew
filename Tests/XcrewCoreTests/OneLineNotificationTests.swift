@@ -37,6 +37,46 @@ struct OneLineNotificationTests {
         #expect(result.count < Self.notification.count / 4, "\(result.count) of \(Self.notification.count) characters")
     }
 
+    /// The notification's report, its warnings all outside the lines the branch changed, with `log` as the run's log.
+    static func result(of notification: String, log: String? = nil) async throws -> String {
+        let (project, home) = try OutsideSchemeTests.setting(log: false)
+        let runner = FakeRunner(responses: FakeRunner.branch(at: project.root, changed: ["Sources/Other.swift"], diffed: [], diff: ""))
+        let report = await Report.make(kind: .test, notification: notification, log: log, server: .mobileBuildMCP, home: home, runner: runner, project: project)
+        return try #require(report.result)
+    }
+
+    /// The text cut before most of its 289 warnings counts the 289 its heading gives, not the few listed before the cut
+    /// (#571: a field run's said 39 of 305).
+    @Test func aCutNotificationCountsItsWarningsFromTheHeading() async throws {
+        let result = try await Self.result(of: Self.notification)
+        #expect(result.contains("  (289 warnings outside the lines this branch changed left out; the full list is in "), "\(result)")
+    }
+
+    /// The cut took MobileBuildMCP's line naming the log; the log the run was found by is named in its place.
+    @Test func aCutNotificationNamesTheLogItWasGiven() async throws {
+        let log = FileManager.default.temporaryDirectory.appending(path: "xcrew-cut-\(UUID().uuidString).log")
+        defer { try? FileManager.default.removeItem(at: log) }
+        try "xcodebuild: error: Failed to build workspace App with scheme App.: \(OutsideSchemeTests.refusal)\n".write(to: log, atomically: true, encoding: .utf8)
+        let result = try await Self.result(of: Self.notification, log: log.path)
+        #expect(result.contains("left out; the full list is in \(log.path))"), "\(result)")
+    }
+
+    /// With its heading cut away, the warnings are counted as listed: nothing gives more.
+    @Test func aTextWithoutAWarningsHeadingCountsItsListedWarnings() async throws {
+        let listed = (1...3).map { "⚠ 'old\($0)()' is deprecated: use new() instead [#DeprecatedDeclaration] /work/app/Modules/Kit/Sources/File\($0).swift:99" }
+        let body = "🧪 Test Errors (1): ✗ Failed to build workspace App with scheme App.: \(OutsideSchemeTests.refusal) " + listed.joined(separator: " ")
+        let result = try await Self.result(of: Self.notification.replacingOccurrences(of: Self.body, with: body))
+        #expect(result.contains("  (3 warnings outside the lines this branch changed left out; "), "\(result)")
+    }
+
+    /// A heading that counts fewer than it lists, which MobileBuildMCP 2.7.1 never writes, counts the list.
+    @Test func aHeadingSmallerThanItsListCountsTheList() async throws {
+        let listed = (1...3).map { "⚠ 'old\($0)()' is deprecated: use new() instead [#DeprecatedDeclaration] /work/app/Modules/Kit/Sources/File\($0).swift:99" }
+        let body = "🧪 Test Errors (1): ✗ Failed to build workspace App with scheme App.: \(OutsideSchemeTests.refusal) Warnings (1): " + listed.joined(separator: " ")
+        let result = try await Self.result(of: Self.notification.replacingOccurrences(of: Self.body, with: body))
+        #expect(result.contains("  (3 warnings outside the lines this branch changed left out; "), "\(result)")
+    }
+
     /// An error's place is the path at its end, spaces and all, and nothing else: a message ending in a version or a
     /// file's name keeps it.
     @Test func aPlaceIsTheWholePathAtTheEnd() {
@@ -105,6 +145,18 @@ struct OneLineTextTests {
             #expect(read.summary.ok == original.summary.ok && read.summary.detail == original.summary.detail, "\(name)")
             #expect(read.failures.map(\.title) == original.failures.map(\.title), "\(name)")
             #expect(read.warnings.count == original.warnings.count, "\(name)")
+        }
+    }
+
+    /// MobileBuildMCP's `Warnings (N):` counts the warnings it lists, which a cut result's left-out count rests on
+    /// (docs/findings.md, *A call moved to the background*).
+    @Test func eachCapturesWarningsHeadingCountsItsList() {
+        let headed = Self.texts.compactMap { capture in
+            capture.text.split(separator: "\n").lazy.compactMap { MobileBuildMCPLine.warningsCount(String($0)) }.first.map { (capture.name, $0, MobileText(capture.text).warnings.count) }
+        }
+        #expect(headed.count > 3, "\(headed.map(\.0))")
+        for (name, heading, listed) in headed {
+            #expect(heading == listed, "\(name)")
         }
     }
 

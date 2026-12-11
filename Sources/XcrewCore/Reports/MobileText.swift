@@ -500,7 +500,8 @@ struct MobileText: Sendable {
 
     /// The text with only the warnings `keep` holds, each with its location line, and one line in their section saying
     /// how many it left out, under a heading that then counts the warnings it lists, or with no heading after the run's
-    /// header; nil when it leaves none out.
+    /// header; nil when it leaves none out. MobileBuildMCP's heading counts every warning it lists, so a text cut before
+    /// the end of its list leaves out the heading's count less those kept; no list is longer than its heading says.
     func keepingWarnings(_ keep: (RepeatedWarnings.Warning) -> Bool, leftOut: (Int) -> String) -> MobileText? {
         let all = warnings
         var kept: [Line] = []
@@ -527,10 +528,11 @@ struct MobileText: Sendable {
         }
         guard dropped > 0 else { return nil }
         let heading = kept.firstIndex { $0.text.hasPrefix("Warnings (") }
+        let total = heading.flatMap { MobileBuildMCPLine.warningsCount(kept[$0].text) } ?? all.count
         if let heading { kept[heading] = Line("Warnings (\(all.count - dropped)):") }
         let anchor = heading ?? kept.firstIndex { !$0.isBlank && $0.warning == nil } ?? 0
         let at = anchor + 1 < kept.count && kept[anchor + 1].isBlank ? anchor + 2 : anchor + 1
-        kept.insert(contentsOf: [Line("  " + leftOut(dropped)), Line("")], at: min(at, kept.count))
+        kept.insert(contentsOf: [Line("  " + leftOut(max(total - (all.count - dropped), dropped))), Line("")], at: min(at, kept.count))
         return MobileText(lines: kept)
     }
 
