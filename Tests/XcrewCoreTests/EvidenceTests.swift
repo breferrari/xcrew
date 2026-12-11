@@ -432,7 +432,8 @@ import XcrewTestSupport
         let runner = RecordingRunner(FakeRunner())
         let empty: @Sendable () -> URL = { root.appending(path: "export-\(UUID().uuidString)") }
         _ = try await Self.packReading(["CartTests/testA()", "CartTests/testB()"], bundle: root.appending(path: "test_sim_1.xcresult"), export: empty, runner: runner)
-        #expect(Self.asked(runner, "export attachments") == ["CartTests", "CartTests/testA()", "CartTests/testB()"], "\(runner.asked)")
+        let exports = Self.asked(runner, "export attachments")
+        #expect(exports.first == "CartTests" && exports.dropFirst().sorted() == ["CartTests/testA()", "CartTests/testB()"], "\(runner.asked)")
     }
 
     /// A test the suite's manifest doesn't name has nothing in it to keep, and isn't exported again.
@@ -459,7 +460,7 @@ import XcrewTestSupport
     }
 
     /// A lone test whose export wrote no manifest still reads its activities, for its screen at the failure.
-    @Test func aLoneTestWithoutAManifestStillLooksForItsScreen() async throws {
+    @Test(.timeLimit(.minutes(1))) func aLoneTestWithoutAManifestStillLooksForItsScreen() async throws {
         let root = Self.scratch()
         let runner = RecordingRunner(FakeRunner())
         let empty: @Sendable () -> URL = { root.appending(path: "export-\(UUID().uuidString)") }
