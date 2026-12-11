@@ -48,6 +48,16 @@ import XcrewTestSupport
         #expect(text?.contains("`Other`") == false)
     }
 
+    /// The briefing names the plans a run takes when none is named, the defaults; a scheme's other plan isn't one.
+    @Test func briefingLeavesOutAPlanThatIsntADefault() async {
+        let project = Project.temporary(containing: ["App.xcodeproj"])
+        project.write(#"<?xml version="1.0" encoding="UTF-8"?><Scheme><TestAction><TestPlans><TestPlanReference reference = "container:One.xctestplan" default = "YES"></TestPlanReference><TestPlanReference reference = "container:Devices.xctestplan"></TestPlanReference></TestPlans></TestAction></Scheme>"#, to: "App.xcodeproj/xcshareddata/xcschemes/AppUI.xcscheme")
+        project.write(#"{"configurations":[{"name":"Only"}],"testTargets":[],"version":1}"#, to: "One.xctestplan")
+        project.write(#"{"configurations":[{"name":"Small"},{"name":"Medium"},{"name":"Large"}],"testTargets":[],"version":1}"#, to: "Devices.xctestplan")
+        let text = await SessionBriefing(project: project, machine: Self.machine(project, version: "2.7.1")).text(routing: "rules\n")
+        #expect(text?.contains("Devices") == false, "\(text ?? "")")
+    }
+
     /// The Xcode MCP's `RunProject` runs Xcode's active scheme, so Claude starts knowing the one that launches the app,
     /// and in a generated project that a regenerate resets the selection.
     @Test(arguments: [true, false])
