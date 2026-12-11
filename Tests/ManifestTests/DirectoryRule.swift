@@ -7,7 +7,9 @@ import Foundation
 /// $.noun.method(...), with nothing wrapped around its parts: no parentheses, cast, "!", "?." or square brackets. [...]
 /// the directory reads that name as $ everywhere in a file that declares a hook." So `$` stands only as a hook's first
 /// parameter and in plain `$.noun.method(...)` calls with nothing chained on what they return; it goes to no function,
-/// and the API goes under no other name. It reads a module's source with its comments, strings and regular expressions
+/// and the API goes under no other name. Claude Code's docs (*Check what Claude Code reads from your mod*) are
+/// narrower, allowing `$` passed to a top-level function of the file and to `$.state`'s `read` and `update`; this is the
+/// portal's reading, the stricter, on purpose: only a scan tells which the portal applies, one use per scan. It reads a module's source with its comments, strings and regular expressions
 /// blanked, so only code is read, and lists each use that breaks it.
 struct DirectoryRule {
     /// A use the rule refuses: its line, counted from 1, and the line's code.
