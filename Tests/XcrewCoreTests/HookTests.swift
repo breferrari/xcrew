@@ -131,7 +131,7 @@ import XcrewTestSupport
         worktree.write("#!/bin/sh\n", to: "bin/mobilebuildmcp")
         runner.paths["mobilebuildmcp"] = worktree.root.appending(path: "bin/mobilebuildmcp").path
         let text = await SessionBriefing(project: worktree, machine: CheckContext.fake(runner, project: worktree).machine).text(routing: "rules\n") ?? ""
-        #expect(text.contains("- **xcrew:** \(Worktree.setupOffer)"), "\(text)")
+        #expect(text.contains("- **xcrew:** \(Worktree.setupOffer(CLICommand(on: CheckContext.fake().machine)))"), "\(text)")
         #expect(!text.contains(SessionBriefing.setupOffer), "\(text)")
     }
 
@@ -143,7 +143,7 @@ import XcrewTestSupport
         let worktree = Project.temporary(containing: ["App.xcodeproj"])
         var runner = FakeRunner()
         runner.linkWorktree(worktree, to: main)
-        #expect(await SessionBriefing.setupOffer(for: worktree, using: runner) == "This worktree has no MobileBuildMCP config yet; this session's start is copying the main checkout's in the background, with simulators of its own for those it names, and says what it wrote.")
+        #expect(await SessionBriefing.setupOffer(for: worktree, using: runner, cli: CLICommand(on: CheckContext.fake().machine)) == "This worktree has no MobileBuildMCP config yet; this session's start is copying the main checkout's in the background, with simulators of its own for those it names, and says what it wrote.")
     }
 
     /// A workspace and the project it lists can both ship a scheme of one name: it's named once, and the schemes sort
@@ -298,6 +298,27 @@ import XcrewTestSupport
         let project = Project.temporary(containing: [".git", "ios/Tuist.swift"])
         let text = await SessionBriefing(project: project, machine: CheckContext.fake(project: project).machine).text(routing: "rules\n")
         #expect(text?.hasPrefix("rules\n- **xcrew:** MobileBuildMCP isn't usable here (not installed") == true)
+    }
+
+    /// Claude's Bash tool has no plugin folder on its `PATH`, so the briefing names the CLI by its full path.
+    @Test func briefingNamesTheCLIByItsFullPath() async {
+        let project = Project.temporary(containing: [".git", "ios/Tuist.swift"])
+        let machine = CheckContext.fake(project: project, environment: ["CLAUDE_PLUGIN_ROOT": "/plugins/xcrew"]).machine
+        let text = await SessionBriefing(project: project, machine: machine).text(routing: "rules: run `{xcrew} doctor`\n") ?? ""
+        #expect(text.hasPrefix("rules: run `/plugins/xcrew/libexec/xcrew doctor`\n"), "\(text)")
+        #expect(text.contains("`/plugins/xcrew/libexec/xcrew doctor`"), "\(text)")
+        #expect(!text.contains("{xcrew}"), "\(text)")
+    }
+
+    @Test func briefingPointsAtThePlansListByTheCLIsFullPath() async {
+        let project = Project.temporary(containing: ["App.xcodeproj"])
+        for index in 1...6 {
+            project.writeScheme("S\(index)", plan: "P\(index).xctestplan")
+            project.write(#"{"configurations":[{"id":"1","name":"Light","options":{}},{"id":"2","name":"Dark","options":{}}],"defaultOptions":{},"testTargets":[],"version":1}"#, to: "P\(index).xctestplan")
+        }
+        let machine = Self.machine(project, version: "2.7.1").setting("CLAUDE_PLUGIN_ROOT", to: "/plugins/xcrew")
+        let text = await SessionBriefing(project: project, machine: machine).text(routing: "rules\n") ?? ""
+        #expect(text.contains("(`/plugins/xcrew/libexec/xcrew plans` lists"), "\(text)")
     }
 
     @Test func generatedProjectsCountBeforeTheirWorkspaceExists() async {

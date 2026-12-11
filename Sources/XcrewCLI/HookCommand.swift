@@ -32,7 +32,7 @@ struct HookCommand: Command {
             if let session = event.session { SessionStamp.remove(session, on: machine) }
         case .worktreeSetup:
             var said: [String] = []
-            let retry = "`\(Worktree.setupCommand)` tries again"
+            let retry = "`\(CLICommand(on: machine)(Worktree.setupArguments))` tries again"
             _ = await CLI.run(["setup", "--worktree", "--auto"], context: CheckContext(project: project, machine: machine), print: { said.append($0) }, printError: { said.append("xcrew: \($0); \(retry)") })
             if !said.isEmpty { invocation.print(HookReply(event: event, context: said.joined(separator: "\n")).json) }
         case .sessionStart:

@@ -108,7 +108,7 @@ import XcrewTestSupport
         main.write("schemaVersion: 1\nsessionDefaultsProfiles:\n  unit:\n    projectPath: './App.xcodeproj'\n    scheme: 'App'\nactiveSessionDefaultsProfile: unit\n", to: ".mobilebuildmcp/config.yaml")
         var linked = FakeRunner()
         linked.linkWorktree(project, to: main)
-        #expect(await ProjectConfigCheck().run(.fake(linked, project: project)) == .fail("no .mobilebuildmcp/config.yaml in this worktree: xcrew setup --worktree writes it from the main checkout's"))
+        #expect(await ProjectConfigCheck().run(.fake(linked, project: project)) == .fail("no .mobilebuildmcp/config.yaml in this worktree: /xcrew setup --worktree writes it from the main checkout's"))
         project.write(#"{"configuredPacks":["xcrew"],"mcsVersion":"2.0.0"}"#, to: ".claude/.mcs-project")
         #expect(await ProjectConfigCheck().run(.fake(project: project)) == .fail("no .mobilebuildmcp/config.yaml: run /xcrew:setup (or, with the mcs CLI, mcs sync)"))
     }
@@ -141,10 +141,10 @@ import XcrewTestSupport
         main.write("schemaVersion: 1\nsessionDefaultsProfiles:\n  unit:\n    workspacePath: './App.xcworkspace'\n    scheme: 'App'\nactiveSessionDefaultsProfile: unit\n", to: ".mobilebuildmcp/config.yaml")
         var linked = FakeRunner()
         linked.linkWorktree(project, to: main)
-        #expect(await ProjectConfigCheck().run(.fake(linked, project: project)) == .fail("no .mobilebuildmcp/config.yaml in this worktree: xcrew setup --worktree writes it from the main checkout's; \(ungenerated)"))
+        #expect(await ProjectConfigCheck().run(.fake(linked, project: project)) == .fail("no .mobilebuildmcp/config.yaml in this worktree: /xcrew setup --worktree writes it from the main checkout's; \(ungenerated)"))
         // Once generated, setup alone is said.
         project.write("", to: "App.xcworkspace/contents.xcworkspacedata")
-        #expect(await ProjectConfigCheck().run(.fake(linked, project: project)) == .fail("no .mobilebuildmcp/config.yaml in this worktree: xcrew setup --worktree writes it from the main checkout's"))
+        #expect(await ProjectConfigCheck().run(.fake(linked, project: project)) == .fail("no .mobilebuildmcp/config.yaml in this worktree: /xcrew setup --worktree writes it from the main checkout's"))
     }
 
     /// A module's own project below the manifests isn't the app's workspace: the project still isn't generated.

@@ -8,6 +8,12 @@ import XcrewTestSupport
 /// checks, prompts. These tests keep them in step, so a change in one place can't leave another
 /// install path silently stale.
 @Suite struct ManifestTests {
+    /// The CLI as the skills run it: by the path Claude Code fills in, since the Bash tool has no plugin folder on its `PATH`.
+    static let launcher = #""${CLAUDE_PLUGIN_ROOT}/libexec/xcrew""#
+
+    /// The CLI where no root is set, as the bare name: the texts read the same as before the launcher moved.
+    static let bareCLI = CLICommand(on: Machine(environment: [:], home: URL(fileURLWithPath: "/nonexistent-home"), runner: FakeRunner(), files: RootedFiles(roots: [])))
+
     static let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
     func text(_ path: String) throws -> String {
@@ -168,7 +174,7 @@ import XcrewTestSupport
     /// The failover note names only Xcode MCP tools the mod classifies, with the kind the note gives them.
     @Test(arguments: [("BuildProject", "build"), ("RunAllTests", "test")])
     func theFailoverNoteNamesToolsTheModKnows(tool: String, kind: String) throws {
-        #expect(SessionBriefing.failoverNote(reason: "").contains("`\(tool)`"))
+        #expect(SessionBriefing.failoverNote(reason: "", cli: Self.bareCLI).contains("`\(tool)`"))
         #expect(try text("hooks/mod/tools.test.ts").contains("['mcp__xcode__\(tool)', '\(kind)']"))
     }
 
@@ -358,14 +364,14 @@ import XcrewTestSupport
             try text("context/routing.md"),
             SessionBriefing.setupOffer,
             SessionBriefing.deviceHubNote("Xcode 27.2"),
-            SessionBriefing.failoverNote(reason: "it isn't installed"),
+            SessionBriefing.failoverNote(reason: "it isn't installed", cli: Self.bareCLI),
             String(loop),
             appScheme.briefingNote,
         ]
         let runNotes: [String] = [
             Report.noTestsNote,
             Report.noTestsInBundleNote,
-            Report.selectedNoneNote(discovered: 2, plan: nil),
+            Report.selectedNoneNote(discovered: 2, plan: nil, cli: Self.bareCLI),
             Report.listedOtherwise("passed"),
             FailureNotes.severalByThatName([TestID(xcresultID: "A/Inner/test()"), TestID(xcresultID: "B/Inner/test()")]),
             Report.reported(TestID(suite: "Inner", name: "test"), matching: [TestID(xcresultID: "A/Inner/test()"), TestID(xcresultID: "B/Inner/test()")]),
@@ -493,9 +499,9 @@ import XcrewTestSupport
     /// A worktree is set up with one command, in the briefing, the setup skill and the line above the prompt alike.
     @Test func aWorktreeIsSetUpWithOneCommandEverywhere() throws {
         let worktreeLine = try #require(try text("context/routing.md").split(separator: "\n").first { $0.contains("claude --worktree") })
-        #expect(worktreeLine.contains("`\(Worktree.setupCommand)`"), "\(worktreeLine)")
+        #expect(worktreeLine.contains("`\(SessionBriefing.launcherToken) \(Worktree.setupArguments)`"), "\(worktreeLine)")
         #expect(!worktreeLine.contains("/xcrew:setup"), "\(worktreeLine)")
-        #expect(try text("skills/setup/SKILL.md").contains("`\(Worktree.setupCommand)`"))
+        #expect(try text("skills/setup/SKILL.md").contains("`\(Self.launcher) \(Worktree.setupArguments)`"))
     }
 
     /// The routing rules send Claude to the affected tool before a full test run, by its name, with the guarantee it
@@ -513,7 +519,7 @@ import XcrewTestSupport
     @Test func theRoutingRulesSendAnotherCheckoutToItsOwnSessionAndNameTheCLI() throws {
         let routing = try text("context/routing.md")
         let checkout = try #require(routing.split(separator: "\n").first { $0.contains("claude --worktree <name>") }, "no line names a worktree's own session")
-        #expect(checkout.contains("`\(Worktree.setupCommand)`"), "\(checkout)")
+        #expect(checkout.contains("`\(SessionBriefing.launcherToken) \(Worktree.setupArguments)`"), "\(checkout)")
         let bash = try #require(routing.split(separator: "\n").first { $0.contains("through Bash") })
         #expect(bash.contains("`mobilebuildmcp`"), "\(bash)")
         #expect(bash.contains("no timing, ledger or line above the prompt"), "\(bash)")
@@ -545,9 +551,9 @@ import XcrewTestSupport
 
     /// What the briefing and the doctor offer a worktree is a form of setup that exists.
     @Test func aWorktreeIsOfferedTheSetupThatExists() {
-        #expect(Worktree.setupCommand == "xcrew \(SetupCommand().name) --worktree")
+        #expect(Worktree.setupArguments == "\(SetupCommand().name) --worktree")
         #expect(SetupCommand().flags.contains("worktree"))
-        #expect(Worktree.setupOffer.contains("`\(Worktree.setupCommand)`"))
+        #expect(Worktree.setupOffer(Self.bareCLI).contains("`xcrew \(Worktree.setupArguments)`"))
     }
 
     /// The failure notes' pointer to `look` names the tool the mod registers and the CLI's command, and the result bundle's
@@ -1222,7 +1228,7 @@ import XcrewTestSupport
         let step = try #require(try text("skills/setup/SKILL.md").split(separator: "\n").first { $0.contains("**Simulators:**") })
         #expect(step.contains("`list_sims`"))
         #expect(step.contains("`xcrun simctl create"))
-        #expect(step.contains("Pass only simulators that exist to `xcrew setup`"))
+        #expect(step.contains("Pass only simulators that exist to setup"))
     }
 
     /// The doctor flags a config that reaches the `xcode-ide` bridge by every bridge tool name the mod reads.
@@ -1388,7 +1394,7 @@ import XcrewTestSupport
         let skill = try text("skills/setup/SKILL.md")
         let answer = ProjectCommand.Answer(isGenerated: false, container: "A.xcworkspace", containerProblem: "why")
         let keys = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(answer)) as? [String: Any]).keys
-        #expect(skill.contains("`xcrew project --setup`"))
+        #expect(skill.contains("`\(Self.launcher) project --setup`"))
         for key in keys where key != "isGenerated" {
             #expect(skill.contains("`\(key)`"), "the skill doesn't name `\(key)`")
         }
@@ -1396,7 +1402,7 @@ import XcrewTestSupport
 
     /// The setup skill hands Claude a command line; an option `xcrew setup` doesn't declare would be refused.
     @Test func theSetupSkillPassesOnlyOptionsSetupDeclares() throws {
-        let line = try #require(try text("skills/setup/SKILL.md").firstMatch(of: /`xcrew setup [^`]*`/)?.0)
+        let line = try #require(try text("skills/setup/SKILL.md").firstMatch(of: /`"\$\{CLAUDE_PLUGIN_ROOT\}\/libexec\/xcrew" setup [^`]*`/)?.0)
         let options = Set(line.matches(of: /--([\w-]+)/).map { String($0.1) })
         #expect(!options.isEmpty)
         #expect(options.isSubset(of: SetupCommand().valuedOptions.union(SetupCommand().flags)), "\(options.subtracting(SetupCommand().valuedOptions).sorted())")

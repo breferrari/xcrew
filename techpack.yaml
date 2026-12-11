@@ -28,7 +28,6 @@ ignore:
   - skills/
   - context/
   - types/
-  - libexec/
 
 prompts:
   - key: PROJECT

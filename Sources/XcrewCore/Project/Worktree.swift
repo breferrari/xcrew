@@ -4,12 +4,14 @@ import Foundation
 /// to. Setup keeps `.mobilebuildmcp/` out of git, so a worktree starts without the main checkout's config
 /// (docs/findings.md, *Worktree sessions*).
 public enum Worktree {
-    /// The command that writes a worktree's config from its main checkout's.
-    public static let setupCommand = "xcrew setup --worktree"
+    /// The CLI's arguments that write a worktree's config from its main checkout's.
+    public static let setupArguments = "setup --worktree"
 
     /// Said at the start, and by the mod with the session's first MobileBuildMCP build or test, in a worktree that
     /// `takesMainConfig`: a fact and the setup that copies the main checkout's config, never an instruction.
-    public static let setupOffer = "This worktree has no MobileBuildMCP config of its own yet; `\(setupCommand)` writes one from the main checkout's."
+    public static func setupOffer(_ cli: CLICommand) -> String {
+        "This worktree has no MobileBuildMCP config of its own yet; `\(cli(setupArguments))` writes one from the main checkout's."
+    }
 
     /// Said where `setupOffer` would be when the main checkout's config is xcrew's and unedited, which the session's
     /// start copies on its own (`WorktreeAutoSetup`): a setup run beside it would make a second simulator.

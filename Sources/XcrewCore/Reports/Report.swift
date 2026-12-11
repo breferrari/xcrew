@@ -68,8 +68,8 @@ public struct Report: Sendable, Equatable {
 
     /// A run of no tests whose filter matched some, which MobileBuildMCP lists, with the plan of several configurations
     /// its scheme runs by default.
-    static func selectedNoneNote(discovered: Int, plan: TestPlans.Configured?) -> String {
-        "xcrew: this test run executed no tests, though it reports SUCCEEDED and its filter matched \(discovered == 1 ? "1 test" : "\(discovered) tests"), which MobileBuildMCP lists as discovered: the filter matched, and none executed." + (plan.map { " " + $0.sentence } ?? "")
+    static func selectedNoneNote(discovered: Int, plan: TestPlans.Configured?, cli: CLICommand) -> String {
+        "xcrew: this test run executed no tests, though it reports SUCCEEDED and its filter matched \(discovered == 1 ? "1 test" : "\(discovered) tests"), which MobileBuildMCP lists as discovered: the filter matched, and none executed." + (plan.map { " " + $0.sentence(cli) } ?? "")
     }
     static let noTestsNote = "xcrew: this test run ran no tests (passed, failed and skipped are all 0), though it reports SUCCEEDED. \(noTestsCause)"
     /// The same, for a run whose text gave no count and whose result bundle counts 0 tests.
@@ -400,7 +400,7 @@ public struct Report: Sendable, Equatable {
             if let discovered = read.discovered, discovered > 0 {
                 // The filter matched: none ran is what happened, not that no test was there to run.
                 summary = ToolOutput.Summary(ok: false, detail: "\(discovered) selected, none ran")
-                notes.append(selectedNoneNote(discovered: discovered, plan: project.flatMap { project in runScheme().flatMap { TestPlans.configured(forScheme: $0, in: project) } }))
+                notes.append(selectedNoneNote(discovered: discovered, plan: project.flatMap { project in runScheme().flatMap { TestPlans.configured(forScheme: $0, in: project) } }, cli: CLICommand(on: machine)))
             } else {
                 notes.append(bundleCounts == nil ? noTestsNote : noTestsInBundleNote)
             }

@@ -737,10 +737,10 @@ func failingRunText(passing: Int) -> String {
 
     /// A warning kept off the prompt, such as the pin's, is named, so "No problems." doesn't contradict the full doctor.
     @Test func doctorProblemsNamesWhatItKeepsOffThePrompt() {
-        let kept = "Kept off the prompt: xcode/pin. `xcrew doctor` shows it."
+        let kept = "Kept off the prompt: xcode/pin. `/xcrew doctor` shows it."
         #expect(Doctor.problemsText(lines: [], kept: ["xcode/pin"]) == ["No problems.", kept])
         #expect(Doctor.problemsText(lines: ["warn  a/b  c"], kept: ["xcode/pin"]) == ["warn  a/b  c", kept])
-        #expect(Doctor.problemsText(lines: [], kept: ["xcode/pin", "xcode/ci"]) == ["No problems.", "Kept off the prompt: xcode/pin and xcode/ci. `xcrew doctor` shows them."])
+        #expect(Doctor.problemsText(lines: [], kept: ["xcode/pin", "xcode/ci"]) == ["No problems.", "Kept off the prompt: xcode/pin and xcode/ci. `/xcrew doctor` shows them."])
     }
 }
 

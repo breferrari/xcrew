@@ -11,8 +11,11 @@ public struct CLICommand: Sendable {
         launcher = root.map { URL(fileURLWithPath: $0).appending(path: "libexec/xcrew").path } ?? "xcrew"
     }
 
+    /// The launcher, written as a shell reads it.
+    public var word: String { ShellWord.word(launcher) }
+
     /// The command line that runs xcrew with `arguments`, written as a shell reads them.
     public func callAsFunction(_ arguments: String) -> String {
-        "\(ShellWord.word(launcher)) \(arguments)"
+        "\(word) \(arguments)"
     }
 }

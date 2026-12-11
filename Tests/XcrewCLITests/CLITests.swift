@@ -657,11 +657,12 @@ import XcrewTestSupport
         let main = try SetupWorktreeTests.managedMain()
         let (worktree, context) = SetupWorktreeTests.worktree(main: main)
         worktree.write("not a folder", to: ".mobilebuildmcp")
-        let run = await Run("hook", "worktree-setup", context: context, stdin: #"{"hook_event_name":"SessionStart","cwd":"\#(worktree.root.path)"}"#)
+        let plugin = CheckContext(project: context.project, machine: context.machine.setting("CLAUDE_PLUGIN_ROOT", to: "/plugins/xcrew"))
+        let run = await Run("hook", "worktree-setup", context: plugin, stdin: #"{"hook_event_name":"SessionStart","cwd":"\#(worktree.root.path)"}"#)
         #expect(run.status == 0)
         #expect(run.errors.isEmpty, "\(run.errors)")
         let said = Self.reply(run)?["additionalContext"] ?? ""
-        #expect(said.hasPrefix("xcrew: ") && said.hasSuffix("; `xcrew setup --worktree` tries again"), "\(said)")
+        #expect(said.hasPrefix("xcrew: ") && said.hasSuffix("; `/plugins/xcrew/libexec/xcrew setup --worktree` tries again"), "\(said)")
     }
 
     /// Every hook the CLI lists is one it handles, not one that falls through to another's reply or to "unknown".

@@ -28,7 +28,23 @@ export const COMMAND = {
 /** A command line's arguments as a shell splits them: by spaces, with a single- or double-quoted part kept whole. */
 export function splitArguments(line: string): string[] {
   const words: string[] = []
-  for (const match of line.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) words.push(match[1] ?? match[2] ?? match[3] ?? '')
+  let word: string | undefined
+  let quote: string | undefined
+  for (const character of line) {
+    if (quote !== undefined) {
+      if (character === quote) quote = undefined
+      else word += character
+    } else if (character === '"' || character === "'") {
+      quote = character
+      word ??= ''
+    } else if (character.trim() === '') {
+      if (word !== undefined) words.push(word)
+      word = undefined
+    } else {
+      word = (word ?? '') + character
+    }
+  }
+  if (word !== undefined) words.push(word)
   return words
 }
 
