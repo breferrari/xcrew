@@ -146,8 +146,11 @@ func failingRunText(passing: Int) -> String {
         #expect(ToolOutput(text: "\n" + failingRunText(passing: 40), server: .mobileBuildMCP).compactTestText?.contains("  (40 passing tests left out: the run's result bundle lists them; failing tests are listed in full above)") == true)
     }
 
-    @Test func aShortListIsLeftAsTheServerWroteIt() {
-        #expect(ToolOutput(text: failingRunText(passing: 5), server: .mobileBuildMCP).compactTestText == nil)
+    /// However short the list, its passing tests are counted: the run's result bundle lists them all.
+    @Test func aShortListIsCountedToo() {
+        #expect(ToolOutput(text: failingRunText(passing: 5), server: .mobileBuildMCP).compactTestText?.contains("Test Results:\n  (5 passing tests left out: the run's result bundle lists them; failing tests are listed in full above)\n\n❌ 1 test failed, 5 passed") == true)
+        #expect(ToolOutput(text: failingRunText(passing: 1), server: .mobileBuildMCP).compactTestText?.contains("Test Results:\n  (1 passing test left out: the run's result bundle lists it; failing tests are listed in full above)\n\n❌ 1 test failed, 1 passed") == true)
+        #expect(ToolOutput(text: failingRunText(passing: 0), server: .mobileBuildMCP).compactTestText == nil)
     }
 
     @Test func aListClaudeCodeAlreadyCutIsCountedWhole() {

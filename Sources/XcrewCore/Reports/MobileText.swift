@@ -258,12 +258,10 @@ struct MobileText: Sendable {
 
     // MARK: Editing
 
-    /// Passing tests listed past this many are counted instead: a failing run's list is what pushes it over the limit.
-    static let passingListLimit = 20
-
     /// With `showTestTiming` on, a failing test run lists every passing test under `Test Results:`.
     /// This keeps the failures, the failing and skipped tests' lines and the summary, and counts the
-    /// passing ones. Nil when the list is short or the text is another shape.
+    /// passing ones, however few: the run's result bundle lists them all. Nil when it lists none or the text is another
+    /// shape.
     func compacted() -> MobileText? {
         guard header.map({ MobileBuildMCPLine.isTestHeader($0.text) }) == true, let start = testResultsStart ?? cutListStart else { return nil }
         let headingWasCut = testResultsStart == nil
@@ -274,23 +272,31 @@ struct MobileText: Sendable {
         if summary == nil { while end < lines.count, !lines[end].isBlank { end += 1 } }
         while end > start + 1, lines[end - 1].isBlank { end -= 1 }
         let section = lines[(start + 1)..<end]
+        // A repeated run's passing test keeps the line that counts its runs, which nothing else says.
+        let runsCounted = section.filter { $0.isPassed && Self.countsRuns($0.text) }.count
         let listed = section.filter(\.isPassed).count
-        guard listed > Self.passingListLimit else { return nil }
+        guard listed > runsCounted else { return nil }
         // The summary's count, since Claude Code may already have cut the middle of a long list.
-        let passed = counts?.passed ?? listed
+        let passed = (counts?.passed ?? listed) - runsCounted
         // Failing tests are listed in full under Test Failures, while this list's ❌ lines come from the
         // parallel runners' log and can miss some, so only skipped tests (⏭️) keep their lines here.
         let failuresAt = lines.firstIndex { $0.isHeading(.testFailures) }
         let kept = section.filter { line in
             switch line.kind {
             case .skipped, .skipReason: true
+            case .passed: Self.countsRuns(line.text)
             default: failuresAt == nil && MobileBuildMCPLine.isFailed(line.text)
             }
         }
         let whereFailures = failuresAt.map { "; failing tests are listed in full \($0 < start ? "above" : "below"))" } ?? ")"
-        let note = "  (\(passed) passing tests left out: the run's result bundle lists them" + whereFailures
+        let note = "  (\(passed == 1 ? "1 passing test" : "\(passed) passing tests") left out: the run's result bundle lists \(passed == 1 ? "it" : "them")" + whereFailures
         let heading = headingWasCut ? [Line(""), Line("Test Results:")] : []
         return MobileText(lines: Array(lines[...start]) + heading + [Line(note)] + kept + Array(lines[end...]))
+    }
+
+    /// Whether a passing line is one `listingRunsOnce` wrote for a repeated test: `✅ Suite/test(): passed 5 of 5 runs`.
+    static func countsRuns(_ text: String) -> Bool {
+        text.contains(/: passed \d+ of \d+ runs$/)
     }
 
     /// A Test Failures section for failures the text doesn't list, as a repeated run's, before its Test Results or its
