@@ -153,6 +153,14 @@ func failingRunText(passing: Int) -> String {
         #expect(ToolOutput(text: failingRunText(passing: 0), server: .mobileBuildMCP).compactTestText == nil)
     }
 
+    /// A repeated run's passing test keeps the line that counts its runs; the other passing tests are counted.
+    @Test func aRepeatedTestKeepsTheLineCountingItsRuns() {
+        let text = failingRunText(passing: 2).replacingOccurrences(of: "  ✅ FormatterTests/test_case0() (0.001s)", with: "  ✅ FormatterTests/test_case0(): passed 5 of 5 runs")
+        #expect(ToolOutput(text: text, server: .mobileBuildMCP).compactTestText?.contains("Test Results:\n  (1 passing test left out: the run's result bundle lists it; failing tests are listed in full above)\n  ✅ FormatterTests/test_case0(): passed 5 of 5 runs\n\n❌ 1 test failed, 2 passed") == true)
+        let onlyRepeated = failingRunText(passing: 1).replacingOccurrences(of: "  ✅ FormatterTests/test_case0() (0.001s)", with: "  ✅ FormatterTests/test_case0(): passed 5 of 5 runs")
+        #expect(ToolOutput(text: onlyRepeated, server: .mobileBuildMCP).compactTestText == nil)
+    }
+
     @Test func aListClaudeCodeAlreadyCutIsCountedWhole() {
         let cut = failingRunText(passing: 40).replacingOccurrences(of: "  ✅ FormatterTests/test_case20() (0.001s)", with: "\n... [71437 characters truncated] ...\n\nTests/test_case20() (0.001s)")
         let compact = ToolOutput(text: cut, server: .mobileBuildMCP).compactTestText ?? ""
