@@ -17,7 +17,7 @@ import { afterRun, paneTree, summary } from './failures'
 import { drawsForm, type FormElements, formTree, formWithChoices, formWithPick, NO_FORM, PICK_KEYS, setupArgs, setupFact, WROTE } from './form'
 import { afterFullRun, type Crossing, loopNote } from './loop'
 import { FailedReads } from './failedreads'
-import { average } from './format'
+import { usualOf } from './format'
 import { readValue, updateValue, type Value } from './state'
 import { decided, describedForGenerated, editQuestion, editRefusal, type Question, XCODE_WRITE_QUESTION, xcodeWriteRefusal } from './guard'
 import { mostSerious } from './problems'
@@ -399,7 +399,7 @@ export const register: Register = on => {
 
     const started = await quietly(() => $.clock.now())
     const { passed: estimated, failed: estimatedFailed } = await step('earlierRuns', () => earlierRuns(reach, estimate, started))
-    const usual = estimated.length > 0 ? average(estimated) : undefined
+    const usual = estimated.length > 0 ? usualOf(estimated) : undefined
     const usesBand = drawsBand((await step('surfaces', () => quietly(() => $.session.surfaces()))) ?? [])
     // While this run goes, the other worktrees' runs are read too, so the line under it stays current.
     if (usesBand) void quietly(() => followElsewhere(reach))

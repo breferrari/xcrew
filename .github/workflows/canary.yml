@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: breferrari/xcrew-assets
-          ref: d2c755f9a2bd6ba7031e376c7617ec850f9609d6 # v0.3.0
+          ref: 86181c830a76ac26555b8cb2f8d86686ed55ae8e # v0.3.0
           path: xcrew-assets
       - name: Swift tests
         run: swift test

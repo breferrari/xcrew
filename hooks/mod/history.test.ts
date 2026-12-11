@@ -102,7 +102,7 @@ test("a failed run's time is kept apart from the usual time", async ($, on) => {
     await callTool($, 'mcp__xcode__BuildProject')
     await clock.settle()
   }
-  expect(toasts.at(-1)).toBe('✓ BuildProject · 1:20 (avg 1:00)')
+  expect(toasts.at(-1)).toBe('✓ BuildProject · 1:20 (usual 1:00)')
   expect(store.get(historyKey(scopeKey('/work/App', 'BuildProject')))).toEqual([60_000, 80_000])
   expect(store.get(failedKey(scopeKey('/work/App', 'BuildProject')))).toEqual([5_000])
   expect((await runCommand($, 'xcrew', 'history')).text).toContain('1 failed run, 0:05')
@@ -190,7 +190,7 @@ test("a run's ending is compared when the overlap check can't answer", async ($,
     await callTool($, 'mcp__xcode__BuildProject')
     await clock.settle()
   }
-  expect(toasts.at(-1)).toBe('✓ BuildProject · 1:30 (avg 1:00)')
+  expect(toasts.at(-1)).toBe('✓ BuildProject · 1:30 (usual 1:00)')
 })
 
 /** The run's log names what it built, which keys its history, whatever scheme was worked out before it appeared. */

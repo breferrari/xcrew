@@ -106,7 +106,7 @@ test('/xcrew history lists each tool\'s usual duration, slowest first', async ($
 
   const ran = await runCommand($, 'xcrew', 'history')
 
-  expect(ran.text).toBe('usual durations, over the last 10 runs of each tool\navg 5:00 · last 5:00 · 1 run   RunAllTests\navg 1:10 · last 1:20 · 2 runs  build_sim')
+  expect(ran.text).toBe('usual durations, over the last 10 runs of each tool\nusual 5:00 · last 5:00 · 1 run   RunAllTests\nusual 1:10 · last 1:20 · 2 runs  build_sim')
 })
 
 const DAY = 24 * 60 * 60_000
@@ -126,7 +126,7 @@ test('/xcrew history drops a line no run has updated for two weeks', async ($, o
 
   const ran = await runCommand($, 'xcrew', 'history')
 
-  expect(ran.text).toBe('usual durations, over the last 10 runs of each tool\navg 0:50 · last 0:50 · 1 run  test_sim › AppTests')
+  expect(ran.text).toBe('usual durations, over the last 10 runs of each tool\nusual 0:50 · last 0:50 · 1 run  test_sim › AppTests')
 })
 
 /** A month-old run says nothing about today's build: it mustn't count toward the usual time, or come back. */
@@ -141,7 +141,7 @@ test('a run two weeks after its line was last updated starts the line afresh', a
   await start($)
   await callTool($, 'mcp__xcode__BuildProject')
 
-  expect((await runCommand($, 'xcrew', 'history')).text).toContain('avg 0:30 · last 0:30 · 1 run  BuildProject')
+  expect((await runCommand($, 'xcrew', 'history')).text).toContain('usual 0:30 · last 0:30 · 1 run  BuildProject')
 })
 
 test('/xcrew history keeps an undated line for two weeks from the first look', async ($, on) => {
@@ -229,7 +229,7 @@ test('/xcrew history names the scheme and tests each duration belongs to', async
 
   const ran = await runCommand($, 'xcrew', 'history')
 
-  expect(ran.text).toBe('usual durations, over the last 10 runs of each tool\navg 1:00 · last 1:00 · 1 run  build_sim\navg 0:45 · last 0:45 · 1 run  test_sim · App › SmallTests')
+  expect(ran.text).toBe('usual durations, over the last 10 runs of each tool\nusual 1:00 · last 1:00 · 1 run  build_sim\nusual 0:45 · last 0:45 · 1 run  test_sim · App › SmallTests')
 })
 
 /** The Xcode MCP's runs are kept whether or not the session has seen its scheme: a selection without one is named plainly. */
@@ -249,5 +249,5 @@ test('/xcrew history names a test selection without a scheme plainly', async ($,
 
   const ran = await runCommand($, 'xcrew', 'history')
 
-  expect(ran.text).toBe('usual durations, over the last 10 runs of each tool\navg 0:45 · last 0:45 · 1 run  RunAllTests › SmallTests')
+  expect(ran.text).toBe('usual durations, over the last 10 runs of each tool\nusual 0:45 · last 0:45 · 1 run  RunAllTests › SmallTests')
 })

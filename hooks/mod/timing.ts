@@ -9,10 +9,10 @@ import { comparison, estimate, stopwatch } from './format'
  * outcome. A long run also notifies.
  */
 
-/** How many earlier runs of each tool the average covers. */
+/** How many earlier runs of each tool the usual time is the median of. */
 export const HISTORY = 10
 export const DURATIONS_PREFIX = 'durations.'
-/** A passing run's durations, by its scope's key: what the usual time is the average of. */
+/** A passing run's durations, by its scope's key: what the usual time is the median of. */
 export const historyKey = (key: string) => `${DURATIONS_PREFIX}${key}`
 /** A failed run's durations, kept apart: one that fails early would pull the usual time down. */
 export const FAILED_PREFIX = 'failed.'
@@ -122,7 +122,7 @@ export function phaseStep(following: Following, found: { log?: string; phase?: s
 
 /** A finished run's ending, for the band and the outcome line. */
 export function endingOf(outcome: Report, at: number, elapsed: number, earlier: readonly number[]): NonNullable<BandRun['ended']> {
-  return { at, elapsed, ok: outcome.ok, detail: outcome.detail, comparison: comparison(elapsed, earlier), hasFailures: !outcome.ok && (outcome.failures.length > 0 || outcome.cause !== undefined) }
+  return { at, elapsed, ok: outcome.ok, detail: outcome.detail, comparison: comparison(earlier), hasFailures: !outcome.ok && (outcome.failures.length > 0 || outcome.cause !== undefined) }
 }
 
 /**

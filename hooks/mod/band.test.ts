@@ -119,7 +119,7 @@ test('where no surface draws bands, the plain status line carries the run', asyn
   expect(statuses).toContain('BuildProject running · 0:03')
 })
 
-test('a run far slower than usual shows it in the band', async ($, on) => {
+test('a run much slower than usual shows its usual time in the band', async ($, on) => {
   const clock = mock.clock(on)
   mock.store(on, { [historyKey(scopeKey('', 'build_sim · App'))]: [10_000, 10_000, 10_000, 10_000, 10_000] })
   inTerminal(on)
@@ -132,7 +132,7 @@ test('a run far slower than usual shows it in the band', async ($, on) => {
   await callTool($, 'mcp__MobileBuildMCP__build_sim', { scheme: 'App' })
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /^\(1\.5× its usual 0:10\)$/ }))?.props.color).toBe('#ec501d')
+  expect((await ui.find({ type: 'Text', text: /^\(usual 0:10\)$/ }))?.props.color).toBe('#ec501d')
   await ui.unmount()
 })
 
@@ -226,8 +226,8 @@ test('only the separators are faint: the time, the time left, the phase and the 
 })
 
 test('a finished run ends with its target too, so a narrow terminal cuts that before the outcome', () => {
-  const drawn = segments({ tool: 'test_sim', target: 'App on iPhone 18 | Unit', startedAt: 0, ended: { at: 50_000, elapsed: 50_000, ok: false, detail: '3 of 961 failed', comparison: '(avg 0:45)', hasFailures: true } }, 50_000)
-  expect(drawn.map(segment => segment.text).join('')).toBe('✗ test_sim · 0:50 (avg 0:45) · 3 of 961 failed · /xcrew failures · App on iPhone 18 | Unit')
+  const drawn = segments({ tool: 'test_sim', target: 'App on iPhone 18 | Unit', startedAt: 0, ended: { at: 50_000, elapsed: 50_000, ok: false, detail: '3 of 961 failed', comparison: '(usual 0:45)', hasFailures: true } }, 50_000)
+  expect(drawn.map(segment => segment.text).join('')).toBe('✗ test_sim · 0:50 (usual 0:45) · 3 of 961 failed · /xcrew failures · App on iPhone 18 | Unit')
 })
 
 test('a separator and its value are drawn as one text, so a narrow terminal cuts them together', async ($, on) => {

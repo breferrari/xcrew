@@ -1,5 +1,5 @@
 import type { Head } from './cli'
-import { average, stopwatch } from './format'
+import { usualOf, stopwatch } from './format'
 import { covers, flakyLabel, isWholeScope, label, type LedgerEntry } from './ledger'
 import { isStale } from './timing'
 
@@ -43,7 +43,7 @@ export function savedCard({ folder, head, now, scopes, entries, updated }: CardS
 
 /** The scopes with runs, longest usual time first, each with its usual time. */
 function timedScopes(history: readonly ScopeHistory[]): (ScopeHistory & { usual: number })[] {
-  return history.filter(entry => entry.runs.length > 0).map(entry => ({ ...entry, usual: average(entry.runs) })).sort((a, b) => b.usual - a.usual)
+  return history.filter(entry => entry.runs.length > 0).map(entry => ({ ...entry, usual: usualOf(entry.runs) })).sort((a, b) => b.usual - a.usual)
 }
 
 /**
