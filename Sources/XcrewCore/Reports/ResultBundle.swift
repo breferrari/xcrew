@@ -327,9 +327,6 @@ public struct ResultBundle: Sendable {
         (node["nodeIdentifierURL"] as? String)?.contains("/SwiftTesting/") == true
     }
 
-    /// Expected failures named in the note before the rest are counted.
-    static let mostNamed = 5
-
     /// A note naming a run's expected failures, from `xcresulttool get test-results summary` and the
     /// tests the list names, each by the API it used: XCTest's `XCTExpectFailure` (`names`) and Swift
     /// Testing's `withKnownIssue` (`knownIssues`). MobileBuildMCP's counts leave them out, so passed +
@@ -341,31 +338,27 @@ public struct ResultBundle: Sendable {
         let tests: String
         if knownIssues.isEmpty {
             let api = names.isEmpty ? "XCTExpectFailure or withKnownIssue" : "XCTExpectFailure"
-            tests = (expected == 1 ? "1 test also ran as an expected failure" : "\(expected) tests also ran as expected failures") + " (\(api))" + listed(names, rest: inTheBundle)
+            tests = (expected == 1 ? "1 test also ran as an expected failure" : "\(expected) tests also ran as expected failures") + " (\(api))" + listed(names)
         } else if names.isEmpty {
-            tests = (expected == 1 ? "1 test also ran with a known issue" : "\(expected) tests also ran with known issues") + " (withKnownIssue)" + listed(knownIssues, rest: inTheBundle)
+            tests = (expected == 1 ? "1 test also ran with a known issue" : "\(expected) tests also ran with known issues") + " (withKnownIssue)" + listed(knownIssues)
         } else {
             let failures = names.count == 1 ? "an expected failure" : "expected failures", issues = knownIssues.count == 1 ? "a known issue" : "known issues"
-            tests = "\(expected) tests also ran expecting a failure: \(joined(names, rest: inTheBundle)) as \(failures) (XCTExpectFailure), \(joined(knownIssues, rest: inTheBundle)) with \(issues) (withKnownIssue)"
+            tests = "\(expected) tests also ran expecting a failure: \(joined(names)) as \(failures) (XCTExpectFailure), \(joined(knownIssues)) with \(issues) (withKnownIssue)"
         }
         let total = (counts?["totalTestCount"] as? Int).map { ": \($0) tests ran in all" } ?? ""
         return "xcrew: \(tests). They count as neither passed nor failed in the result\(total)."
     }
 
-    /// Where a run's tests are all listed: its result bundle.
-    static let inTheBundle = "the run's result bundle lists them all"
-
-    /// `: A, B and C`, or `: A, B, C, D, E and 2 more (rest)`, every name without `rest`; nothing without names.
-    static func listed(_ names: [String], separator: String = ", ", rest: String?) -> String {
-        names.isEmpty ? "" : ": " + joined(names, separator: separator, rest: rest)
+    /// `: A, B and C`, every name; nothing without names.
+    static func listed(_ names: [String], separator: String = ", ") -> String {
+        names.isEmpty ? "" : ": " + joined(names, separator: separator)
     }
 
-    /// Names one after another, `a, b and c`: with `rest`, which says where they all are, a few at most and the rest
-    /// counted; without it, every one, as for a list kept nowhere else; with `or`, `a, b or c`.
-    static func joined(_ names: [String], separator: String = ", ", or: Bool = false, rest: String?) -> String {
+    /// Names one after another, every one, `a, b and c`; with `or`, `a, b or c`. No size is set: a name left out would
+    /// cost the reader a command to find.
+    static func joined(_ names: [String], separator: String = ", ", or: Bool = false) -> String {
         guard let last = names.last else { return "" }
         let conjunction = or ? " or " : " and "
-        if let rest, names.count > mostNamed { return names.prefix(mostNamed).joined(separator: separator) + conjunction + "\(names.count - mostNamed) more (\(rest))" }
         return names.count == 1 ? last : names.dropLast().joined(separator: separator) + conjunction + last
     }
 
@@ -486,15 +479,14 @@ extension ResultBundle {
         }
     }
 
-    /// Each repeated test's verdict, for Claude: the flaky and the failing named, a few at most, and the rest counted.
+    /// Each repeated test's verdict, for Claude: every flaky and failing test named, and the rest counted by verdict.
     /// Nil when nothing ran more than once.
     public static func repetitionsNote(_ repeated: [Repeated]) -> String? {
         guard let runs = repeated.first?.runs else { return nil }
         let decisions = repeated.filter { $0.verdict == .flaky || $0.verdict == .real }
-        let named = decisions.prefix(mostNamed).map { test in
+        let named = decisions.map { test in
             test.verdict == .flaky ? "\(test.test) is flaky, failing \(test.failed) of \(test.runs)" : "\(test.test) failed every run, a real failure"
         }
-        let unnamed = decisions.count > mostNamed ? ["and \(decisions.count - mostNamed) more flaky or failing (\(inTheBundle))"] : []
         let passed = repeated.count { $0.verdict == .passed }
         let undecided = repeated.count { $0.verdict == .none }
         let each = repeated.allSatisfy { $0.runs == runs } ? "across \(runs) runs each" : "across repeated runs"
@@ -502,7 +494,7 @@ extension ResultBundle {
             passed > 0 ? "\(passed) \(decisions.isEmpty ? "" : "more ")passed every run" : nil,
             undecided > 0 ? "\(undecided) gave no verdict, skipped or expected to fail" : nil,
         ].compactMap { $0 }
-        let head = (named + unnamed).joined(separator: "; ")
+        let head = named.joined(separator: "; ")
         return "xcrew: \(each): " + [head.isEmpty ? nil : head + ".", counted.isEmpty ? nil : counted.joined(separator: "; ") + "."].compactMap { $0 }.joined(separator: " ")
     }
 

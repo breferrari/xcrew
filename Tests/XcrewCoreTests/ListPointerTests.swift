@@ -3,41 +3,30 @@ import Testing
 import XcrewTestSupport
 @testable import XcrewCore
 
-/// A list that names a few and counts the rest says where they all are, so nothing reads as whole when it isn't; a list
-/// kept nowhere else names every item.
+/// A list names every item, however many: no size is set for any of them, and an item named elsewhere still costs the
+/// reader a command to find it.
 @Suite struct ListPointerTests {
-    /// The CLI where no root is set, as the bare name.
-
     static let seven = (1...7).map { "T\($0)" }
 
-    @Test func aCountedListSaysWhereTheRestIs() {
-        #expect(ResultBundle.joined(Self.seven, rest: "here") == "T1, T2, T3, T4, T5 and 2 more (here)")
-        #expect(ResultBundle.joined(Array(Self.seven.prefix(3)), rest: "here") == "T1, T2 and T3")
-    }
-
-    @Test func expectedFailuresPastTheFirstFewPointToTheBundle() {
+    @Test func everyExpectedFailureIsNamed() {
         let note = ResultBundle.expectedFailuresNote(summary: #"{"expectedFailures":7}"#, names: Self.seven)
-        #expect(note?.contains("and 2 more (the run's result bundle lists them all)") == true, "\(note ?? "")")
+        #expect(note?.contains(": T1, T2, T3, T4, T5, T6 and T7. They count") == true, "\(note ?? "")")
     }
 
-    @Test func repeatedRunsPastTheFirstFewPointToTheBundle() {
+    @Test func everyFlakyOrFailingTestIsNamed() {
         let repeated = Self.seven.map { ResultBundle.Repeated(test: $0, failed: 2, passed: 1, runs: 3, verdict: .flaky) }
-        #expect(ResultBundle.repetitionsNote(repeated)?.contains("and 2 more flaky or failing (the run's result bundle lists them all)") == true)
+        let note = ResultBundle.repetitionsNote(repeated) ?? ""
+        #expect(Self.seven.allSatisfy { note.contains("\($0) is flaky") } && !note.contains("more flaky or failing"), "\(note)")
     }
 
-    @Test func warningsPastTheFirstFewPointToTheResult() {
+    @Test func everyWarningInChangedLinesIsNamed() {
         let warnings = Self.seven.map { ToolOutput.Warning(message: "unused \($0)", path: "/p/A.swift", line: 1) }
-        #expect(Report.warningsSentence(warnings, of: 9, rest: Report.inTheResult)?.contains("and 2 more (the result lists them all above)") == true)
+        let note = Report.warningsNote(warnings, of: 9) ?? ""
+        #expect(Self.seven.allSatisfy { note.contains("unused \($0)") } && !note.contains("more"), "\(note)")
     }
 
-    /// Kept nowhere else, every item is named, however many: 60 here, each reaching the output.
+    /// 60 here, each reaching the output.
     static let sixty = (1...60).map { "T" + String(repeating: "0", count: 3 - String($0).count) + String($0) }
-
-    @Test func warningsKeptNowhereElseAreEachNamed() {
-        let warnings = Self.sixty.map { ToolOutput.Warning(message: "unused \($0)", path: "/p/A.swift", line: 1) }
-        let sentence = Report.warningsSentence(warnings, of: 60, rest: nil) ?? ""
-        #expect(Self.sixty.allSatisfy { sentence.contains("unused \($0)") } && !sentence.contains("more"), "\(sentence)")
-    }
 
     /// Every changed line not run, every target not reached, and every file outside the coverage or changed after it.
     @Test func coverageListsNameEveryItem() {
@@ -53,11 +42,12 @@ import XcrewTestSupport
         #expect(!coverage.contains("more"), "\(coverage)")
     }
 
-    /// The schemes sharing a plan, in the briefing and in the note on a run of no tests, name a few and point to the command
-    /// that lists every one: a hook's context has a cap, and a large app's schemes would pass it.
-    @Test func theSchemesSharingAPlanPointToTheCommandListingThem() {
+    /// The schemes sharing a plan, in the briefing and in the note on a run of no tests, are each named; the briefing's
+    /// budget test guards its size.
+    @Test func everySchemeSharingAPlanIsNamed() {
         let plan = TestPlans.Configured(plan: "App", file: "/p/App.xctestplan", schemes: Self.sixty, configurations: ["A", "B"])
-        #expect(plan.sentence(.bare).contains("schemes `T001`, `T002`, `T003`, `T004`, `T005` and 55 more (`xcrew plans` lists them all), runs"), "\(plan.sentence(.bare))")
+        let sentence = plan.sentence
+        #expect(Self.sixty.allSatisfy { sentence.contains("`\($0)`") } && !sentence.contains("more"), "\(sentence)")
     }
 
     @Test func theRunsFinishTimesAreEachNamed() {
@@ -66,8 +56,12 @@ import XcrewTestSupport
         #expect(finished.allSatisfy { line.contains(EvidencePack.stamp($0)) } && !line.contains("more"), "\(line)")
     }
 
-    @Test func aPlansConfigurationsPastTheFirstFewPointToItsFile() {
+    @Test func everyConfigurationOfAPlanIsNamed() {
         let plan = TestPlans.Configured(plan: "App", file: "/p/App.xctestplan", schemes: ["App"], configurations: Self.seven)
-        #expect(plan.sentence(.bare).contains("and 2 more (`/p/App.xctestplan` lists them all)"), "\(plan.sentence(.bare))")
+        #expect(plan.sentence.contains("configurations: T1, T2, T3, T4, T5, T6 and T7."), "\(plan.sentence)")
+    }
+
+    @Test func everyCheckKeptOffThePromptIsNamed() {
+        #expect(Doctor.problemsText(lines: [], kept: Self.seven).last == "Kept off the prompt: T1, T2, T3, T4, T5, T6 and T7. `/xcrew doctor` shows them.")
     }
 }

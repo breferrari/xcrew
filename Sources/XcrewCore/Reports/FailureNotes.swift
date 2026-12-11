@@ -193,9 +193,9 @@ public enum FailureNotes {
         "the result bundle has more than one test by that name: \(candidates(ids))"
     }
 
-    /// The bundle's tests a name can mean, five at most and the rest counted.
+    /// The bundle's tests a name can mean, every one.
     static func candidates(_ ids: [TestID]) -> String {
-        ResultBundle.joined(ids.map(\.shown), rest: "in the result bundle's test list")
+        ResultBundle.joined(ids.map(\.shown))
     }
 
     /// The first step of `adding`: each failing line's lookups and its test's repeated runs. Nil when there's nothing to

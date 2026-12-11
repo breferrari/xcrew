@@ -34,10 +34,10 @@ import Testing
         #expect(TestID(xcresultID: "ShapesTests/parameterised(value:)").xcresultID == "ShapesTests/parameterised(value:)")
     }
 
-    /// The line on a test several nested ids end with names five at most, and counts the rest.
-    @Test func theLineOnATestSeveralIDsEndWithNamesFiveAtMost() {
+    /// The line on a test several nested ids end with names every one.
+    @Test func theLineOnATestSeveralIDsEndWithNamesEveryOne() {
         let ids = (1...7).map { TestID(xcresultID: "Module\($0)/Loading/showsSpinner()") }
-        #expect(FailureNotes.severalByThatName(ids) == "the result bundle has more than one test by that name: Module1/Loading/showsSpinner, Module2/Loading/showsSpinner, Module3/Loading/showsSpinner, Module4/Loading/showsSpinner, Module5/Loading/showsSpinner and 2 more (in the result bundle's test list)")
+        #expect(FailureNotes.severalByThatName(ids) == "the result bundle has more than one test by that name: Module1/Loading/showsSpinner, Module2/Loading/showsSpinner, Module3/Loading/showsSpinner, Module4/Loading/showsSpinner, Module5/Loading/showsSpinner, Module6/Loading/showsSpinner and Module7/Loading/showsSpinner")
     }
 
     /// A line added for a top-level test names it from `(Unknown Suite)`, as MobileBuildMCP names one.

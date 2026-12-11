@@ -107,7 +107,7 @@ public enum Look {
 
     /// The line naming the failed tests not shown, each as a `look` command on this bundle takes it.
     static func moreLine(_ unshown: [TestID], bundle: String, cli: CLICommand) -> String {
-        "and \(unshown.count) more failed \(unshown.count == 1 ? "test" : "tests")" + ResultBundle.listed(unshown.map { "`\($0.lookCommand(bundle: bundle, cli: cli))`" }, rest: "\(testsCommand(bundle)) lists them all")
+        "and \(unshown.count) more failed \(unshown.count == 1 ? "test" : "tests")" + ResultBundle.listed(unshown.map { "`\($0.lookCommand(bundle: bundle, cli: cli))`" })
     }
 
     /// One test's failed runs, each with its steps, failure and screen, then where it passed; nil when none failed. A

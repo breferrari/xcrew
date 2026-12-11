@@ -4,9 +4,6 @@ import Foundation
 /// one and pass under another: those they run by default, or every one. Read from the schemes `TestSchemes` reads, never
 /// by walking the whole tree.
 public enum TestPlans {
-    /// Where every plan of several configurations, with every scheme that runs it by default or names it, is listed.
-    static func listedBy(_ cli: CLICommand) -> String { "`\(cli("plans"))` lists them all" }
-
     struct Configured: Sendable, Equatable {
         let plan: String
         /// The plan's file.
@@ -17,24 +14,27 @@ public enum TestPlans {
         /// The schemes that name it without it being their default, each once, in the order their names sort.
         var namedBy: [String] = []
 
-        /// The plan, the schemes that run it by default and those that only name it, a few of each and the rest counted
-        /// with where they're listed, and its configurations, in a sentence: what a hook's context, which has a cap, and a test result say.
-        func sentence(_ cli: CLICommand) -> String { sentence(schemesRest: TestPlans.listedBy(cli)) }
+        /// The plan, every scheme that runs it by default and every one that only names it, and its configurations, in a
+        /// sentence: what a test result and `xcrew plans` say.
+        var sentence: String { sentence(countedFor: nil) }
 
-        /// The sentence with every scheme that runs it by default or names it, as `xcrew plans` gives it; a few of each and
-        /// the rest counted with `schemesRest` when one is given.
-        func sentence(schemesRest: String?) -> String {
-            let list = { (names: [String]) in String(ResultBundle.listed(names.map { "`\($0)`" }, rest: schemesRest).dropFirst(2)) }
-            let scheme = { (names: [String]) in names.count == 1 ? "scheme" : "schemes" }
-            let defaults = "the default of \(scheme(schemes)) \(list(schemes))"
-            let whose = if namedBy.isEmpty {
-                ", \(defaults),"
-            } else if schemes.isEmpty {
-                ", which \(scheme(namedBy)) \(list(namedBy)) \(namedBy.count == 1 ? "names" : "name") but \(namedBy.count == 1 ? "doesn't" : "don't") run by default,"
-            } else {
-                ", \(defaults) and named by \(scheme(namedBy)) \(list(namedBy)),"
+        /// The same with the schemes counted and `cli`'s `plans` named for them, when `cli` is given: the briefing's, which
+        /// a large app's schemes would carry past the cap on a session-start hook's context.
+        func sentence(countedFor cli: CLICommand?) -> String {
+            let group = { (names: [String]) in
+                let noun = names.count == 1 ? "scheme" : "schemes"
+                return cli == nil ? "\(noun) " + String(ResultBundle.listed(names.map { "`\($0)`" }).dropFirst(2)) : "\(names.count) \(noun)"
             }
-            return "Test plan `\(plan)`\(whose) runs each test under each of its configurations\(ResultBundle.listed(configurations, rest: "`\(file)` lists them all"))."
+            let pointer = cli.map { " (`\($0("plans"))` names \(schemes.count + namedBy.count == 1 ? "it" : "them"))" } ?? ""
+            let defaults = "the default of \(group(schemes))"
+            let whose = if namedBy.isEmpty {
+                ", \(defaults)\(pointer),"
+            } else if schemes.isEmpty {
+                ", which \(group(namedBy)) \(namedBy.count == 1 ? "names" : "name") but \(namedBy.count == 1 ? "doesn't" : "don't") run by default\(pointer),"
+            } else {
+                ", \(defaults) and named by \(group(namedBy))\(pointer),"
+            }
+            return "Test plan `\(plan)`\(whose) runs each test under each of its configurations\(ResultBundle.listed(configurations))."
         }
     }
 
@@ -42,7 +42,7 @@ public enum TestPlans {
     /// and every other that names it, as `xcrew plans` prints them; nil when there's none.
     public static func listing(for project: Project) -> String? {
         let plans = configured(containers: project.repositoryContainers, everyNamed: true)
-        return plans.isEmpty ? nil : plans.map { $0.sentence(schemesRest: nil) }.joined(separator: "\n")
+        return plans.isEmpty ? nil : plans.map { $0.sentence }.joined(separator: "\n")
     }
 
     /// The plan of several configurations a scheme runs by default, if any, from the project's containers.

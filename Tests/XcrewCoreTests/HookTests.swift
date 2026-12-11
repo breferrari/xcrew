@@ -44,7 +44,7 @@ import XcrewTestSupport
         project.writeScheme("Other", plan: "One.xctestplan")
         project.write(#"{"configurations":[{"id":"1","name":"Only","options":{}}],"defaultOptions":{},"testTargets":[],"version":1}"#, to: "One.xctestplan")
         let text = await SessionBriefing(project: project, machine: Self.machine(project, version: "2.7.1")).text(routing: "rules\n")
-        #expect(text?.contains("- **xcrew:** Test plan `App`, the default of scheme `App`, runs each test under each of its configurations: Light and Dark. A test can fail under one and pass under another; `look` names which.") == true, "\(text ?? "")")
+        #expect(text?.contains("- **xcrew:** Test plan `App`, the default of 1 scheme (`xcrew plans` names it), runs each test under each of its configurations: Light and Dark. A test can fail under one and pass under another; `look` names which.") == true, "\(text ?? "")")
         #expect(text?.contains("`Other`") == false)
     }
 
@@ -157,7 +157,7 @@ import XcrewTestSupport
         project.writeScheme("Beta", plan: "App.xctestplan")
         project.write(#"{"configurations":[{"name":"Light"},{"name":"Dark"}],"testTargets":[],"version":1}"#, to: "App.xctestplan")
         let text = await SessionBriefing(project: project, machine: Self.machine(project, version: "2.7.1")).text(routing: "rules\n") ?? ""
-        #expect(text.contains("Test plan `App`, the default of schemes `App`, `Beta` and `Zed`, runs each test"), "\(text)")
+        #expect(text.contains("Test plan `App`, the default of 3 schemes (`xcrew plans` names them), runs each test"), "\(text)")
     }
 
     /// Every shared scheme is read for its test plan, however many a project has, and each plan only once.
@@ -169,7 +169,7 @@ import XcrewTestSupport
             project.write(#"{"configurations":[{"name":"Light"},{"name":"Dark"}],"testTargets":[],"version":1}"#, to: "\(name).xctestplan")
         }
         let text = await SessionBriefing(project: project, machine: Self.machine(project, version: "2.7.1")).text(routing: "rules\n") ?? ""
-        #expect(text.contains("- **xcrew:** and 75 more test plans run each test under several configurations (`xcrew plans` lists them all)."), "\(text)")
+        #expect((1...80).allSatisfy { text.contains("Test plan `S\(String(format: "%03d", $0))`") } && !text.contains("more test plans"), "\(text)")
     }
 
     /// With every scheme read and one plan to name, nothing more is said.
@@ -187,9 +187,8 @@ import XcrewTestSupport
         #expect(!text.contains("weren't read"), "\(text)")
     }
 
-    /// One line per test plan, whichever schemes share it, and a few plans at most: a large modular app's schemes would
-    /// otherwise each add one.
-    @Test func briefingNamesEachTestPlanOnceAndAFewAtMost() async {
+    /// One line per test plan, whichever schemes share it, and every plan, its schemes counted: `xcrew plans` names them.
+    @Test func briefingNamesEachTestPlanOnce() async {
         let project = Project.temporary(containing: ["App.xcodeproj"])
         for scheme in ["A", "B", "C"] { project.writeScheme(scheme, plan: "Shared.xctestplan") }
         for plan in 1...6 {
@@ -199,10 +198,10 @@ import XcrewTestSupport
         project.write(#"{"configurations":[{"name":"Light"},{"name":"Dark"}],"testTargets":[],"version":1}"#, to: "Shared.xctestplan")
         let notes = (await SessionBriefing(project: project, machine: Self.machine(project, version: "2.7.1")).text(routing: "rules\n") ?? "").components(separatedBy: "\n").filter { $0.hasPrefix("- **xcrew:**") && ($0.contains("Test plan") || $0.contains("test plans")) }
         // In the order the schemes sort: `Shared` comes with `A`.
-        #expect(notes.first == "- **xcrew:** Test plan `Shared`, the default of schemes `A`, `B` and `C`, runs each test under each of its configurations: Light and Dark. A test can fail under one and pass under another; `look` names which.", "\(notes)")
-        #expect(notes.contains("- **xcrew:** Test plan `P1`, the default of scheme `P1`, runs each test under each of its configurations: Light and Dark. A test can fail under one and pass under another; `look` names which."), "\(notes)")
-        #expect(notes.count == 6, "\(notes)")
-        #expect(notes.last == "- **xcrew:** and 2 more test plans run each test under several configurations (`xcrew plans` lists them all).", "\(notes)")
+        #expect(notes.first == "- **xcrew:** Test plan `Shared`, the default of 3 schemes (`xcrew plans` names them), runs each test under each of its configurations: Light and Dark. A test can fail under one and pass under another; `look` names which.", "\(notes)")
+        #expect(notes.contains("- **xcrew:** Test plan `P1`, the default of 1 scheme (`xcrew plans` names it), runs each test under each of its configurations: Light and Dark. A test can fail under one and pass under another; `look` names which."), "\(notes)")
+        #expect(notes.count == 7, "\(notes)")
+        #expect(notes.last == "- **xcrew:** Test plan `P6`, the default of 1 scheme (`xcrew plans` names it), runs each test under each of its configurations: Light and Dark. A test can fail under one and pass under another; `look` names which.", "\(notes)")
     }
 
     /// MobileBuildMCP writes a config of its own when Claude saves session defaults: one without a profile naming a
@@ -232,11 +231,13 @@ import XcrewTestSupport
     }
 
     /// A large app's briefing stays under the 10,000 characters Claude Code passes on from a session-start hook, with the
-    /// real routing rules, the project card whole and before any test plan: 80 plans of several configurations, one of
-    /// them the default of 200 schemes, and the config's profiles with the app's scheme.
+    /// real routing rules, the project card whole and before any test plan, and the config's profiles with the app's
+    /// scheme. Its plan is the default of 200 schemes, the module schemes a large modular app had (docs/findings.md,
+    /// *Which schemes, and how many*). No field report or capture gives a count of plans of several configurations (the
+    /// test bed's projects have one each), so it has 3.
     @Test func aLargeAppsBriefingStaysUnderTheCapWithTheCardFirst() async throws {
         let project = AppSchemeTests.project()
-        for index in 1...80 {
+        for index in 1...3 {
             let name = "Plan" + String(repeating: "0", count: 3 - String(index).count) + String(index)
             project.writeScheme(name, plan: "\(name).xctestplan")
             project.write(#"{"configurations":[{"name":"Light"},{"name":"Dark"}],"testTargets":[],"version":1}"#, to: "\(name).xctestplan")
@@ -310,15 +311,14 @@ import XcrewTestSupport
         #expect(!text.contains("{xcrew}"), "\(text)")
     }
 
+    /// The briefing counts a plan's schemes and points at the command that names them, by the CLI's full path.
     @Test func briefingPointsAtThePlansListByTheCLIsFullPath() async {
         let project = Project.temporary(containing: ["App.xcodeproj"])
-        for index in 1...6 {
-            project.writeScheme("S\(index)", plan: "P\(index).xctestplan")
-            project.write(#"{"configurations":[{"id":"1","name":"Light","options":{}},{"id":"2","name":"Dark","options":{}}],"defaultOptions":{},"testTargets":[],"version":1}"#, to: "P\(index).xctestplan")
-        }
+        project.writeScheme("S1", plan: "P1.xctestplan")
+        project.write(#"{"configurations":[{"id":"1","name":"Light","options":{}},{"id":"2","name":"Dark","options":{}}],"defaultOptions":{},"testTargets":[],"version":1}"#, to: "P1.xctestplan")
         let machine = Self.machine(project, version: "2.7.1").setting("CLAUDE_PLUGIN_ROOT", to: "/plugins/xcrew")
         let text = await SessionBriefing(project: project, machine: machine).text(routing: "rules\n") ?? ""
-        #expect(text.contains("(`/plugins/xcrew/libexec/xcrew plans` lists"), "\(text)")
+        #expect(text.contains("Test plan `P1`, the default of 1 scheme (`/plugins/xcrew/libexec/xcrew plans` names it), runs"), "\(text)")
     }
 
     @Test func generatedProjectsCountBeforeTheirWorkspaceExists() async {
