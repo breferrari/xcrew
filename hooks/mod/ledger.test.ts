@@ -762,3 +762,15 @@ test('a scope its entries share is named once', () => {
     expect(text).toMatch(new RegExp(`^  - AViewModelTests/test_case${index}: red \\w{3} \\d+ \\d\\d:\\d\\d: XCTAssertEqual failed: \\("nil"\\) is not equal to \\("Optional\\(1\\)"\\); green \\w{3} \\d+ \\d\\d:\\d\\d$`, 'm'))
   }
 })
+
+/** A failure's first line is shown whole, however long: nothing measured backs a cut, and the store keeps the rest. */
+test('a red\'s long first line is listed whole, without the lines below it', async ($, on) => {
+  const at = Date.UTC(2026, 9, 30, 11, 0)
+  const first = `XCTAssertEqual failed: (${'"a", '.repeat(25)}"z") is not equal to ("b")`
+  const entry = { test: TEST, red: { scope: 'test_sim', at, message: `${first}\nsecond line` }, failing: 'test_sim', last: at }
+  project(on, [PASSED], { stored: { 'ledger./work/App @ feat/ledger': { entries: [entry], updated: at } } })
+  const text = await ledgerText($)
+  expect(first.length).toBeGreaterThan(140)
+  expect(text).toContain(`: ${first}`)
+  expect(text).not.toContain('second line')
+})

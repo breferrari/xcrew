@@ -94,3 +94,12 @@ test('only what the CLI prints for the pull request reaches Claude: its warnings
   session(on, { stdout: BLOCK, stderr: 'xcrew: building the CLI for this version (once, 10 to 20 s)…\n/Users/someone/.cache/build.log' })
   expect(await ask($)).toBe(BLOCK)
 })
+
+test('a red\'s long first line goes to the CLI whole, without the lines below it', async ($, on) => {
+  const first = `XCTAssertEqual failed: (${'"a", '.repeat(25)}"z") is not equal to ("b")`
+  const seen = session(on, BLOCK, [], { ledger: { entries: [{ ...ENTRY, red: { ...ENTRY.red, message: `${first}\nsecond line` } }], updated: NOW - 60_000 } })
+  await ask($)
+  const sent = JSON.parse(seen.calls.find(call => call.args[0] === 'evidence')?.stdin ?? '{}') as { ledger?: { red: { message: string } }[] }
+  expect(first.length).toBeGreaterThan(140)
+  expect(sent.ledger?.[0]?.red.message).toBe(first)
+})
