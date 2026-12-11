@@ -160,14 +160,17 @@ From the directory's validation of `main` at two commits on October 29, 2026, be
 
 ## When an organization allows only its own mods
 
-An admin's managed settings can give Claude Code's built-in guard `allowManagedModsOnly` ([Claude Code mods admin docs](https://code.claude.com/docs/en/plugins/mods/admin), read December 11, 2026), which refuses every mod that counts as a user's, `--plugin-dir` included. The docs say a refused plugin's skills, commands, agents and MCP servers still load, and are silent on its `hooks.json` hooks. Measured on December 11, 2026 on a `macos-26` runner with Claude Code 2.1.341 and no login (run 48779169966): `claude --debug --plugin-dir .` started under `script`, once with `/Library/Application Support/ClaudeCode/managed-settings.json` setting `pluginConfigs["cc-plugin-sec-default@builtin"].options.allowManagedModsOnly` to `true`, and once without it.
+An admin's managed settings can give Claude Code's built-in guard `allowManagedModsOnly` ([Claude Code mods admin docs](https://code.claude.com/docs/en/plugins/mods/admin), read December 11, 2026). It refuses every mod that counts as a user's, `--plugin-dir` included. The docs say a refused plugin's skills, commands, agents and MCP servers still load. They say nothing of its `hooks.json` hooks.
 
-- With the file, the guard was "seated outermost: this machine has managed settings", and judged xcrew's mod "hooks module left out by cc-plugin-sec-default", with "mods are limited to your organization's by policy (allowManagedModsOnly); xcrew was not loaded" in the debug log. Without it the guard was "not seated", and the mod was "admitted".
-- The refusal shows under the prompt, "∷ xcrew: hooks module left out by cc-plugin-sec-default", at startup and again after `/plugin`. The `/plugins` view's "1 mod active · xcrew" line appeared only without the file.
-- A `SessionStart` command hook in `hooks.json` ran with the mod refused ("finished with status 0"), and wrote its marker file. The plugin's skills loaded in both runs, 2 of 2. Sosumi connected in both; the Xcode MCP failed in both, as the runner had no Xcode running.
-- Not measured: a Team or Enterprise sign-in without managed settings, which seats the guard too, but with no option set refuses nothing.
+Measured on December 11, 2026, on a `macos-26` runner with Claude Code 2.1.341 and no login (run 48779169966). `claude --debug --plugin-dir .` started under `script` twice: once with `/Library/Application Support/ClaudeCode/managed-settings.json` setting `pluginConfigs["cc-plugin-sec-default@builtin"].options.allowManagedModsOnly` to `true`, once without the file. The probe's `hooks.json` held one `SessionStart` command hook that wrote a marker file.
 
-So with its mod refused the plugin keeps its servers, its session briefing and its skills; what the mod does, the line above the prompt, shortened results, the build guard and the notes on tools, goes. Claude Code names the refusal itself, so the doctor doesn't repeat it.
+- With the file, the guard was "seated outermost: this machine has managed settings". It judged xcrew's mod "hooks module left out by cc-plugin-sec-default", and the debug log read "mods are limited to your organization's by policy (allowManagedModsOnly); xcrew was not loaded". Without the file the guard was "not seated", and the mod was "admitted".
+- The refusal shows below the prompt, "∷ xcrew: hooks module left out by cc-plugin-sec-default", at startup and again after `/plugin`. The `/plugins` view's "1 mod active · xcrew" line appeared only without the file.
+- The `SessionStart` command hook ran with the mod refused ("finished with status 0") and wrote its marker.
+- The plugin's skills loaded in both runs. Sosumi connected in both. The Xcode MCP failed in both, as the runner had no Xcode running.
+- Not measured: xcrew's own session hooks, which are command hooks of the same kind calling `bin/xcrew`; the CLI; and a Team or Enterprise sign-in without managed settings, which seats the guard with no option set.
+
+So with its mod refused, the plugin's command hooks, skills and servers still load, and the session briefing is one of those hooks. What the mod does goes: the line above the prompt, shortened results, the build guard and the notes on tools. Claude Code names the refusal itself, so the doctor doesn't repeat it.
 
 ## Where the mod's API types come from
 
