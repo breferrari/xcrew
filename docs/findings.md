@@ -604,7 +604,7 @@ Running a failing test again settles whether it's flaky. Read October 30, 2026:
 
 **MobileBuildMCP passes both flags through.** MobileBuildMCP 2.7.1's `utils/test-common.js` and `simulator-test-execution.js` send `extraArgs` that aren't selectors to both its build-for-testing and test-without-building phases. `utils/test-source.js` filters out only `-project`, `-scheme`, `-destination`, `-derivedDataPath`, `-configuration`, `-testProductsPath`, `-workspace`, `-xctestrun` and the action names. The man page doesn't say whether build-for-testing takes test options. Run on this Mac on the test bed's classic form, it took both and built, printing only "Running tests repeatedly 5 times."
 
-**The verdict:** a test that failed some of its runs and passed others is flaky, whatever the count, since a minimum would hide the rarest flakes. Failing every run is said as that alone, "failed all 5 runs", and the mark comes off: so few runs can't call it a real failure.
+**The verdict:** a test that failed some of its runs and passed others is flaky, whatever the count, since a minimum would hide the rarest flakes. Failing every run is said as that alone, "failed all 5 runs": so few runs can't call it a real failure. The flaky mark still comes off: the earlier runs were of other code, and a test newly failing every run is likelier broken by the change than flaky, so leaving it marked would hide a real break, which costs more than looking into a flake once.
 
 **What 5 runs can tell.** A test that fails a share `p` of its runs fails all `k` of them with `pᵏ`, and passes all with `(1 − p)ᵏ`:
 
