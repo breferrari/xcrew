@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A test run's coverage note names the modules the run didn't build, as in "this test run didn't build Core, where 1 changed file is", apart from changed files it built but left out of its coverage, where it said only that they aren't in the run's coverage.
 - Type `/xcrew affected`, or any other xcrew command after `/xcrew`, where you typed `!xcrew affected`: the plugin's launcher moved out of the `bin/` folder, which claude.ai refuses in a plugin, so `xcrew` is no longer on the `PATH`. Claude runs the CLI by its full path, which xcrew's notes and the session briefing now name.
 - A failed build or test run moved to the background, whose result xcrew shortens or unfolds, comes back with "Task failed:" on the run's first line, such as `Task failed: 🧪 Test`, not on a line of its own above it.
 - A failed test run read from its log alone, as when its background result can't be read or with `xcrew report --log`, says when the run's scheme doesn't test the target `-only-testing:` names and which scheme does, as the same run's text already did.

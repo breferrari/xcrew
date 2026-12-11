@@ -381,6 +381,77 @@ import XcrewTestSupport
         #expect(!report.notes.contains { $0.contains("changed line") })
     }
 
+    /// `Core` compiles `Core/Store.swift`, `CoreInterface` compiles `CoreInterface/StoreAPI.swift`, `Feature` compiles
+    /// `Feature/Page.swift` and `FeatureTests` compiles `FeatureTests/PageTests.swift`. No target lists `Loose.swift`.
+    static let moduleFiles = """
+        // !$*UTF8*$!
+        { archiveVersion = 1; objects = {
+          G = { isa = PBXGroup; sourceTree = "<group>"; children = (C, I, P, T); };
+          C = { isa = PBXFileReference; path = Core/Store.swift; sourceTree = "<group>"; };
+          I = { isa = PBXFileReference; path = CoreInterface/StoreAPI.swift; sourceTree = "<group>"; };
+          P = { isa = PBXFileReference; path = Feature/Page.swift; sourceTree = "<group>"; };
+          T = { isa = PBXFileReference; path = FeatureTests/PageTests.swift; sourceTree = "<group>"; };
+          TC = { isa = PBXNativeTarget; name = Core; productType = "com.apple.product-type.framework"; buildPhases = (SC); };
+          SC = { isa = PBXSourcesBuildPhase; files = (BC); };
+          BC = { isa = PBXBuildFile; fileRef = C; };
+          TI = { isa = PBXNativeTarget; name = CoreInterface; productType = "com.apple.product-type.framework"; buildPhases = (SI); };
+          SI = { isa = PBXSourcesBuildPhase; files = (BI); };
+          BI = { isa = PBXBuildFile; fileRef = I; };
+          TF = { isa = PBXNativeTarget; name = Feature; productType = "com.apple.product-type.framework"; buildPhases = (SF); };
+          SF = { isa = PBXSourcesBuildPhase; files = (BF); };
+          BF = { isa = PBXBuildFile; fileRef = P; };
+          TT = { isa = PBXNativeTarget; name = FeatureTests; productType = "com.apple.product-type.bundle.unit-test"; buildPhases = (ST); };
+          ST = { isa = PBXSourcesBuildPhase; files = (BT); };
+          BT = { isa = PBXBuildFile; fileRef = T; };
+        }; rootObject = G; }
+        """
+
+    /// A run of `Feature`'s tests, whose coverage holds `Feature`, `CoreInterface` and `CoreTesting` but not `Core`: a
+    /// changed file of `Core` wasn't built by it. One `CoreInterface` builds is built but not listed, one no target
+    /// lists can't be told, and one only a test target builds is no module's: all three stay outside.
+    @Test func aFileNoTargetInTheCoverageBuildsWasntBuilt() {
+        let project = Project.temporary(containing: ["App.xcodeproj"])
+        project.write(Self.moduleFiles, to: "App.xcodeproj/project.pbxproj")
+        let root = ProjectLayout.canonical(project.root)
+        let files = ["Core/Store.swift", "CoreInterface/StoreAPI.swift", "Loose.swift", "FeatureTests/PageTests.swift"].map { "\(root)/\($0)" }
+        let split = ChangedLineCoverage.unbuilt(files, in: WorkspaceGraph.read(project), holding: ["Feature", "CoreInterface", "CoreTesting", "FeatureTests"])
+        #expect(split.unbuilt == [.init(target: "Core", files: 1)])
+        #expect(split.outside == ["CoreInterface/StoreAPI.swift", "Loose.swift", "FeatureTests/PageTests.swift"].map { "\(root)/\($0)" })
+    }
+
+    /// A run's note names the module it didn't build, read from the project's targets: `CartUI` builds `CartView.swift`
+    /// and isn't in the coverage, which holds `Cart` alone.
+    @Test(.enabled(if: Testbed.isCheckedOut, "no test bed"))
+    func aRunsNoteNamesAModuleItDidntBuild() async throws {
+        let project = project()
+        project.write("""
+            // !$*UTF8*$!
+            { archiveVersion = 1; objects = {
+              G = { isa = PBXGroup; sourceTree = "<group>"; children = (V); };
+              V = { isa = PBXFileReference; path = Sources/Cart/CartView.swift; sourceTree = "<group>"; };
+              TU = { isa = PBXNativeTarget; name = CartUI; productType = "com.apple.product-type.framework"; buildPhases = (SU); };
+              SU = { isa = PBXSourcesBuildPhase; files = (BU); };
+              BU = { isa = PBXBuildFile; fileRef = V; };
+            }; rootObject = G; }
+            """, to: "App.xcodeproj/project.pbxproj")
+        #expect(try await note(project, run(project)) == "xcrew: 2 of 3 changed lines that can run ran in this test run. Not run: Cart.swift:6. This test run didn't build CartUI, where 1 changed file is.")
+    }
+
+    /// A module the run didn't build is named, apart from a file the coverage leaves out of a module it built.
+    @Test func aModuleTheRunDidntBuildIsNamed() {
+        let one = ChangedLineCoverage(outside: ["/p/StoreAPI.swift"], unbuilt: [.init(target: "Core", files: 2), .init(target: "Network", files: 3)])
+        #expect(one.sentence == "this test run didn't build Core or Network, where 5 changed files are. 1 changed file isn't in this run's coverage: StoreAPI.swift.")
+        let two = ChangedLineCoverage(lines: ["/p/Page.swift": [4: true]], unbuilt: [.init(target: "Core", files: 1)], runs: 2)
+        #expect(two.sentence == "the 1 changed line that can run ran in these test runs. These test runs didn't build Core, where 1 changed file is.")
+    }
+
+    /// Across a branch's runs, a module is unbuilt only when no run built it.
+    @Test func aModuleIsUnbuiltOnlyWhenNoRunBuiltIt() {
+        let first = ChangedLineCoverage(unbuilt: [.init(target: "Core", files: 1), .init(target: "Network", files: 1)])
+        let second = ChangedLineCoverage(unbuilt: [.init(target: "Network", files: 1)])
+        #expect(ChangedLineCoverage.merged([first, second]).unbuilt == [.init(target: "Network", files: 1)])
+    }
+
     /// `AppUITests`, a UI test target, builds its folder but for `Moved.swift`, which an exception set moves and which it
     /// also lists, and compiles `Shared.swift`, which `App` only copies as a resource. No target lists `Loose.swift`.
     static let testTargetFiles = """

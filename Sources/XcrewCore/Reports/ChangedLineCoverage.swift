@@ -31,6 +31,9 @@ struct ChangedLineCoverage: Sendable, Equatable {
     var outside: [String] = []
     /// The targets with changed files that the run didn't reach.
     var unreached: [Unreached] = []
+    /// The targets with changed files that the run didn't build: none of the targets that build each file is in its
+    /// coverage, as when its tests link only a module's interface.
+    var unbuilt: [Unreached] = []
     /// How many runs this speaks for: one, or a branch's runs merged.
     var runs = 1
     /// Changed files a run covered but that changed since it started, which it can't speak for.
@@ -40,7 +43,8 @@ struct ChangedLineCoverage: Sendable, Equatable {
     /// resolved, since an app's archive can list thousands. Nothing when the change is empty, or when git can't diff it
     /// or xccov can't give a file's counts, which would make a count up.
     /// With the run's `targets`, a test bundle's files are left out, and a target the run didn't reach is said once
-    /// rather than its changed lines one by one; a file every target holding it leaves out is left out. Only files named
+    /// rather than its changed lines one by one; a file every target holding it leaves out is left out, and one no target
+    /// in the coverage builds is said by the target that does. Only files named
     /// like a changed one are resolved, since an app's coverage can list thousands.
     /// With `keepingTestFiles`, the changed files outside the coverage include those only test targets build, for a
     /// caller that leaves them out once, across many runs. Every file's counts are asked at once: the runner's pool decides how many `xccov`s
@@ -80,7 +84,12 @@ struct ChangedLineCoverage: Sendable, Equatable {
         let outside = change.files.filter { file in
             file.hasPrefix(root) && !held.contains(file) && kinds.contains(kind(of: file)) && !isManifest(file) && FileManager.default.fileExists(atPath: file)
         }
-        found.outside = keepingTestFiles ? outside : withoutTestFiles(outside, of: project)
+        if keepingTestFiles || outside.isEmpty || Task.isCancelled {
+            found.outside = outside
+        } else {
+            let graph = WorkspaceGraph.read(project)
+            (found.outside, found.unbuilt) = unbuilt(withoutTestFiles(outside, in: graph), in: graph, holding: Set(targets.map(\.module)))
+        }
         return found
     }
 
@@ -102,7 +111,7 @@ struct ChangedLineCoverage: Sendable, Equatable {
     }
 
     /// What a branch's runs say together: a changed line ran when any run ran it; a file is outside the coverage, and a
-    /// target unreached, only when it is so in every run, since a run that reached it says what it ran there. Each file
+    /// target unreached or unbuilt, only when it is so in every run, since a run that reached it says what it ran there. Each file
     /// is taken once, as the file system spells it, since runs spell it as their builds were started.
     static func merged(_ runs: [ChangedLineCoverage]) -> ChangedLineCoverage {
         guard let first = runs.first else { return ChangedLineCoverage() }
@@ -118,6 +127,7 @@ struct ChangedLineCoverage: Sendable, Equatable {
         }
         merged.outside = first.outside.filter { file in runs.allSatisfy { $0.outside.contains(file) } }
         merged.unreached = first.unreached.filter { target in runs.allSatisfy { $0.unreached.contains { $0.target == target.target } } }
+        merged.unbuilt = first.unbuilt.filter { target in runs.allSatisfy { $0.unbuilt.contains { $0.target == target.target } } }
         var staleSeen = Set<String>()
         merged.stale = runs.flatMap(\.stale).sorted().filter { path in
             let canonical = ProjectLayout.canonicalPath(path)
@@ -143,6 +153,24 @@ struct ChangedLineCoverage: Sendable, Equatable {
             let built = graph.builders(of: file)
             return built.isExcepted || built.targets.isEmpty || !built.targets.allSatisfy { graph.targets[$0]?.isTest == true }
         }
+    }
+
+    /// Of `files` outside a run's coverage, those no target in it builds, by the first target that builds each, from
+    /// `targets`; the rest, as a file built by a module the coverage holds, or whose targets can't be read, stay outside.
+    static func unbuilt(_ files: [String], in targets: Result<WorkspaceGraph, WorkspaceGraph.Unread>, holding modules: Set<String>) -> (outside: [String], unbuilt: [Unreached]) {
+        guard case let .success(graph) = targets else { return (files, []) }
+        var outside: [String] = []
+        var unbuilt: [String: Int] = [:]
+        for file in files {
+            let built = graph.builders(of: file)
+            let code = built.targets.filter { graph.targets[$0]?.isTest != true }.sorted()
+            if built.isExcepted || code.isEmpty || code.contains(where: modules.contains) {
+                outside.append(file)
+            } else if let first = code.first {
+                unbuilt[first, default: 0] += 1
+            }
+        }
+        return (outside, unbuilt.keys.sorted().map { Unreached(target: $0, files: unbuilt[$0] ?? 0) })
     }
 
     /// Each file once, however many spellings the archive lists it under, by the first in order.
@@ -204,8 +232,9 @@ struct ChangedLineCoverage: Sendable, Equatable {
     /// What Claude reads: the sentence, marked as xcrew's.
     var note: String? { sentence.map { "xcrew: " + $0 } }
 
-    /// How many changed lines ran, those that didn't, a few named, the targets with changed files the runs didn't reach,
-    /// the changed files the coverage doesn't hold, and those changed after every run that covered them. Nothing when
+    /// How many changed lines ran, those that didn't, a few named, the targets with changed files the runs didn't reach
+    /// and those they didn't build, the changed files the coverage doesn't hold, and those changed after every run that
+    /// covered them. Nothing when
     /// none of that has anything to say.
     var sentence: String? {
         let total = ran + notRun.reduce(0) { $0 + $1.lines.count }
@@ -220,6 +249,12 @@ struct ChangedLineCoverage: Sendable, Equatable {
             let named = ResultBundle.joined(unreached.map(\.target), or: true, rest: nil)
             let these = runs == 1 ? "test run" : "test runs"
             sentences.append("\(sentences.isEmpty ? (runs == 1 ? "this" : "these") : (runs == 1 ? "This" : "These")) \(these) ran nothing in \(named), where \(files == 1 ? "1 changed file is" : "\(files) changed files are").")
+        }
+        if !unbuilt.isEmpty {
+            let files = unbuilt.reduce(0) { $0 + $1.files }
+            let named = ResultBundle.joined(unbuilt.map(\.target), or: true, rest: nil)
+            let these = runs == 1 ? "test run" : "test runs"
+            sentences.append("\(sentences.isEmpty ? (runs == 1 ? "this" : "these") : (runs == 1 ? "This" : "These")) \(these) didn't build \(named), where \(files == 1 ? "1 changed file is" : "\(files) changed files are").")
         }
         if !outside.isEmpty {
             let files = outside.count == 1 ? "1 changed file isn't" : "\(outside.count) changed files aren't"
