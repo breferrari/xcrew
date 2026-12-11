@@ -527,12 +527,14 @@ struct MobileText: Sendable {
             if after < lines.count, lines[after].isBlank { skipping.insert(after) }
         }
         guard dropped > 0 else { return nil }
-        let heading = kept.firstIndex { $0.text.hasPrefix("Warnings (") }
-        let total = heading.flatMap { MobileBuildMCPLine.warningsCount(kept[$0].text) } ?? all.count
-        if let heading { kept[heading] = Line("Warnings (\(all.count - dropped)):") }
+        let listed = all.count - dropped
+        let heading = kept.firstIndex { MobileBuildMCPLine.warningsCount(in: $0.text) != nil }
+        let counted = heading.flatMap { MobileBuildMCPLine.warningsCount(in: kept[$0].text) }
+        if let heading { kept[heading] = Line("Warnings (\(listed)):") }
         let anchor = heading ?? kept.firstIndex { !$0.isBlank && $0.warning == nil } ?? 0
         let at = anchor + 1 < kept.count && kept[anchor + 1].isBlank ? anchor + 2 : anchor + 1
-        kept.insert(contentsOf: [Line("  " + leftOut(max(total - (all.count - dropped), dropped))), Line("")], at: min(at, kept.count))
+        let leftOutCount = counted.map { max($0 - listed, dropped) } ?? dropped
+        kept.insert(contentsOf: [Line("  " + leftOut(leftOutCount)), Line("")], at: min(at, kept.count))
         return MobileText(lines: kept)
     }
 

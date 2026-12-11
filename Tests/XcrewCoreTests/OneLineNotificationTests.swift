@@ -38,11 +38,21 @@ struct OneLineNotificationTests {
     }
 
     /// The notification's report, its warnings all outside the lines the branch changed, with `log` as the run's log.
-    static func result(of notification: String, log: String? = nil) async throws -> String {
+    static func report(of notification: String, log: String? = nil) async throws -> Report {
         let (project, home) = try OutsideSchemeTests.setting(log: false)
         let runner = FakeRunner(responses: FakeRunner.branch(at: project.root, changed: ["Sources/Other.swift"], diffed: [], diff: ""))
-        let report = await Report.make(kind: .test, notification: notification, log: log, server: .mobileBuildMCP, home: home, runner: runner, project: project)
-        return try #require(report.result)
+        return await Report.make(kind: .test, notification: notification, log: log, server: .mobileBuildMCP, home: home, runner: runner, project: project)
+    }
+
+    static func result(of notification: String, log: String? = nil) async throws -> String {
+        try #require(try await report(of: notification, log: log).result)
+    }
+
+    /// A log of the field's run: its invocation, then xcodebuild's refusal of a target outside the scheme.
+    static func writingLog() throws -> URL {
+        let log = FileManager.default.temporaryDirectory.appending(path: "xcrew-cut-\(UUID().uuidString).log")
+        try "Command line invocation:\n    xcodebuild test -workspace App.xcworkspace -scheme App -only-testing:CoreTests\n\nxcodebuild: error: Failed to build workspace App with scheme App.: \(OutsideSchemeTests.refusal)\n".write(to: log, atomically: true, encoding: .utf8)
+        return log
     }
 
     /// The text cut before most of its 289 warnings counts the 289 its heading gives, not the few listed before the cut
@@ -54,26 +64,36 @@ struct OneLineNotificationTests {
 
     /// The cut took MobileBuildMCP's line naming the log; the log the run was found by is named in its place.
     @Test func aCutNotificationNamesTheLogItWasGiven() async throws {
-        let log = FileManager.default.temporaryDirectory.appending(path: "xcrew-cut-\(UUID().uuidString).log")
+        let log = try Self.writingLog()
         defer { try? FileManager.default.removeItem(at: log) }
-        try "xcodebuild: error: Failed to build workspace App with scheme App.: \(OutsideSchemeTests.refusal)\n".write(to: log, atomically: true, encoding: .utf8)
         let result = try await Self.result(of: Self.notification, log: log.path)
         #expect(result.contains("left out; the full list is in \(log.path))"), "\(result)")
     }
 
+    /// The cut took the line naming the log, so the note on a target outside the scheme names the scheme the log gives.
+    @Test func aCutNotificationsOutsideSchemeNoteNamesTheLogsScheme() async throws {
+        let log = try Self.writingLog()
+        defer { try? FileManager.default.removeItem(at: log) }
+        let notes = try await Self.report(of: Self.notification, log: log.path).notes
+        #expect(notes.contains { $0.hasPrefix("xcrew: the App scheme doesn't test CoreTests, ") }, "\(notes)")
+    }
+
+    /// The notification's report with three warnings listed after `heading`, all outside the lines the branch changed.
+    static func resultListingThree(after heading: String) async throws -> String {
+        let listed = (1...3).map { "⚠ 'old\($0)()' is deprecated: use new() instead [#DeprecatedDeclaration] /work/app/Modules/Kit/Sources/File\($0).swift:99" }
+        let body = "🧪 Test Errors (1): ✗ Failed to build workspace App with scheme App.: \(OutsideSchemeTests.refusal) \(heading)" + listed.joined(separator: " ")
+        return try await result(of: notification.replacingOccurrences(of: Self.body, with: body))
+    }
+
     /// With its heading cut away, the warnings are counted as listed: nothing gives more.
     @Test func aTextWithoutAWarningsHeadingCountsItsListedWarnings() async throws {
-        let listed = (1...3).map { "⚠ 'old\($0)()' is deprecated: use new() instead [#DeprecatedDeclaration] /work/app/Modules/Kit/Sources/File\($0).swift:99" }
-        let body = "🧪 Test Errors (1): ✗ Failed to build workspace App with scheme App.: \(OutsideSchemeTests.refusal) " + listed.joined(separator: " ")
-        let result = try await Self.result(of: Self.notification.replacingOccurrences(of: Self.body, with: body))
+        let result = try await Self.resultListingThree(after: "")
         #expect(result.contains("  (3 warnings outside the lines this branch changed left out; "), "\(result)")
     }
 
     /// A heading that counts fewer than it lists, which MobileBuildMCP 2.7.1 never writes, counts the list.
     @Test func aHeadingSmallerThanItsListCountsTheList() async throws {
-        let listed = (1...3).map { "⚠ 'old\($0)()' is deprecated: use new() instead [#DeprecatedDeclaration] /work/app/Modules/Kit/Sources/File\($0).swift:99" }
-        let body = "🧪 Test Errors (1): ✗ Failed to build workspace App with scheme App.: \(OutsideSchemeTests.refusal) Warnings (1): " + listed.joined(separator: " ")
-        let result = try await Self.result(of: Self.notification.replacingOccurrences(of: Self.body, with: body))
+        let result = try await Self.resultListingThree(after: "Warnings (1): ")
         #expect(result.contains("  (3 warnings outside the lines this branch changed left out; "), "\(result)")
     }
 
@@ -151,13 +171,13 @@ struct OneLineTextTests {
     /// MobileBuildMCP's `Warnings (N):` counts the warnings it lists, which a cut result's left-out count rests on
     /// (docs/findings.md, *A call moved to the background*).
     @Test func eachCapturesWarningsHeadingCountsItsList() {
-        let headed = Self.texts.compactMap { capture in
-            capture.text.split(separator: "\n").lazy.compactMap { MobileBuildMCPLine.warningsCount(String($0)) }.first.map { (capture.name, $0, MobileText(capture.text).warnings.count) }
+        var headed = 0
+        for (name, text) in Self.texts {
+            guard let heading = text.split(separator: "\n").compactMap({ MobileBuildMCPLine.warningsCount(in: String($0)) }).first else { continue }
+            headed += 1
+            #expect(heading == MobileText(text).warnings.count, "\(name)")
         }
-        #expect(headed.count > 3, "\(headed.map(\.0))")
-        for (name, heading, listed) in headed {
-            #expect(heading == listed, "\(name)")
-        }
+        #expect(headed > 3)
     }
 
     /// Every capture named as losing something is one that does.

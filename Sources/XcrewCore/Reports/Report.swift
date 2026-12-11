@@ -276,6 +276,8 @@ public struct Report: Sendable, Equatable {
         let (home, runner) = (machine.home.path, machine.runner)
         let saved = savedPath(output.text)
         let read = saved.flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }.map { ToolOutput(text: $0, server: output.server, isError: output.isError) } ?? output
+        // A text cut before the line naming its log, as a background task's notification, has it from `log`.
+        let buildLog = read.buildLog(home: home) ?? log
         let isTest = kind == .test
         // MobileBuildMCP's text omits what its result bundle knows; the Xcode MCP's results carry their own.
         let bundle = isTest ? (ResultBundle.path(in: read, home: home) ?? logged).map { ResultBundle(path: $0, runner: runner) } : nil
@@ -317,7 +319,7 @@ public struct Report: Sendable, Equatable {
             // A test run whose build failed lists only that; the compiler's errors are in the build log it names. A failed
             // test's log holds the app's own output, so it isn't read.
             let buildFailed = kind == .test && !read.failures.contains(where: \.isTest) && errors.contains { $0.hasPrefix("Failed to build") }
-            let logged = { buildFailed ? read.buildLog(home: home).flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }.map { BuildLog.errors(in: $0).map(\.message) } ?? [] : [] }
+            let logged = { buildFailed ? buildLog.flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }.map { BuildLog.errors(in: $0).map(\.message) } ?? [] : [] }
             guard errors.contains(where: XcodePinCheck.mayBeTheToolchain) || logged().contains(where: XcodePinCheck.mayBeTheToolchain) else { return (nil, []) }
             let xcodes = await XcodeSnapshot.take(of: project, on: machine)
             return (XcodePinCheck.failureNote(xcodes, hasXcodes: machine.runner.which("xcodes") != nil), XcodeFailureNotes.notes(xcodes))
@@ -326,8 +328,8 @@ public struct Report: Sendable, Equatable {
             // MobileBuildMCP's result lists each diagnostic once: one listing fewer than the note's count can't hold that
             // many concurrency ones, so its log isn't read.
             guard read.server == .mobileBuildMCP, let project, warnings.count + read.reportedErrors.count >= ConcurrencyReport.noteAt,
-                  let log = read.buildLog(home: home) else { return nil }
-            return try? await ConcurrencyReport.read(log: URL(fileURLWithPath: log), project: project, machine: machine, readsChanges: false).summary
+                  let buildLog else { return nil }
+            return try? await ConcurrencyReport.read(log: URL(fileURLWithPath: buildLog), project: project, machine: machine, readsChanges: false).summary
         }()
         var final = read
         var edited = false
@@ -335,7 +337,7 @@ public struct Report: Sendable, Equatable {
         // Only the warnings in lines this branch changed are listed, Claude's to fix; the rest are counted, with where the
         // full list is: the saved result, else the run's build log. Without the branch's changes, every one stays.
         let changedWarnings = await inChanged
-        if let changedWarnings, let kept = read.keepingWarnings(Set(changedWarnings), pointer: saved ?? read.buildLog(home: home) ?? log ?? "the run's build log") {
+        if let changedWarnings, let kept = read.keepingWarnings(Set(changedWarnings), pointer: saved ?? buildLog ?? "the run's build log") {
             (final, edited) = (kept, true)
         }
         if let collapsed = final.collapsingWarnings() { (final, edited) = (collapsed, true) }
@@ -387,7 +389,7 @@ public struct Report: Sendable, Equatable {
         var summary = bundleCounts.map { $0.summary(succeeded: final.summary.ok) } ?? final.summary
 
         var notes = ToolErrorNotes.notes(for: output)
-        let runScheme = { read.buildLog(home: home).flatMap { RunLog.scheme(ofLogAt: URL(fileURLWithPath: $0)) } }
+        let runScheme = { buildLog.flatMap { RunLog.scheme(ofLogAt: URL(fileURLWithPath: $0)) } }
         // Xcode refused the run's filter: that, not an empty filter or plan, is why none ran.
         let refused = isTest && read.server == .mobileBuildMCP ? OutsideScheme.targets(in: read.text) : []
         if let project, !refused.isEmpty { notes.append(OutsideScheme.note(targets: refused, scheme: runScheme(), in: project)) }

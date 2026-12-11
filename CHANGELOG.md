@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- A failed test run moved to the background whose result Claude Code cut now counts the warnings it leaves out from MobileBuildMCP's total, not only the ones listed before the cut, and names the run's build log by its path, as the same run's result in the foreground does.
+- A failed test run moved to the background whose result Claude Code cut now counts the warnings it leaves out from MobileBuildMCP's total, not only the ones listed before the cut, and names the run's build log by its path, as the same run's result in the foreground does. The note that the run's scheme doesn't test a target now names that scheme there too.
 
 ## 0.20.1 — 2026-12-10
 

@@ -227,7 +227,7 @@ enum MobileBuildMCPLine {
     }
 
     /// `Warnings (305):`, the Warnings section's heading, with the count of the warnings it lists.
-    static func warningsCount(_ line: String) -> Int? {
+    static func warningsCount(in line: String) -> Int? {
         line.firstMatch(of: #/^Warnings \((\d+)\):/#).flatMap { Int($0.1) }
     }
 }
