@@ -301,4 +301,19 @@ import XcrewTestSupport
         project.write(json("", #"{ "name": "Feature", "id": "F", "product-type": "framework", "dependencies": [ "Core" ] }, { "name": "FeatureTests", "id": "FT", "product-type": "bundle.unit-test", "dependencies": [ "Feature" ] }"#), to: "B/B.xcodeproj/project.xcproj")
         #expect(AffectedTests.of(changed: ["A/Core/Store.swift"], in: project).selections == ["FeatureTests"])
     }
+
+    /// The field report's shape (docs/findings.md, *Which schemes, and how many*): 334 of 350 test targets get the scheme
+    /// that tests them all, alone; 8 of them get their own schemes.
+    @Test func mostOfTheSuiteGetsTheSchemeThatTestsAllOfIt() {
+        let all = (1...350).map { "T\($0)" }
+        let modules = all.map { TestSchemes.Scheme(name: $0, container: "App.xcworkspace", targets: [$0]) }
+        let everything = TestSchemes.Scheme(name: "Everything", container: "App.xcworkspace", targets: all)
+        let most = AffectedTests.reach(of: modules + [everything], selections: Set(all.prefix(334)), mostOf: 350)
+        #expect(most.whole?.name == "Everything")
+        #expect(most.whole?.others.count == 16)
+        #expect(most.schemes.isEmpty)
+        let few = AffectedTests.reach(of: modules + [everything], selections: Set(all.prefix(8)), mostOf: 350)
+        #expect(few.whole == nil)
+        #expect(few.schemes.map(\.name) == ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8"])
+    }
 }

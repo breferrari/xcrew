@@ -648,7 +648,7 @@ export const register: Register = on => {
     } satisfies Partial<Reach>
     const reply = await asked(reach, affectedArgs(e as unknown as Record<string, unknown>))
     // An answer the CLI couldn't give says why, after what that leaves.
-    return { result: 'failed' in reply ? `${affectedText(undefined, reach.root)} ${reply.failed}` : affectedText(reply.answer, reach.root) }
+    return { result: 'failed' in reply ? `${affectedText(undefined)} ${reply.failed}` : affectedText(reply.answer) }
   })
   // Claude's read of the ledger, for a pull request's test plan.
   on('tool.call', { tool: LEDGER_TOOL_NAME }, async $ => {

@@ -25,14 +25,10 @@ function session(on: On, answer: unknown) {
   return { registered, calls }
 }
 
-const ask = async (tool: Engine, input: Record<string, unknown> = {}) => String((await callTool(tool, TOOL, input)).result ?? '').replaceAll(LAUNCHER, '`<launcher> ')
+const ask = async (tool: Engine, input: Record<string, unknown> = {}) => String((await callTool(tool, TOOL, input)).result ?? '')
 
 /** `count` targets named `prefix` and a number, in order: `U01`, `U02`, … */
 const named = (prefix: string, count: number) => Array.from({ length: count }, (_, index) => `${prefix}${String(index + 1).padStart(2, '0')}`)
-/** Where the whole list is: the CLI by its full path in Bash, since the Bash tool has no plugin folder on its PATH, or `/xcrew` at the prompt. */
-const ALL = 'all of them: `<launcher> affected` in Bash, or `/xcrew affected` at the prompt'
-/** The launcher's full path, the plugin's folder on this machine, as `<launcher>`. */
-const LAUNCHER = /`\/[^`\s]*\/libexec\/xcrew /g
 
 test('Claude finds the affected tool behind ToolSearch, registered beside the ledger', async ($, on) => {
   const seen = session(on, {})
@@ -110,35 +106,32 @@ test('session start registers exactly the ledger, affected, look and evidence to
   expect(seen.registered).toEqual([{ name: 'ledger', isDeferred: undefined }, { name: 'affected', isDeferred: undefined }, { name: 'look', isDeferred: undefined }, { name: 'evidence', isDeferred: undefined }])
 })
 
-/** A large selection, as a big modular app's: the count first, by what runs them, a few names of each, the rest counted. */
-test('a large selection says its count first, by kind, and names a few of each', async ($, on) => {
+/** A large selection, as a big modular app's: the count first, by what runs them, then every target with its argument. */
+test('a large selection says its count first, by kind, and gives every target its argument', async ($, on) => {
   const unit = named('U', 25), ui = named('UI', 3)
   session(on, { changed: ['Core/Store.swift'], selections: [...unit, ...ui].sort(), uiSelections: ui })
   const text = await ask($)
   expect(text).toStartWith('The changes can break 28 test targets, 25 unit and 3 UI.')
-  expect(text).toContain(`Unit: ${unit.slice(0, 10).join(', ')} and 15 more; ${ALL}.`)
-  expect(text).not.toContain('-only-testing:U01')
+  expect(text).toContain('Unit: U01, U02, U03, U04, U05, U06, U07, U08, U09, U10, U11, U12, U13, U14, U15, U16, U17, U18, U19, U20, U21, U22, U23, U24, U25 (-only-testing:U01 -only-testing:U02 ')
+  expect(text).toContain(' -only-testing:U24 -only-testing:U25).')
   expect(text).toContain('UI: UI01, UI02, UI03 (-only-testing:UI01 -only-testing:UI02 -only-testing:UI03).')
+  expect(text).not.toContain(' more;')
 })
 
-/** Up to 20 targets of a kind, the arguments that run them are given; past that, the list is too long to use. */
-test('the -only-testing arguments are given for up to 20 targets of a kind', async ($, on) => {
-  session(on, { changed: ['Core/Store.swift'], selections: named('U', 20) })
-  expect(await ask($)).toContain('-only-testing:U20')
-})
-
-test('past 20 targets of a kind, no arguments are given', async ($, on) => {
-  session(on, { changed: ['Core/Store.swift'], selections: named('U', 21) })
+/** No count of targets makes the arguments too many to give: nothing on record backs one. */
+test('every selected target gets its -only-testing argument, however many', async ($, on) => {
+  session(on, { changed: ['Core/Store.swift'], selections: named('U', 60) })
   const text = await ask($)
-  expect(text).not.toContain('-only-testing:')
-  expect(text).toContain(`and 11 more; ${ALL}.`)
+  expect(text).toContain('-only-testing:U01 ')
+  expect(text).toContain('-only-testing:U60).')
+  expect(text).not.toContain(' more;')
 })
 
-/** A scheme with many targets is counted, as is what none of the schemes tests. */
-test('a scheme of many targets is counted rather than listed', async ($, on) => {
+/** A scheme with many targets lists them all, as does what none of the schemes tests. */
+test('a scheme of many targets lists them all, and so do the targets no scheme tests', async ($, on) => {
   const unit = named('U', 30)
   session(on, { changed: ['Core/Store.swift'], selections: unit, schemes: [{ name: 'Feature', container: 'App.xcworkspace', targets: unit.slice(0, 15) }] })
-  expect(await ask($)).toContain(` Schemes that test only selected targets: \`Feature\` (15 targets; ${ALL}). No shared scheme tests 15 of the selected targets; ${ALL}.`)
+  expect(await ask($)).toContain(' Schemes that test only selected targets: `Feature` (U01, U02, U03, U04, U05, U06, U07, U08, U09, U10, U11, U12, U13, U14, U15). No shared scheme tests U16, U17, U18, U19, U20, U21, U22, U23, U24, U25, U26, U27, U28, U29 and U30.')
 })
 
 /** Most of the suite: the CLI names the scheme that tests all of it, and no other is listed. */
@@ -167,9 +160,9 @@ test('a selected target no listed scheme tests is named with the scheme that tes
   expect(await ask($)).toEndWith(' Schemes that test only selected targets: `Feature` (FeatureTests). `Mixed` tests AppUITests, and AppTests besides.')
 })
 
-/** Many schemes are capped as many targets are: the first named, the rest counted, and where they all are. */
-test('many schemes are capped, the rest counted', async ($, on) => {
+/** Many schemes are all named, each with its targets. */
+test('many schemes are all named', async ($, on) => {
   const unit = named('U', 12)
   session(on, { changed: ['Core.swift'], selections: unit, schemes: unit.map(target => ({ name: target, container: 'App.xcworkspace', targets: [target] })) })
-  expect(await ask($)).toContain(` Schemes that test only selected targets: ${unit.slice(0, 10).map(target => `\`${target}\` (${target})`).join(', ')} and 2 more; ${ALL}. Between them they test every selected target.`)
+  expect(await ask($)).toContain(' Schemes that test only selected targets: `U01` (U01), `U02` (U02), `U03` (U03), `U04` (U04), `U05` (U05), `U06` (U06), `U07` (U07), `U08` (U08), `U09` (U09), `U10` (U10), `U11` (U11) and `U12` (U12). Between them they test every selected target.')
 })

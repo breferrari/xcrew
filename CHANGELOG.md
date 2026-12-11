@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The `affected` tool gives every selected test target its `-only-testing:` argument and names every scheme with all its targets. It used to stop at 20 arguments and 10 names and point to `xcrew affected` for the rest.
 - The ledger, `/xcrew ledger` and a pull request's evidence show a failed test's message line whole, not cut at 100 characters.
 - A build or test you refuse at the permission prompt, or that a permission rule denies, is no longer recorded as a failed run, with a report and a red line on the band: it never ran. xcrew now needs Claude Code 2.1.333 or later, so update Claude Code first: an older one may refuse to install, update or load xcrew, or load it without its hooks: the guard on edits to a generated project, the check before a build, the band and `/xcrew`.
 - The session briefing says how to run tests and launch the app in another language and region: `-testLanguage` and `-testRegion` in `test_sim`'s `extraArgs`, `-AppleLanguages` and `-AppleLocale` in `build_run_sim`'s or `launch_app_sim`'s `launchArgs`.
