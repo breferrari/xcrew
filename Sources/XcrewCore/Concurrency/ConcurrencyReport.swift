@@ -30,22 +30,20 @@ public struct ConcurrencyReport: Sendable, Equatable, Codable {
     public var ungrouped = 0
     /// How many are in lines the branch changed; absent when git couldn't say.
     public var inChangedLines: Int?
-    /// Whether the groups came from the toolchain's docs rather than their names.
-    public var groupsFromDocs = false
+    /// Whether the groups came from the toolchain's docs rather than their names; absent when no diagnostic carries a
+    /// group, so the docs weren't read.
+    public var groupsFromDocs: Bool?
     /// Why the branch's changed lines couldn't be read; absent when they could, or weren't asked for.
     public var changeUnread: String?
-    /// The Xcode the log names, whose docs said which groups are about concurrency.
+    /// The Xcode the log names, whose docs say which groups are about concurrency when a diagnostic carries a group.
     public var xcode: String?
     /// Why the project couldn't be read, so modules come from the log's task headers alone.
     public var projectUnread: String?
 
-    /// How many concurrency diagnostics a build's log holds before the note after it gives them.
-    public static let noteAt = 10
-
-    /// The note after a build with `noteAt` or more: the counts, as facts, and the command that lists them.
+    /// The note after a build with any: the counts, as facts, and the command that lists them.
     public func summary(_ cli: CLICommand) -> ConcurrencySummary? {
-        guard count >= Self.noteAt else { return nil }
-        let note = "xcrew: this build's log has \(Space.counted(count, "Swift concurrency diagnostic")) in \(Space.counted(modules.count, "module")); `\(cli("concurrency"))` lists them by compiler group and module."
+        guard count > 0 else { return nil }
+        let note = "xcrew: this build's log has \(Space.counted(count, "Swift concurrency diagnostic")) in \(Space.counted(modules.count, "module")); `\(cli("concurrency"))` lists each by compiler group and module."
         return ConcurrencySummary(count: count, note: note)
     }
 
@@ -53,7 +51,8 @@ public struct ConcurrencyReport: Sendable, Equatable, Codable {
     public static let noModule = "not in a project"
 
     /// The log's report, its groups from the docs of the Xcode it names, else the one builds use on `machine`, looked up
-    /// only then. `readsChanges` false leaves git alone: the note after a build gives no changed-line count.
+    /// only then, and either only when a diagnostic in the log carries a group. `readsChanges` false leaves git alone:
+    /// the note after a build gives no changed-line count.
     public static func read(log: URL, project: Project, machine: Machine, onlyChanged: Bool = false, readsChanges: Bool = true) async throws -> ConcurrencyReport {
         try await read(log: log, project: project, groups: { named in
             let xcode = if let named { machine.onThisMachine(named) } else { await Xcodes.selected(on: machine).map { URL(fileURLWithPath: $0.path) } }
@@ -84,7 +83,7 @@ public struct ConcurrencyReport: Sendable, Equatable, Codable {
             }
             if let diagnostic = CompilerDiagnostic.parse(line) { listed.append((diagnostic, target)) }
         }
-        let groups = await docs(xcode)
+        let groups: ConcurrencyGroups? = listed.contains { !$0.diagnostic.groups.isEmpty } ? await docs(xcode) : nil
         // One spelling per file, as the project is read: the compiler writes a path as it was given.
         var spellings: [String: String] = [:]
         func canonical(_ path: String) -> String {
@@ -99,11 +98,11 @@ public struct ConcurrencyReport: Sendable, Equatable, Codable {
             let spelled = CompilerDiagnostic(path: canonical(diagnostic.path), line: diagnostic.line, isError: diagnostic.isError, message: diagnostic.message, groups: diagnostic.groups)
             if spelled.groups.isEmpty {
                 if spelled.path.hasSuffix(".swift") { ungrouped.insert(spelled) }
-            } else if groups.counts(spelled.groups), found[spelled] == nil {
+            } else if groups?.counts(spelled.groups) == true, found[spelled] == nil {
                 found[spelled] = target
             }
         }
-        var report = ConcurrencyReport(groupsFromDocs: groups.isFromDocs, xcode: xcode?.path)
+        var report = ConcurrencyReport(groupsFromDocs: groups?.isFromDocs, xcode: xcode?.path)
         if readsChanges, !found.isEmpty || (onlyChanged && !ungrouped.isEmpty) {
             switch await GitChanges.since(nil, in: project, using: runner) {
             case let .failure(failure):
@@ -135,7 +134,7 @@ public struct ConcurrencyReport: Sendable, Equatable, Codable {
         report.count = found.count
         report.errors = found.keys.filter(\.isError).count
         report.groups = Dictionary(grouping: found.keys) { $0.groups.last ?? "" }.map { name, diagnostics in
-            Group(name: name, title: groups.titles[name], count: diagnostics.count, modules: counted(diagnostics.map { modules[$0] ?? noModule }))
+            Group(name: name, title: groups?.titles[name], count: diagnostics.count, modules: counted(diagnostics.map { modules[$0] ?? noModule }))
         }.sorted { ($1.count, $0.name) < ($0.count, $1.name) }
         report.modules = counted(found.keys.map { modules[$0] ?? noModule })
         return report

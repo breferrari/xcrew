@@ -32,8 +32,8 @@ public struct Report: Sendable, Equatable {
     /// Why the run failed when the cause is the Mac, with its fix (`Why`): the note that leads `notes`, apart, so the
     /// failures pane can open with it.
     public var cause: String?
-    /// The run's Swift concurrency diagnostics, when its log holds at least `ConcurrencyReport.noteAt`: apart from the
-    /// notes, for the mod to decide when Claude reads it.
+    /// The run's Swift concurrency diagnostics, when its log holds any: apart from the notes, for the mod to decide
+    /// when Claude reads it.
     public var concurrency: ConcurrencySummary?
     /// The scheme the run's log names, when the report was read with its log: what the mod keys a backgrounded run by.
     public var scheme: String?
@@ -326,9 +326,9 @@ public struct Report: Sendable, Equatable {
             return (XcodePinCheck.failureNote(xcodes, hasXcodes: machine.runner.which("xcodes") != nil), XcodeFailureNotes.notes(xcodes))
         }()
         async let concurrency: ConcurrencySummary? = {
-            // MobileBuildMCP's result lists each diagnostic once: one counting fewer than the note's count can't hold that
-            // many concurrency ones, so its log isn't read.
-            guard read.server == .mobileBuildMCP, let project, warningCount + read.reportedErrors.count >= ConcurrencyReport.noteAt,
+            // MobileBuildMCP's result lists each diagnostic once: one listing none can't hold a concurrency one, so its log
+            // isn't read.
+            guard read.server == .mobileBuildMCP, let project, warningCount + read.reportedErrors.count > 0,
                   let buildLog else { return nil }
             return try? await ConcurrencyReport.read(log: URL(fileURLWithPath: buildLog), project: project, machine: machine, readsChanges: false).summary(cli)
         }()

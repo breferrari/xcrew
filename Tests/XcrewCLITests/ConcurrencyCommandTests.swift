@@ -34,6 +34,18 @@ import XcrewTestSupport
         ])
     }
 
+    /// With no diagnostic carrying a group, no group was decided, so the words don't say where groups come from.
+    @Test func wordsForALogWithNoGroupSayNothingOfTheDocs() async {
+        let project = project()
+        project.write("\(project.canonicalRoot)/Kit/Kit.swift:9:16: warning: stored property 'box' has non-Sendable type 'Box'\n", to: "build.log")
+        let run = await Run("concurrency", "--log", project.root.appending(path: "build.log").path, context: .fake(project: project))
+        #expect(run.output == [
+            "No Swift concurrency diagnostics.",
+            "1 Swift diagnostic carries no compiler group, so it isn't counted: only its text would say what it's about.",
+            "A build that compiled only some files logs only theirs.",
+        ])
+    }
+
     @Test func jsonCarriesTheReport() async throws {
         let project = project()
         let run = await Run("concurrency", "--json", "--log", project.root.appending(path: "build.log").path, context: .fake(project: project))

@@ -54,9 +54,11 @@ struct ConcurrencyCommand: Command {
             lines.append("\(counted(report.ungrouped, "Swift diagnostic"))\(scope) \(one ? "carries" : "carry") no compiler group, so \(one ? "it isn't" : "they aren't") counted: only \(one ? "its" : "their") text would say what \(one ? "it's" : "they're") about.")
         }
         if let unread = report.projectUnread { lines.append("Modules come from the log's task headers alone: \(unread).") }
-        lines.append(report.groupsFromDocs
-            ? "Which groups are about concurrency comes from the group docs of the Xcode that built it\(report.xcode.map { " (\($0))" } ?? "")."
-            : "Which groups are about concurrency comes from their names: no group docs were found for the Xcode that built it.")
+        if let fromDocs = report.groupsFromDocs {
+            lines.append(fromDocs
+                ? "Which groups are about concurrency comes from the group docs of the Xcode that built it\(report.xcode.map { " (\($0))" } ?? "")."
+                : "Which groups are about concurrency comes from their names: no group docs were found for the Xcode that built it.")
+        }
         lines.append("A build that compiled only some files logs only theirs.")
         return lines
     }

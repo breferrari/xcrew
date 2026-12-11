@@ -20,7 +20,7 @@ struct MachineReadsTests {
 
             """.write(to: log, atomically: true, encoding: .utf8)
         let report = try await ConcurrencyReport.read(log: log, project: project, machine: machine, readsChanges: false)
-        #expect(report.groupsFromDocs)
+        #expect(report.groupsFromDocs == true)
         #expect(report.groups.map(\.title) == ["Sendable things"])
     }
 

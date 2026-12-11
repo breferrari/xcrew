@@ -108,6 +108,20 @@ import XcrewTestSupport
         return project
     }
 
+    /// A log whose diagnostics carry no group decides no group, so the docs are never read.
+    @Test func aLogWithNoGroupLeavesTheDocsUnread() async throws {
+        let project = Project.temporary()
+        project.write("/p/Kit.swift:9:16: warning: stored property 'box' has non-Sendable type 'Box'\n/p/Kit.swift:3:1: warning: 'old()' is deprecated\n", to: "build.log")
+        let asked = Mutex(0)
+        let report = try await ConcurrencyReport.read(log: project.root.appending(path: "build.log"), project: project, groups: { _ in
+            asked.withLock { $0 += 1 }
+            return .read(docs: nil, files: LocalFiles())
+        }, using: FakeRunner())
+        #expect(asked.withLock { $0 } == 0)
+        #expect(report.groupsFromDocs == nil)
+        #expect(report.ungrouped == 2)
+    }
+
     @Test func eachDiagnosticCountsOnceByGroupAndModule() async throws {
         let project = project()
         let report = try await ConcurrencyReport.read(log: project.root.appending(path: "build.log"), project: project, groups: { _ in .read(docs: nil, files: LocalFiles()) }, using: FakeRunner())
