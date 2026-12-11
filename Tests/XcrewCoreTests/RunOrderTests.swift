@@ -211,24 +211,20 @@ struct RunOrderTests {
         #expect(Report.inRunOrder(bundled, text: text, cleared: []).failures.map(\.title) == ["Inner/test", "Later/test", "A/Inner/test"])
     }
 
-    /// A summary shortened to one line, its test's name cut, still drops or replaces that test, and stays one line.
-    @Test func aShortenedSummaryStillDropsOrReplacesItsTest() {
+    /// A summary naming a long test, kept whole, drops or replaces that test by its whole name.
+    @Test func aSummaryNamingALongTestDropsOrReplacesIt() {
         let long = "CheckoutViewModelTests/test_givenExpiredCard_whenUserTapsPay_thenPresentsRetryAlertWithTheCardNumber"
-        let shortened = ToolOutput.shorten("1 of 312 failed · " + long)
-        #expect(shortened.hasSuffix("…"))
-        #expect(Report.naming(shortened, first: nil, insteadOf: long) == "1 of 312 failed")
         let other = "CheckoutViewModelTests/test_givenValidCard_whenUserTapsPay_thenCompletesThePurchaseAndShowsTheReceipt"
-        #expect(Report.naming(shortened, first: other, insteadOf: long) == "1 of 312 failed · CheckoutViewModelTests/test_givenValidCard_whenUserTapsPay_thenCompletesThePurcha…")
-        #expect(Report.naming("1 of 4 failed · Inner/test", first: other, insteadOf: "Inner/test")?.count == 100)
+        #expect(Report.naming("1 of 312 failed · " + long, first: nil, insteadOf: long) == "1 of 312 failed")
+        #expect(Report.naming("1 of 312 failed · " + long, first: other, insteadOf: long) == "1 of 312 failed · CheckoutViewModelTests/test_givenValidCard_whenUserTapsPay_thenCompletesThePurchaseAndShowsTheReceipt")
+        #expect(Report.naming("1 of 4 failed · Inner/test", first: other, insteadOf: "Inner/test") == "1 of 4 failed · CheckoutViewModelTests/test_givenValidCard_whenUserTapsPay_thenCompletesThePurchaseAndShowsTheReceipt")
         #expect(Report.naming("1 of 4 failed · Suite/`login · retries`", first: nil, insteadOf: "Suite/`login · retries`") == "1 of 4 failed")
         let spaced = "CheckoutTests/`given an expired card · when the user taps pay · then it presents the retry alert`"
-        #expect(ToolOutput.shorten("1 of 312 failed · " + spaced).hasSuffix("…"))
-        let buildError = ToolOutput.shorten("Foo.swift:3 error: cannot convert value of type 'String' to specified type 'Int' · " + spaced)
-        #expect(buildError.hasSuffix("…"))
+        let buildError = "Foo.swift:3 error: cannot convert value of type 'String' to specified type 'Int' · " + spaced
         #expect(Report.naming(buildError, first: "Suite/other", insteadOf: spaced) == buildError)
         #expect(Report.naming("Command SwiftCompile failed · Suite/test", first: "Suite/other", insteadOf: "Suite/test") == "Command SwiftCompile failed · Suite/test")
         #expect(Report.naming("Command SwiftCompile failed", first: "Suite/other", insteadOf: nil) == "Command SwiftCompile failed")
-        #expect(Report.naming(ToolOutput.shorten("1 of 312 failed · " + spaced), first: nil, insteadOf: spaced) == "1 of 312 failed")
+        #expect(Report.naming("1 of 312 failed · " + spaced, first: nil, insteadOf: spaced) == "1 of 312 failed")
     }
 
     /// The note names every disagreeing test: no size is set for it.

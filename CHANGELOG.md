@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A run's outcome line on the band, in a toast and in a notification keeps its whole first error or failing test's name, cut only by the band's width or the toast's own limit. Before, xcrew cut it at 100 characters.
 - After a MobileBuildMCP build or test whose log holds any Swift concurrency diagnostic, Claude reads the note on how many there are and where `xcrew concurrency` lists them. Before, the note came only at 10 or more.
 - A warning on the line above the prompt stays until the doctor finds it fixed, as a failing check does, instead of leaving after 2 minutes. A fix you make outside xcrew, as creating a missing simulator, shows only when the doctor runs again, so run `/xcrew doctor` after one. A note that incremental builds are on moves to `/xcrew doctor` alone, and a read of xcrew's CLI that failed shows until your next prompt.
 - A branch switched outside the session, as in another terminal, is the one a run's ledger, `/xcrew ledger` and the card name from the next ask on. It used to take up to 5 seconds to show.
