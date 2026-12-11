@@ -1,12 +1,17 @@
 import Foundation
 
 /// The plugin directory's rule for a hooks module, as it words it when it refuses one: "Write each call on the capability
-/// object as `$.noun.method(...)`, each registration as `on("event", hook)` on a line of its own, and pass `$` or the `on`
-/// function only as one whole argument to a function declared at the top of the same file." It reads a module's source
-/// with its comments, strings and regular expressions blanked, so only code is read, and lists each use that breaks it.
-/// Beyond the words, as the directory read the mod when it blocked it (docs/findings.md, *How the plugin directory reads
-/// a plugin*): a call `$` goes to is a plain call, with nothing chained on what it returns, and the mods API is named `$`
-/// wherever a hook or a function takes it. `$` may also go whole to the API's own `read` and `update`.
+/// object as `$.noun.method(...)`, each registration as `on("event", hook)` on a line of its own". When it blocked the mod
+/// at a `$` passed inside a closure (docs/findings.md, *How the plugin directory reads a plugin*), it said: "This file
+/// uses $, the first parameter of a hook, in a way other than a plain call $.noun.method(...). Write the call plainly as
+/// $.noun.method(...), with nothing wrapped around its parts: no parentheses, cast, "!", "?." or square brackets. [...]
+/// the directory reads that name as $ everywhere in a file that declares a hook." So `$` stands only as a hook's first
+/// parameter and in plain `$.noun.method(...)` calls with nothing chained on what they return; it goes to no function,
+/// and the API goes under no other name. Claude Code's docs (*Check what Claude Code reads from your mod*) are narrower:
+/// they allow `$` passed to a top-level function of the file and to `$.state`'s `read` and `update`. This is the
+/// portal's reading, the stricter, on purpose: only a scan tells which the portal applies, one use per scan. It reads a
+/// module's source with its comments, strings and regular expressions blanked, so only code is read, and lists each use
+/// that breaks it.
 struct DirectoryRule {
     /// A use the rule refuses: its line, counted from 1, and the line's code.
     struct Breach: Equatable, CustomStringConvertible {
@@ -20,52 +25,153 @@ struct DirectoryRule {
     /// directory". A plugin can read its own directory no other way, so the rule's "each call" doesn't reach them.
     static let pluginProperties: Set = ["name", "root"]
 
-    /// The API's own helpers that take `$` whole, as `$.state` uses them.
-    static let apiHelpers: Set = ["read", "update"]
-
     /// How far around a use the checks here look.
     static let reach = 200
 
     /// Each use of `$` or `on` in `source` that the rule refuses, and each parameter that takes the API under another name.
-    static func breaches(in written: String) -> [Breach] {
+    /// The helpers named in `helpers` still take `$` while the mod moves off that shape: each takes it as a parameter,
+    /// and `$` may go whole to one with nothing chained on what it returns, as the directory read the mod before it
+    /// named a `$` passed inside a closure. Passed inside a closure, the shape it named, it's still let through until
+    /// the helper moves: the allowance is the gap, and it closes when the list is empty.
+    static func breaches(in written: String, allowing helpers: Set<String> = []) -> [Breach] {
         let source = written.replacingOccurrences(of: "\r\n", with: "\n")
         let text = blanked(source)
         let code = Array(text)
         let lines = source.components(separatedBy: "\n")
-        let topLevel = Set(text.matches(of: /(?m)^(?:export\s+)?(?:async\s+)?function\*?\s+([A-Za-z_]\w*)/).map { String($0.1) })
-        let fromAPI = Set(source.matches(of: /import\s*\{([^}]*)\}\s*from\s*'claude-code'/).flatMap { $0.1.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } })
-            .intersection(apiHelpers)
-        let refused = ["$", "on"].flatMap { name in
-            occurrences(of: name, in: code).filter { !isAllowed(name, at: $0, in: code, callees: topLevel.union(fromAPI)) }
-        } + misnamedAPI(in: text)
+        let hooks = hookParameters(in: text)
+        let allowedSpans = helperBodies(named: helpers, in: text)
+        let refused = occurrences(of: "$", in: code).filter { index in
+            let isHelpersOwn = allowedSpans.contains { $0.contains(index) } && isParameter(at: index, name: "$", code: code)
+            return !hooks.contains(index) && !isHelpersOwn && !isPassed(at: index, toOneOf: helpers, in: code) && !isPlainCall(at: index, in: code)
+        } + occurrences(of: "on", in: code).filter { !isAllowedOn(at: $0, in: code) } + misnamedAPI(in: text)
         return Set(refused.map { index in code[..<index].filter { $0 == "\n" }.count + 1 }).sorted()
             .map { Breach(line: $0, code: lines[$0 - 1].trimmingCharacters(in: .whitespaces)) }
     }
 
-    /// Where a hook or a function takes the mods API under a name other than `$`: a parameter typed `EngineInterface`,
-    /// or the first parameter of a registration's hook, or of the `.catch` handler chained on it, that's another name
-    /// or destructured.
-    static func misnamedAPI(in text: String) -> [Int] {
+    /// Whether `$` at `index` is a plain `$.noun.method(...)` call, with nothing chained on what it returns, or a read of
+    /// one of the plugin's own properties.
+    static func isPlainCall(at index: Int, in code: [Character]) -> Bool {
+        let after = window(code, after: index + 1)
+        if let call = after.firstMatch(of: /^\.[A-Za-z_]\w*\.[A-Za-z_]\w*\s*(?:<[^()]*>)?\(/) {
+            let open = index + call.output.count
+            guard let close = enclosingCallClose(after: open + 1, in: code) else { return false }
+            return !isChained(after: close, in: code)
+        }
+        if let property = after.firstMatch(of: /^\.plugin\.(\w+)\b(?!\s*[(\[.])/), pluginProperties.contains(String(property.1)) { return true }
+        return false
+    }
+
+    /// Whether `on` at `index` is one the rule reads: the register function's parameter, a registration on its own line,
+    /// or a property key named `on`.
+    static func isAllowedOn(at index: Int, in code: [Character]) -> Bool {
+        if isParameter(at: index, name: "on", code: code) { return true }
+        let before = window(code, before: index), after = window(code, after: index + 2)
+        if after.firstMatch(of: /^\s*\(/) != nil { return before.firstMatch(of: /(?:^|\n)[ \t]*$/) != nil }
+        return after.firstMatch(of: /^\s*:/) != nil && before.firstMatch(of: /[{,]\s*$/) != nil
+    }
+
+    /// Whether `$` at `index` is one whole argument to a call of one of `helpers`, with nothing chained on what it returns.
+    static func isPassed(at index: Int, toOneOf helpers: Set<String>, in code: [Character]) -> Bool {
+        guard !helpers.isEmpty, window(code, before: index).firstMatch(of: /[(,]\s*$/) != nil, window(code, after: index + 1).firstMatch(of: /^\s*[,)]/) != nil,
+              let open = enclosingCallOpen(before: index, in: code),
+              let close = enclosingCallClose(after: index, in: code),
+              let callee = window(code, before: open).firstMatch(of: /(?:^|[^.\w$])([A-Za-z_$][\w$]*)\s*$/) else { return false }
+        return helpers.contains(String(callee.1)) && !isChained(after: close, in: code)
+    }
+
+    /// The span of each top-level function named in `names`, from its declaration to its body's closing brace.
+    static func helperBodies(named names: Set<String>, in text: String) -> [Range<Int>] {
+        guard !names.isEmpty else { return [] }
         let code = Array(text)
-        let typed = text.matches(of: /([A-Za-z_$][\w$]*|\})\s*\??\s*:\s*(?:Core)?EngineInterface\b/).filter { $0.1 != "$" }
-            .map { text.distance(from: text.startIndex, to: $0.range.lowerBound) }
-        var misnamed: [Int] = []
-        for registration in text.matches(of: /(?m)^[ \t]*on\(/) {
-            let open = text.distance(from: text.startIndex, to: registration.range.upperBound) - 1
-            guard let close = enclosingCallClose(after: open + 1, in: code) else {
-                misnamed.append(open)
-                continue
+        return text.matches(of: /(?m)^(?:export\s+)?(?:async\s+)?function\*?\s+([A-Za-z_]\w*)\s*\(/).compactMap { match in
+            guard names.contains(String(match.1)) else { return nil }
+            let start = text.distance(from: text.startIndex, to: match.range.lowerBound)
+            let open = text.distance(from: text.startIndex, to: match.range.upperBound) - 1
+            guard let close = enclosingCallClose(after: open + 1, in: code), let body = bodyOpen(after: close, in: code),
+                  let end = closingBrace(of: body, in: code) else { return nil }
+            return start..<(end + 1)
+        }
+    }
+
+    /// The `{` that opens a function's body after its parameter list closes at `close`: past a return type, whose own
+    /// braces sit inside `<…>` or follow a `:`, `|`, `&` or `,`.
+    static func bodyOpen(after close: Int, in code: [Character]) -> Int? {
+        var angles = 0, braces = 0, previous: Character = ")"
+        for position in (close + 1)..<code.count {
+            let character = code[position]
+            switch character {
+            case "<": angles += 1
+            case ">" where position > 0 && code[position - 1] != "=": angles -= 1
+            case "{" where angles == 0 && braces == 0 && !":|&,".contains(previous): return position
+            case "{": braces += 1
+            case "}": braces -= 1
+            default: break
             }
+            if !character.isWhitespace { previous = character }
+        }
+        return nil
+    }
+
+    /// The `}` that closes the `{` at `open`.
+    static func closingBrace(of open: Int, in code: [Character]) -> Int? {
+        var depth = 0
+        for position in open..<code.count {
+            if code[position] == "{" { depth += 1 }
+            if code[position] == "}" {
+                depth -= 1
+                if depth == 0 { return position }
+            }
+        }
+        return nil
+    }
+
+    /// Where each registration's hook, and the `.catch` handler chained on it, takes `$` as its first parameter.
+    static func hookParameters(in text: String) -> Set<Int> {
+        let code = Array(text)
+        return Set(handlers(in: text).compactMap { handler in
+            guard let first = firstParameter(of: handler, in: code), first.name == "$" else { return nil }
+            return first.at
+        })
+    }
+
+    /// The first parameter of the hook or handler that starts at `handler`, and where its name stands: empty when it's
+    /// destructured.
+    static func firstParameter(of handler: Int, in code: [Character]) -> (name: String, at: Int)? {
+        let start = String(code[handler..<min(handler + reach, code.count)])
+        guard let first = start.firstMatch(of: /^\s*(?:async\s+)?(?:function\s*\*?\s*[\w$]*\s*)?(?:\(\s*([^\s,):]*)|([A-Za-z_$][\w$]*)\s*=>)/),
+              let name = first.1 ?? first.2 else { return nil }
+        return (String(name), handler + start.distance(from: start.startIndex, to: name.startIndex))
+    }
+
+    /// Where each registration's hook starts, and the `.catch` handler chained on it; a registration whose end can't be
+    /// found is at its `(`.
+    static func handlers(in text: String) -> [Int] {
+        let code = Array(text)
+        return text.matches(of: /(?m)^[ \t]*on\(/).flatMap { registration -> [Int] in
+            let open = text.distance(from: text.startIndex, to: registration.range.upperBound) - 1
+            guard let close = enclosingCallClose(after: open + 1, in: code) else { return [open] }
             // The hook is the last argument; a `.catch` on the registration takes a handler of the same shape.
-            var handlers = [lastArgument(of: open, to: close, in: code)]
+            var found = [lastArgument(of: open, to: close, in: code)]
             if let caught = window(code, after: close + 1).firstMatch(of: /^\s*\.catch\(/) {
                 let catchOpen = close + 1 + caught.output.count - 1
-                if let catchClose = enclosingCallClose(after: catchOpen + 1, in: code) { handlers.append(lastArgument(of: catchOpen, to: catchClose, in: code)) }
+                if let catchClose = enclosingCallClose(after: catchOpen + 1, in: code) { found.append(lastArgument(of: catchOpen, to: catchClose, in: code)) }
             }
-            for handler in handlers {
-                let first = String(code[handler..<min(handler + reach, code.count)]).firstMatch(of: /^\s*(?:async\s+)?(?:function\s*\*?\s*[\w$]*\s*)?(?:\(\s*([^\s,):]*)|([A-Za-z_$][\w$]*)\s*=>)/)
-                if let name = first.flatMap({ $0.1 ?? $0.2 }), !name.isEmpty, name != "$" { misnamed.append(open) }
-            }
+            return found
+        }
+    }
+
+    /// Where a hook or a function takes the mods API under a name other than `$`: a parameter typed `EngineInterface`
+    /// (a type of one of its parts, `EngineInterface['clock']['now']`, is a part's, not the API's; an array of it isn't),
+    /// or the first parameter of a registration's hook, or of the `.catch` handler chained on it, that's another name
+    /// or destructured; and a registration whose end can't be found.
+    static func misnamedAPI(in text: String) -> [Int] {
+        let code = Array(text)
+        let typed = text.matches(of: /([A-Za-z_$][\w$]*|\})\s*\??\s*:\s*(?:Core)?EngineInterface\b(?!\s*\[\s*[^\]\s])/).filter { $0.1 != "$" }
+            .map { text.distance(from: text.startIndex, to: $0.range.lowerBound) }
+        let misnamed = handlers(in: text).filter { handler in
+            if code[handler] == "(" && window(code, before: handler).hasSuffix("on") { return true }
+            guard let name = firstParameter(of: handler, in: code)?.name else { return false }
+            return !name.isEmpty && name != "$"
         }
         return typed + misnamed
     }
@@ -96,26 +202,6 @@ struct DirectoryRule {
     }
 
     static func isIdentifier(_ character: Character) -> Bool { character.isLetter || character.isNumber || character == "_" || character == "$" }
-
-    /// Whether the use of `name` at `index` is one the rule reads: an API call or a plugin property for `$`, a
-    /// registration on its own line for `on`, a parameter, a property key named `on`, or one whole argument to one of
-    /// `callees` in a plain call.
-    static func isAllowed(_ name: String, at index: Int, in code: [Character], callees: Set<String>) -> Bool {
-        let before = window(code, before: index), after = window(code, after: index + name.count)
-        if isParameter(at: index, name: name, code: code) { return true }
-        switch name {
-        case "$":
-            if after.firstMatch(of: /^\.[A-Za-z_]\w*\.[A-Za-z_]\w*\s*(?:<[^()]*>)?\(/) != nil { return true }
-            if let property = after.firstMatch(of: /^\.plugin\.(\w+)\b(?!\s*\()/), pluginProperties.contains(String(property.1)) { return true }
-        default:
-            if after.firstMatch(of: /^\s*\(/) != nil { return before.firstMatch(of: /(?:^|\n)[ \t]*$/) != nil }
-            if after.firstMatch(of: /^\s*:/) != nil, before.firstMatch(of: /[{,]\s*$/) != nil { return true }
-        }
-        guard before.firstMatch(of: /[(,]\s*$/) != nil, after.firstMatch(of: /^\s*[,)]/) != nil,
-              let open = enclosingCallOpen(before: index, in: code), let close = enclosingCallClose(after: index, in: code),
-              let callee = window(code, before: open).firstMatch(of: /(?:^|[^.\w$])([A-Za-z_$][\w$]*)\s*$/), callees.contains(String(callee.1)) else { return false }
-        return !isChained(after: close, in: code)
-    }
 
     /// Whether anything is chained on the call that ends at `close`: a member, an index, a call or a tag, read past a
     /// `!` and past parentheses that only group it, as `(await f($)).x`.

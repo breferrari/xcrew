@@ -9,8 +9,13 @@ cd "$(dirname "$0")/.."
 for channel in "$@"; do
   case $channel in
   marketplace)
-    # The Claude marketplace: marketplace.json and plugin.json, as Claude Code loads them.
+    # The Claude marketplace: marketplace.json and plugin.json, as Claude Code loads them. Its report, with Claude Code's
+    # own scan of the hooks module, goes to the channel's tests.
     claude plugin validate .
+    XCREW_VALIDATE_REPORT=$(mktemp)
+    export XCREW_VALIDATE_REPORT
+    trap 'rm -f "$XCREW_VALIDATE_REPORT"' EXIT
+    claude plugin validate --json . >| "$XCREW_VALIDATE_REPORT"
     ;;
   listing)
     # The plugin directory's listing: plugin.json's listing fields and the README it shows.

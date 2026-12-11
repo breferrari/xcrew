@@ -838,6 +838,39 @@ import XcrewTestSupport
         return script.matches(of: /^  ([a-z]+)\)$/.anchorsMatchLineEndings()).map { String($0.1) }
     }
 
+    /// Claude Code's own scan of the hooks module, from `claude plugin validate --json`, which the marketplace step writes
+    /// to `XCREW_VALIDATE_REPORT`: every call on `$` it lists is one `register.ts` spells `$.noun.method(...)`, and every
+    /// one it spells is listed, so a reviewer of the source reads what the mod can reach. A call it reaches only through
+    /// a helper that takes `$` is listed "(via helper)": only the helpers still allowed to take it, and none once they're
+    /// gone. The state library's `read` and `update` make `$.state` calls the source doesn't spell while they're used.
+    /// The report has the list only as a note's text, "register.ts calls: …", so the test reads that.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["XCREW_VALIDATE_REPORT"] != nil))
+    func marketplaceScanSeesEveryCallWhereTheHooksModuleWritesIt() throws {
+        let report = try Data(contentsOf: URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["XCREW_VALIDATE_REPORT"])))
+        let contents = try #require((try JSONSerialization.jsonObject(with: report) as? [String: Any])?["contents"] as? [[String: Any]])
+        let line = try #require(contents.flatMap { $0["notes"] as? [String] ?? [] }.first { $0.contains("register.ts calls: ") })
+        let listed = line.matches(of: /\$\.(\w+\.\w+)(?: \(via ([^)]*)\))?/)
+        let scanned = Set(listed.map { String($0.1) })
+        let via = Set(listed.flatMap { $0.2.map { $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } } ?? [] })
+        let source = DirectoryRule.blanked(try text("hooks/mod/register.ts"))
+        let spelled = Set(source.matches(of: /\$\.(\w+)\.(\w+)\s*(?:<[^()]*>)?\(/).map { "\($0.1).\($0.2)" })
+        let library: Set<String> = source.contains(/\b(?:read|update)\(\$/) ? ["state.get", "state.set"] : []
+        #expect(!scanned.isEmpty)
+        #expect(scanned.subtracting(spelled).subtracting(library).isEmpty, "listed, not spelled: \(scanned.subtracting(spelled).sorted())")
+        #expect(spelled.subtracting(scanned).isEmpty, "spelled, not listed: \(spelled.subtracting(scanned).sorted())")
+        #expect(via.subtracting(ModBoundaryTests.stillTakingTheAPI).isEmpty, "reached through: \(via.subtracting(ModBoundaryTests.stillTakingTheAPI).sorted())")
+    }
+
+    /// The marketplace step hands its scan to the test above; without it, that test wouldn't run.
+    @Test func marketplaceStepHandsItsScanToItsTests() throws {
+        let script = try text("scripts/distribution.sh")
+        #expect(script.contains("export XCREW_VALIDATE_REPORT"))
+        #expect(script.contains("claude plugin validate --json . >| \"$XCREW_VALIDATE_REPORT\""))
+        // And the step runs when the hooks module changes.
+        let filter = try #require(try text(".github/workflows/ci.yml").firstMatch(of: /(?m)^\s*(\.claude-plugin\/\*[^\n]*)\) distribution=true/)).1
+        #expect(filter.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }.contains("hooks/mod/register.ts"))
+    }
+
     /// A release is proposed only after every channel passes, as CI checks its pull request: release.sh names each.
     @Test func marketplaceReleaseChecksEveryChannel() throws {
         let call = try #require(try text("scripts/release.sh").firstMatch(of: /scripts\/distribution\.sh ([a-z ]+)/)).1
@@ -1132,10 +1165,13 @@ import XcrewTestSupport
         "wroteConfig": "whether Claude has yet to be told the form wrote a config",
     ]
 
-    /// Privacy names every value the mod keeps.
+    /// Privacy names every value the mod keeps: each atom's key, written in the atom or in the const it takes.
     @Test func listingPrivacyNamesEveryValueTheModKeeps() throws {
         let register = try text("hooks/mod/register.ts")
-        let atoms = register.matches(of: /atom\(\{ plugin: 'xcrew', key: '(\w+)' \}/).map { String($0.1) }
+        let consts = Dictionary(uniqueKeysWithValues: register.matches(of: /const (\w+) = \{ plugin: 'xcrew', key: '(\w+)' \}/).map { (String($0.1), String($0.2)) })
+        let atoms = register.matches(of: /[^\w.]atom\((?:\{ plugin: 'xcrew', key: '(\w+)' \}(?: as const)?|(\w+)),/).compactMap { call in
+            call.1.map(String.init) ?? call.2.flatMap { consts[String($0)] }
+        }
         let modules = try ["timing", "ledger"].map { try text("hooks/mod/\($0).ts") }.joined()
         let prefixes = modules.matches(of: /`(\w+)\.\$\{|_PREFIX = '(\w+)\.'/).map { String($0.1 ?? $0.2 ?? "") }
         #expect(atoms.contains("stale") && prefixes.contains("ledger"))
@@ -1734,8 +1770,22 @@ import XcrewTestSupport
         #expect(register.contains(/(?m)^[ \t]*on\(['"]/))
     }
 
+    /// The hooks module's helpers that still take `$`, and the state library's `read` and `update`, which take it whole,
+    /// while the mod moves to closures that each make one plain `$` call. Empty, and gone, once none does.
+    static let stillTakingTheAPI: Set = [
+        "read", "update",
+        "afterSetup", "agentDescription", "anotherRunGoing", "applyNewestProblems", "applyProblems", "ask", "asksForPassed", "branchLedger",
+        "branchState", "cardNow", "closeFailures", "countFullRun", "currentHead", "dismissFailedRun", "dropCurrent", "dropScope",
+        "earlierRuns", "endAfterResult", "evidenceNow", "followElsewhere", "history", "isGeneratedProject", "keepWait", "keptMarks",
+        "ledgerNow", "loadProblems", "markStale", "openFailures", "openForm", "pickInForm", "profileScheme", "pruneGone", "pruneHistory",
+        "reachOf", "readChoices", "readElsewhere", "readProblems", "readsYaml", "readTask", "readXcodeStart", "recordEnding",
+        "recordLedger", "recordRun", "runPhase", "saveCard", "sessionRoot", "showEnding", "showEndingOf", "storedHistory", "tidy",
+        "writeFromForm", "writeLedger",
+    ]
+
     /// The directory's rule (`DirectoryRule`) read on snippets, so the test below holds the mod to what the rule says,
-    /// not to what the reader happens to do.
+    /// not to what the reader happens to do. `allowed` stands for a helper that still takes `$` while the mod moves off
+    /// that shape.
     @Test func theDirectoryRuleReadsEachUseOfDollarAndOn() {
         let module = #"""
         import { atom, read, update } from 'claude-code'
@@ -1776,14 +1826,33 @@ import XcrewTestSupport
           void g<T>(() => helper($)).then(() => 1)
           on('t', async (engine, e, next) => next(e),
           )
+          void quietly(() => $.clock.now())
+          void $.clock.after(1, () => $.ui.status('y'))
+          const held = await $.state.get<Held>(REF)
+          void $.ui.close({ id }).catch(() => undefined)
+          const a = ($).ui.status('x')
+          const b = $!.ui.status('x')
+          const c = $?.ui.status('x')
+          const d = ($ as X).ui.status('x')
+          const f = $['ui'].status('x')
+          const g = $.ui['status']('x')
+          allowed($)
+          void (await $.clock.now()).toFixed()
+          const spawn = (request: Request) => $.process.spawn(request)
         }
         async function helper($: EngineInterface, n?: number): Promise<void> { return update($, state, () => n) }
         async function other(engine: EngineInterface) { return 1 }
         async function third(engine?: EngineInterface) { return 1 }
         async function fourth(x: CoreEngineInterface) { return 1 }
+        function allowed($: EngineInterface): Promise<{ a: 1 }> {
+          return quietly(() => allowed($))
+        }
+        const later = $
         """#
-        #expect(DirectoryRule.breaches(in: module).map(\.description) == [
+        #expect(DirectoryRule.breaches(in: module, allowing: ["allowed"]).map(\.description) == [
             "5: const said = `${$.session.cwd} and '$.x'`",
+            "6: return helper($, read($, state), /\\$.plugin/)",
+            "8: on('tool.call', { tool: 'a' }, async $ => ({ result: await helper($) }))",
             "10: other.helper($)",
             "11: imported($)",
             "12: const alias = $",
@@ -1806,12 +1875,49 @@ import XcrewTestSupport
             "30: on(\"w\", matcher, async engine => next(e))",
             "31: on('v', function (engine, e, next) { return next(e) })",
             "32: on('u', async ($, e, next) => next(e)).catch(async (engine, e, next) => next(e))",
+            "33: void quietly(() => helper($)).then(() => 1)",
             "35: void (helper($) || fallback).y",
+            "36: void g<T>(() => helper($)).then(() => 1)",
             "37: on('t', async (engine, e, next) => next(e),",
-            "41: async function other(engine: EngineInterface) { return 1 }",
-            "42: async function third(engine?: EngineInterface) { return 1 }",
-            "43: async function fourth(x: CoreEngineInterface) { return 1 }",
+            "42: void $.ui.close({ id }).catch(() => undefined)",
+            "43: const a = ($).ui.status('x')",
+            "44: const b = $!.ui.status('x')",
+            "45: const c = $?.ui.status('x')",
+            "46: const d = ($ as X).ui.status('x')",
+            "47: const f = $['ui'].status('x')",
+            "48: const g = $.ui['status']('x')",
+            "50: void (await $.clock.now()).toFixed()",
+            "53: async function helper($: EngineInterface, n?: number): Promise<void> { return update($, state, () => n) }",
+            "54: async function other(engine: EngineInterface) { return 1 }",
+            "55: async function third(engine?: EngineInterface) { return 1 }",
+            "56: async function fourth(x: CoreEngineInterface) { return 1 }",
+            "60: const later = $",
         ])
+        // Without the allowance, the helper and the call to it are breaches too.
+        let strict = Set(DirectoryRule.breaches(in: module).map(\.line))
+        #expect(strict.subtracting(DirectoryRule.breaches(in: module, allowing: ["allowed"]).map(\.line)) == [49, 57, 58])
+        // An allowed helper takes `$` as its parameter, past a signature over lines, a default and a return type holding
+        // braces; inside, `$` goes only whole to an allowed helper, with nothing chained, or in a plain call. A part's
+        // type by its key is no API under another name; an array of the API is.
+        let spanned = #"""
+        function allowed(
+          $: EngineInterface,
+          n = { a: 1 },
+        ): Promise<{ a: { b: 1 } }> {
+          const f = () => { return allowed($) }
+          return quietly(() => allowed($))
+        }
+        other($)
+        function tidy($: EngineInterface) {
+          void allowed($).then(f)
+          const alias = $
+          void $.clock.now()
+          other($)
+        }
+        function each(engines: EngineInterface[]) { return engines }
+        function part(now: EngineInterface['clock']['now']) { return now }
+        """#
+        #expect(DirectoryRule.breaches(in: spanned, allowing: ["allowed", "tidy"]).map(\.line) == [8, 10, 11, 13, 15])
         // A registration the reader can't find the end of is one it can't read.
         #expect(DirectoryRule.breaches(in: "on('x', async ($) => {").map(\.line) == [1])
         // A file with Windows line endings is read line by line all the same.
@@ -1824,9 +1930,15 @@ import XcrewTestSupport
         let sources = try Self.sources()
         #expect(sources.contains { $0.name == "register.ts" })
         for source in sources {
-            let breaches = DirectoryRule.breaches(in: source.text)
+            let breaches = DirectoryRule.breaches(in: source.text, allowing: source.name == "register.ts" ? Self.stillTakingTheAPI : [])
             #expect(breaches.isEmpty, "\(source.name): \(breaches)")
         }
+        // Each name allowed is still a function of the hooks module that takes `$`, and the list holds as many as this
+        // says: a pull request that moves helpers off `$` lowers it, and one that adds a name has to raise it.
+        let register = try #require(sources.first { $0.name == "register.ts" }).text
+        let taking = Set(register.matches(of: /(?m)^(?:export )?(?:async )?function (\w+)\(\$/).map { String($0.1) })
+        #expect(Self.stillTakingTheAPI.subtracting(["read", "update"]).subtracting(taking).isEmpty)
+        #expect(Self.stillTakingTheAPI.count == 54)
     }
 
     /// Reading named fields of a server's JSON answer is fine where the mod keeps what it learns; parsing text isn't.
@@ -1868,17 +1980,41 @@ import XcrewTestSupport
     }
 
     /// The mod starts a process from one place, spawned to its end: `start`, which runs only the shim or the build the
-    /// shim names. `cli.ts` decides which and reads what comes back.
+    /// shim names. `$.process.spawn` is spelled only in the one-call closure a hook hands it, and `cli.ts` decides which
+    /// program and reads what comes back.
     @Test func theModStartsOnlyTheCLIFromOnePlace() throws {
-        let register = try #require(try Self.sources().first { $0.name == "register.ts" }).text
-        let sources = try Self.sources().map(\.text).joined()
+        let register = DirectoryRule.blanked(try #require(try Self.sources().first { $0.name == "register.ts" }).text)
+        let sources = try Self.sources().map { DirectoryRule.blanked($0.text) }.joined()
         #expect(sources.matches(of: /\$\.process\.run\(/).isEmpty, "a process run under the API's own time")
-        #expect(sources.matches(of: /\$\.process\.spawn\(/).count == 1)
-        let start = try #require(register.firstMatch(of: /(?ms)^async function start\(.*?^}/)).output
-        #expect(start.contains("$.process.spawn("))
-        let programs = Set(register.matches(of: /start\(\$, ([^,]+),/).map { String($0.1) })
-        #expect(programs == ["shimPath($.plugin.root)", "binary"])
-        #expect(register.contains("const binary = await quietly(() => build($))"))
+        let spawns = sources.matches(of: /\$\.process\.spawn\(/).count
+        #expect(spawns > 0)
+        // Each a closure that only passes its argument on.
+        #expect(register.matches(of: /spawn:\s*(\w+)\s*=>\s*\$\.process\.spawn\(\s*\1\s*\)/).count == spawns)
+        let start = try #require(register.firstMatch(of: /(?ms)^async function start\(.*?^}/))
+        // Every call of a spawn, as a name or a member, other than the one a closure makes on `$`.
+        let called = register.matches(of: /(\$\.process\.)?spawn\s*(?:\?\.)?\(/).filter { call in
+            let before = register[..<call.range.lowerBound].last
+            return call.1 == nil && !(before.map { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "$" } ?? false)
+        }
+        #expect(!called.isEmpty && called.allSatisfy { start.range.contains($0.range.lowerBound) }, "spawn called outside start")
+        // Every call of start names its program: the shim, or the build the shim names.
+        let starts = register.matches(of: /(?:^|[^\w$.])start\s*(?:\?\.)?\(/).count - register.matches(of: /function\s+start\s*\(/).count
+        let programs = register.matches(of: /(?:^|[^\w$.])start\s*(?:\?\.)?\(\s*\{[^}]*\},\s*([^,]+),/).map { String($0.1) }
+        #expect(programs.count == starts && Set(programs) == ["shimPath(root)", "binary"])
+        #expect(register.contains(/const binary = await quietly\(\(\) => build\(/))
+    }
+
+    /// A hook's closure for a value reaches that value and no other: each `getX` and `setX` names the const `X` refers to,
+    /// `getWroteConfig` `WROTE_CONFIG`.
+    @Test func eachStateClosureNamesItsOwnValue() throws {
+        let register = DirectoryRule.blanked(try #require(try Self.sources().first { $0.name == "register.ts" }).text)
+        let keys = register.matches(of: /(?:get|set)[A-Z]\w*:\s*\([^)]*\)\s*=>\s*\$\.state\./).count
+        let closures = register.matches(of: /(?:get|set)([A-Z]\w*):\s*\([^)]*\)\s*=>\s*\$\.state\.(?:get|set)\(\s*(\w+)/)
+        #expect(!closures.isEmpty && closures.count == keys)
+        for closure in closures {
+            let constant = String(closure.1).enumerated().map { $0.offset > 0 && $0.element.isUppercase ? "_\($0.element)" : "\($0.element)" }.joined().uppercased()
+            #expect(String(closure.2) == constant, "\(closure.output.0)")
+        }
     }
 
     @Test func onlyToolNamesAreMatchedByPattern() throws {
