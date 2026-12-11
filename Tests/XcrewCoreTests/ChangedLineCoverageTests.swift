@@ -417,6 +417,8 @@ import XcrewTestSupport
         let split = ChangedLineCoverage.unbuilt(files, in: WorkspaceGraph.read(project), holding: ["Feature", "CoreInterface", "CoreTesting"])
         #expect(split.unbuilt == [.init(target: "Core", files: 1)])
         #expect(split.outside == ["CoreInterface/StoreAPI.swift", "Loose.swift", "FeatureTests/PageTests.swift"].map { "\(root)/\($0)" })
+        let withBundle = ChangedLineCoverage.unbuilt(files, in: WorkspaceGraph.read(project), holding: ["Feature", "CoreInterface", "CoreTesting", "FeatureTests"])
+        #expect(withBundle.unbuilt == split.unbuilt && withBundle.outside == split.outside, "the test bundle the coverage holds, as a run's does, changes nothing")
     }
 
     /// A run's note names the module its coverage holds nothing of, read from the project's targets: `CartUI` builds `CartView.swift`

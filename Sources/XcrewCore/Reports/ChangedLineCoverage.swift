@@ -157,7 +157,8 @@ struct ChangedLineCoverage: Sendable, Equatable {
 
     /// Of `files` outside a run's coverage, those whose building targets, test targets aside, are none of the `modules`
     /// it holds, by the first of those targets, from `graph`; the rest stay outside: a file built by a module the
-    /// coverage holds, one an exception set may move, one no target lists, and every file whose targets can't be read.
+    /// coverage holds, one only test targets build, one an exception set may move, one no target lists, and every file
+    /// whose targets can't be read.
     static func unbuilt(_ files: [String], in graph: Result<WorkspaceGraph, WorkspaceGraph.Unread>, holding modules: Set<String>) -> (outside: [String], unbuilt: [Unreached]) {
         guard case let .success(graph) = graph else { return (files, []) }
         let target = { (file: String) -> String? in
