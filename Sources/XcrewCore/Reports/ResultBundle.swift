@@ -249,18 +249,14 @@ public struct ResultBundle: Sendable {
         return found
     }
 
-    /// Frames of the crashed thread shown when none has a source file: enough to reach the test's own code from the crash.
-    static let topFrames = 5
-    /// Frames shown at most, down to the first with a source file: the test's own, below the runtime's.
-    static let mostFrames = 10
-
-    /// A crash log's exception and the top frames of the thread that crashed, as `image  symbol`.
+    /// A crash log's exception and the frames of the thread that crashed, as `image  symbol`.
     public static func crashSummary(log: String) -> [String]? {
         crashReport(log: log)?.summary
     }
 
     /// A crash log's summary, and the test's line: the crashed thread's frame in `test` itself, or without one, its first
-    /// frame with a source file of its own, below the runtime's frames.
+    /// frame with a source file of its own, below the runtime's frames. The summary's frames run down to that frame,
+    /// however deep, or with none, through the whole thread (docs/findings.md, *A crash's frames, to the test's own*).
     static func crashReport(log: String, test: TestID? = nil) -> (summary: [String], location: String?)? {
         guard let newline = log.firstIndex(of: "\n"),
               let report = parse(String(log[log.index(after: newline)...])) as? [String: Any],
@@ -274,8 +270,7 @@ public struct ResultBundle: Sendable {
         let named = test.map { (($0.suite.isEmpty ? "" : $0.suite + ".") + $0.function).replacingOccurrences(of: "/", with: ".") }
         let ownIndex = frames.firstIndex { frame in named.map { names(frame["symbol"] as? String ?? "", $0) } == true && ownFrame(frame) != nil }
             ?? frames.firstIndex { ownFrame($0) != nil }
-        let own = ownIndex.map { min($0 + 1, mostFrames) } ?? topFrames
-        let top = frames.prefix(own).map { frame in
+        let top = frames.prefix(ownIndex.map { $0 + 1 } ?? frames.count).map { frame in
             let index = frame["imageIndex"] as? Int ?? -1
             let image = images.indices.contains(index) ? images[index]["name"] as? String ?? "?" : "?"
             return "\(image)  \(frame["symbol"] as? String ?? "?")"

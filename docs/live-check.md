@@ -18,7 +18,7 @@ A. A failing run. Add a test file to <TARGET>, an XCTestCase `XcrewProbeTests` w
    - `test_expectsFailure`: `XCTExpectFailure("known"); XCTFail("expected")`
    Run the whole target, not just this class. Check that:
    1. The failure appears once, under Test Failures, with an absolute `file:line` in the probe file.
-   2. The crash shows its exception and up to 5 frames, as `image  symbol`.
+   2. The crash shows its exception and the crashed thread's frames down to the test's own, or the whole thread when none is the project's, as `image  symbol`.
    3. Test Results has `⏭️ XcrewProbeTests/test_skips()` followed by `skipped: xcrew probe skip reason`.
    4. A note beside the result names the expected failures and gives the true total of tests that ran.
    5. Passing tests are left out with a note, and the counts match the summary line. Give the result's size in characters.

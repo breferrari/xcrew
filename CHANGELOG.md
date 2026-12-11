@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A crash note shows the crashed thread's frames down to the test's own frame however deep it is, and the whole thread when no frame is the project's. Before, it stopped at 10 frames, which could end above the test's frame, and showed 5 when no frame was the project's.
 - The `affected` tool gives every selected test target its `-only-testing:` argument and names every scheme with all its targets. It used to stop at 20 arguments and 10 names and point to `xcrew affected` for the rest.
 - The ledger, `/xcrew ledger` and a pull request's evidence show a failed test's message line whole, not cut at 100 characters.
 - A build or test you refuse at the permission prompt, or that a permission rule denies, is no longer recorded as a failed run, with a report and a red line on the band: it never ran. xcrew now needs Claude Code 2.1.333 or later, so update Claude Code first: an older one may refuse to install, update or load xcrew, or load it without its hooks: the guard on edits to a generated project, the check before a build, the band and `/xcrew`.
