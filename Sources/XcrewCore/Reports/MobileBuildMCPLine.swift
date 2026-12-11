@@ -60,9 +60,11 @@ enum MobileBuildMCPLine {
         entry.hasPrefix(#"LLVM Profile Error: Failed to write file ""#) && entry.contains(#".profraw":"#)
     }
 
-    /// `| \`- error: …`, the compiler's excerpt of an error listed just above, as an entry of its own.
+    /// The compiler's excerpt of an error listed just above, as an entry of its own: its caret line, `| \`- error: …`, or
+    /// a source line, `3 | func log(error: String)`, which MobileBuildMCP lists as an error when its code holds `error: `
+    /// (docs/findings.md, *An excerpt line listed as an error*).
     static func isExcerpt(_ entry: String) -> Bool {
-        entry.hasPrefix("|")
+        entry.hasPrefix("|") || entry.contains(#/^\s*\d+ \| /#)
     }
 
     /// `Suite / test(): message`, the part of a failing test's line after its `✗`. A Swift Testing test is named by its
