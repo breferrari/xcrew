@@ -84,8 +84,7 @@ public enum EvidencePack {
     /// exports at a time.
     static func imagesOf(_ entries: [EvidenceInput.Entry], open: @escaping @Sendable (String) -> ResultBundle, keptIn images: URL) async -> [Found] {
         var results = [Found](repeating: Found(), count: entries.count)
-        var reads: [(bundle: String, entries: [Int])] = []
-        var readOf: [[String]: Int] = [:]
+        var readable: [(index: Int, bundle: String)] = []
         for (index, entry) in entries.enumerated() {
             guard let path = entry.red.bundle else {
                 results[index] = Found(said: " Its images aren't known: its failing run was recorded before xcrew kept the run's result bundle.")
@@ -95,18 +94,17 @@ public enum EvidencePack {
                 results[index] = Found(said: " Its failing run's result bundle is gone, and its images with it.")
                 continue
             }
-            let suite = TestID(xcresultID: entry.test).suite
-            let key = [path, suite.isEmpty ? entry.test : suite]
-            if let read = readOf[key] { reads[read].entries.append(index) } else {
-                readOf[key] = reads.count
-                reads.append((path, [index]))
-            }
+            readable.append((index, path))
         }
-        let found = await inOrder(reads) { read in await kept(of: read.entries.map { TestID(xcresultID: entries[$0].test) }, in: open(read.bundle), keptIn: images) }
+        let reads = grouped(readable) { read in
+            let suite = TestID(xcresultID: entries[read.index].test).suite
+            return [read.bundle, suite.isEmpty ? entries[read.index].test : suite]
+        }
+        let found = await inOrder(reads) { read in await kept(of: read.map { TestID(xcresultID: entries[$0.index].test) }, in: open(read[0].bundle), keptIn: images) }
         for (read, kept) in zip(reads, found) {
-            for (index, one) in zip(read.entries, kept) { results[index] = one }
+            for (entry, one) in zip(read, kept) { results[entry.index] = one }
         }
-        for path in Set(reads.map(\.bundle)) {
+        for path in Set(readable.map(\.bundle)) {
             let run = open(path).runFolder(in: images)
             if FileManager.default.fileExists(atPath: run.path) { FailureImages.record(run) }
         }
@@ -117,25 +115,25 @@ public enum EvidencePack {
     /// no manifest to name each test's files, as when the export failed, each test is read from an export of its own.
     static func kept(of tests: [TestID], in bundle: ResultBundle, keptIn images: URL) async -> [Found] {
         let run = bundle.runFolder(in: images)
-        let read: [Found]? = await bundle.attachments(identifiedBy: tests.count == 1 ? tests[0].xcresultID : tests[0].suite, onlyFailures: false) { export -> [Found]? in
+        let lone = tests.count == 1
+        let read: [Found]? = await bundle.attachments(identifiedBy: lone ? tests[0].xcresultID : tests[0].suite, onlyFailures: false) { export -> [Found]? in
             guard FileManager.default.fileExists(atPath: export.appending(path: "manifest.json").path) else { return nil }
             let snapshots = tests.map { FailureImages.keep(of: $0, from: export, in: run) }
             let unseen = zip(tests, snapshots).filter { $0.1 == nil }.map(\.0)
-            let activities = await inOrder(unseen) { await bundle.activities(of: $0) }
-            var screens: [TestID: FailureScreen] = [:]
-            for (test, read) in zip(unseen, activities) {
-                guard let failed = FailedRun.runs(activities: read)?.first(where: \.hasRecording),
-                      let screen = await FailureScreen.keep(of: test, run: failed, files: Look.files(in: export), in: run)
-                else { continue }
-                screens[test] = screen
+            let files = Look.files(in: export)
+            let screens = await inOrder(unseen) { test -> FailureScreen? in
+                guard let failed = FailedRun.runs(activities: await bundle.activities(of: test))?.first(where: \.hasRecording) else { return nil }
+                return await FailureScreen.keep(of: test, run: failed, files: files, in: run)
             }
+            let screenOf = Dictionary(zip(unseen, screens).compactMap { test, screen in screen.map { (test, $0) } }) { first, _ in first }
             return zip(tests, snapshots).map { test, snapshot in
                 if let snapshot { return Found.attached("Images from its failing run", paths: snapshot.shown) }
-                return screens[test].map { Found.attached("The screen when it failed", paths: [$0.path]) } ?? Found()
+                return screenOf[test].map { Found.attached("The screen when it failed", paths: [$0.path]) } ?? Found()
             }
         }
         if let read { return read }
-        guard tests.count > 1 else { return [Found()] }
+        // A lone test was read by its own id already; others are read so, one each.
+        guard !lone else { return [Found()] }
         return await inOrder(tests) { await kept(of: [$0], in: bundle, keptIn: images)[0] }
     }
 
@@ -148,12 +146,12 @@ public enum EvidencePack {
                 group.addTask { (index, await work(item)) }
             }
             for _ in 0..<FailureNotes.mostAtOnce { next() }
-            var answers: [Int: Answer] = [:]
+            var answers = [Answer?](repeating: nil, count: items.count)
             while let (index, answer) = await group.next() {
                 answers[index] = answer
                 next()
             }
-            return items.indices.compactMap { answers[$0] }
+            return answers.map { $0! }
         }
     }
 
