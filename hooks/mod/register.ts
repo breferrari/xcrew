@@ -885,12 +885,11 @@ export const register: Register = on => {
     })
     const id = e.tool_use_id
     const didRun = takeRan(id)
-    // Claude Code's permission error, never a result of a call that ran: a check above this one may have let it through.
     const verdict = takeVerdict(id, 'refused')
-    if (verdict && result.isError === true && !didRun) return { deny: verdict.refused }
-    // Any other refusal never ran either: xcrew's hooks read it as a deny, and the outer hook gives Claude Claude Code's
-    // own result back.
     if (id === undefined || result.isError !== true || didRun) return result
+    // The stale check's own refusal: Claude reads its reason, not Claude Code's permission error.
+    if (verdict) return { deny: verdict.refused }
+    // Any other refusal: xcrew's hooks read it as a deny, and the outer hook gives Claude Claude Code's own result back.
     handedUp.set(id, result)
     return { deny: String(result.text ?? '') }
   }).catch(async ($, e, next) => next(e))
