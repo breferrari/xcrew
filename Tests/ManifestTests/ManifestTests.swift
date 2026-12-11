@@ -1376,9 +1376,11 @@ import XcrewTestSupport
         #expect(events.filter { ["prompt.context", "prompt.section", "prompt.attachment"].contains($0) || $0.hasPrefix("classic.") } == [])
     }
 
-    /// The band puts the doctor's restart warning first and keeps it until done, by that check's id.
-    @Test func theModKnowsTheRestartCheck() throws {
-        #expect(try text("hooks/mod/problems.ts").contains("export const RESTART_CHECK = '\(ConfigLoadedCheck().id)'"))
+    /// The band puts the doctor's restart warnings first and keeps them until done, by those checks' ids.
+    @Test func theModKnowsTheRestartChecks() throws {
+        let problems = try text("hooks/mod/problems.ts")
+        #expect(problems.contains("export const RESTART_CHECK = '\(ConfigLoadedCheck().id)'"))
+        #expect(problems.contains("export const BRIEFING_CHECK = '\(BriefingCurrentCheck().id)'"))
     }
 
     /// The setup skill takes the container from `xcrew project --setup` instead of searching, by the answer's own keys.

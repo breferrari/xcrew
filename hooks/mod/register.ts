@@ -808,6 +808,13 @@ export const register: Register = on => {
       return next(e)
     })
   }
+  // A compaction that stands briefs the conversation again, as the plugin's session start hook runs on it: its next prompt
+  // reads the doctor, so a warning the new briefing settles, as an earlier xcrew's rules, leaves the band.
+  on('session.compact', async ($, e, next) => {
+    const compacted = await next(e)
+    if (!('skip' in compacted)) doctorOnNextPrompt = true
+    return compacted
+  })
   // The one unmatched prompt hook. The doctor is read here only on the first prompt after a `/clear` or `/resume`: what
   // it checks, what xcrew needs to run, a prompt doesn't change, so it runs at session start, after setup, and when asked.
   on('prompt.submit', async ($, e, next) => {

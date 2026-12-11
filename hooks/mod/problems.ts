@@ -14,9 +14,12 @@ export function mostSerious(found: Problem[]): BandProblems | null {
 /** The doctor's check that MobileBuildMCP has the current config (`ConfigLoadedCheck`; ManifestTests pairs them). */
 export const RESTART_CHECK = 'mobilebuildmcp/config-loaded'
 
+/** The doctor's check that Claude has the running xcrew's rules (`BriefingCurrentCheck`; ManifestTests pairs them). */
+export const BRIEFING_CHECK = 'xcrew/briefing-current'
+
 /** A restart is the one step left, and fixes most of what else shows, so it comes first and stays until done. */
 function asksForRestart(problem: Problem): boolean {
-  return problem.id === RESTART_CHECK
+  return problem.id === RESTART_CHECK || problem.id === BRIEFING_CHECK
 }
 
 /** A warning shows on the band this long after it's first found; it asks for nothing urgent. */

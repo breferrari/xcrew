@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- After an update and `/reload-plugins`, the warning that Claude still has the earlier xcrew's rules now stays in the line above the prompt until you restart Claude Code. Before, it left after two minutes, so a reload looked complete when it wasn't.
 - The evidence block for a pull request names a scope several tests share once, above them, and lists every test the branch took from red to green and every one still red. Before, it repeated each test's scope and stopped at ten, pointing to `/xcrew ledger`, which a reviewer of the pull request can't open.
 - A passing test run moved to the background reaches Claude without the passed tests it listed one by one: its counts, duration, paths and notes stay, with its failed and skipped tests. A run's `-only-testing` or `-skip-testing` selection still comes whole.
 - A build or test run moved to the background whose result Claude Code cut now says how many warnings the cut took, from MobileBuildMCP's total, apart from the ones xcrew read and found outside the lines your branch changed. Before, it counted only the ones listed before the cut. It names the run's build log by its path, as the same run's result in the foreground does, and the log gives the result what the cut took from it: the scheme a target is outside of, the Swift concurrency count, and a failure the Mac caused.

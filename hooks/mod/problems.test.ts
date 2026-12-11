@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import type { On } from 'claude-code'
+import type { On, SessionMessage } from 'claude-code'
 import type { Problem } from './cli'
 import { RESTART_CHECK } from './problems'
 import { runCommand, stubCli, submitPrompt } from './testing'
@@ -13,6 +13,7 @@ const BAND = {
 const PIN: Problem = { status: 'warn', id: 'xcode/pin', message: 'The project pins Xcode 26.4, which isn\'t installed: xcodes install 26.4' }
 const UNSIGNED: Problem = { status: 'warn', id: 'xcode-mcp/unsigned-agents-off', message: 'Xcode accepts unsigned agents: defaults write com.apple.dt.Xcode IDEAllowUnauthenticatedAgents -bool NO' }
 const STALE: Problem = { status: 'warn', id: RESTART_CHECK, message: "the config changed after this session's MobileBuildMCP started: restart Claude Code to load it" }
+const OLD_RULES: Problem = { status: 'warn', id: 'xcrew/briefing-current', message: "this session's rules are xcrew 0.20.1's, and xcrew 0.21.0 is running: restart Claude Code to load 0.21.0's" }
 const NOT_APPROVED: Problem = { status: 'fail', id: 'xcode-mcp/claude-approved', message: "Claude Code isn't approved in Xcode: call XcodeOpenWorkspace and approve it" }
 
 /** Stands for the engine: the doctor prints `problems` whenever asked, and the band draws nothing of its own. */
@@ -200,6 +201,34 @@ test('a cleared conversation reads the doctor once, on its first prompt, and sho
   expect(doctorRuns()).toBe(2)
 })
 
+test('a compacted conversation, briefed again, reads the doctor once on its next prompt', async ($, on) => {
+  const { calls, clock } = sessionWith(on, [PIN])
+  const summary: SessionMessage = { role: 'user', text: 'the summary', toolUses: [] }
+  on('session.compact', () => ({ messages: [summary] }))
+  const doctorRuns = () => calls.filter(call => call.args[0] === 'doctor' && call.args.includes('--problems')).length
+  await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+
+  await $.session.compact({ trigger: 'manual', messages: [summary] })
+  await submitPrompt($, 'first after the compaction')
+  await clock.settle()
+  expect(doctorRuns()).toBe(2)
+  await submitPrompt($, 'second')
+  await clock.settle()
+  expect(doctorRuns()).toBe(2)
+})
+
+test('a compaction that was skipped leaves the briefing as it was, so the next prompt reads nothing again', async ($, on) => {
+  const { calls, clock } = sessionWith(on, [PIN])
+  on('session.compact', () => ({ skip: 'not now' }))
+  await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'before', toolUses: [] }] })
+  await submitPrompt($, 'after')
+  await clock.settle()
+  expect(calls.filter(call => call.args[0] === 'doctor').length).toBe(1)
+})
+
 test('a session that ends another way reads nothing again', async ($, on) => {
   const { calls, clock } = sessionWith(on, [PIN])
   await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
@@ -242,6 +271,17 @@ test('a config MobileBuildMCP hasn\'t loaded outranks a failure, and stays past 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   await clock.advance(3 * 60_000)
   expect(await ui.find({ type: 'Text', text: /restart Claude Code to load it/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /isn't approved/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('rules from an earlier xcrew outrank a failure, and stay past two minutes', async ($, on) => {
+  const { clock } = sessionWith(on, [NOT_APPROVED, OLD_RULES])
+  await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await clock.advance(3 * 60_000)
+  expect(await ui.find({ type: 'Text', text: /restart Claude Code to load 0\.21\.0's/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /isn't approved/ })).toBeUndefined()
   await ui.unmount()
 })
