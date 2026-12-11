@@ -24,7 +24,8 @@ struct MobileText: Sendable {
         case skipped(TestID?)
         /// The `skipped: <reason>` line Xcrew adds under a skipped test.
         case skipReason
-        case passed
+        /// A passing test's line, or a repeated test's that counts its runs, which nothing else says.
+        case passed(countsRuns: Bool)
         case summary
         /// The coverage runtime's failure to write its profile, which is no error of the run's.
         case coverageRuntime
@@ -52,7 +53,7 @@ struct MobileText: Sendable {
             } else if MobileBuildMCPLine.isSkipReason(text) {
                 kind = .skipReason
             } else if MobileBuildMCPLine.isPassed(text) {
-                kind = .passed
+                kind = .passed(countsRuns: MobileBuildMCPLine.countsRuns(text))
             } else if let warning = MobileBuildMCPLine.warning(text) {
                 kind = .warning(indent: warning.indent, message: warning.message)
             } else {
@@ -272,31 +273,30 @@ struct MobileText: Sendable {
         if summary == nil { while end < lines.count, !lines[end].isBlank { end += 1 } }
         while end > start + 1, lines[end - 1].isBlank { end -= 1 }
         let section = lines[(start + 1)..<end]
-        // A repeated run's passing test keeps the line that counts its runs, which nothing else says.
-        let runsCounted = section.filter { $0.isPassed && Self.countsRuns($0.text) }.count
-        let listed = section.filter(\.isPassed).count
-        guard listed > runsCounted else { return nil }
+        // A repeated run's passing test keeps the line that counts its runs.
+        let passing = section.compactMap { line -> Bool? in
+            if case let .passed(countsRuns) = line.kind { return countsRuns }
+            return nil
+        }
+        let runsCounted = passing.filter { $0 }.count
+        guard passing.count > runsCounted else { return nil }
         // The summary's count, since Claude Code may already have cut the middle of a long list.
-        let passed = (counts?.passed ?? listed) - runsCounted
+        let passed = (counts?.passed ?? passing.count) - runsCounted
         // Failing tests are listed in full under Test Failures, while this list's ❌ lines come from the
         // parallel runners' log and can miss some, so only skipped tests (⏭️) keep their lines here.
         let failuresAt = lines.firstIndex { $0.isHeading(.testFailures) }
         let kept = section.filter { line in
             switch line.kind {
             case .skipped, .skipReason: true
-            case .passed: Self.countsRuns(line.text)
+            case let .passed(countsRuns): countsRuns
             default: failuresAt == nil && MobileBuildMCPLine.isFailed(line.text)
             }
         }
         let whereFailures = failuresAt.map { "; failing tests are listed in full \($0 < start ? "above" : "below"))" } ?? ")"
-        let note = "  (\(passed == 1 ? "1 passing test" : "\(passed) passing tests") left out: the run's result bundle lists \(passed == 1 ? "it" : "them")" + whereFailures
+        let them = passed == 1 ? "it" : "them"
+        let note = "  (\(Space.counted(passed, "passing test")) left out: the run's result bundle lists \(them)" + whereFailures
         let heading = headingWasCut ? [Line(""), Line("Test Results:")] : []
         return MobileText(lines: Array(lines[...start]) + heading + [Line(note)] + kept + Array(lines[end...]))
-    }
-
-    /// Whether a passing line is one `listingRunsOnce` wrote for a repeated test: `✅ Suite/test(): passed 5 of 5 runs`.
-    static func countsRuns(_ text: String) -> Bool {
-        text.contains(/: passed \d+ of \d+ runs$/)
     }
 
     /// A Test Failures section for failures the text doesn't list, as a repeated run's, before its Test Results or its
@@ -473,7 +473,7 @@ struct MobileText: Sendable {
                 continue
             }
             if let runs = counted[resolving(TestID(xcresultID: name)).shown], runs.verdict != .none {
-                let said = runs.failed > 0 ? "❌ \(name): failed \(runs.failed) of \(runs.runs) runs" : "✅ \(name): passed \(runs.passed) of \(runs.runs) runs"
+                let said = runs.failed > 0 ? "❌ \(name): failed \(runs.failed) of \(runs.runs) runs" : "✅ \(name): \(MobileBuildMCPLine.passedRuns(runs.passed, of: runs.runs))"
                 kept.append(Line(String(listed.1) + said))
                 changed = true
             } else {

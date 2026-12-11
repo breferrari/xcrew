@@ -143,6 +143,16 @@ enum MobileBuildMCPLine {
         line.firstMatch(of: #/^\s*✅ (\S+?)\/(\S+?)(?: \(|: )/#).map { TestID(suite: $0.1, name: $0.2) }
     }
 
+    /// `passed 5 of 5 runs`, how a repeated run's passing test is counted once its runs are.
+    static func passedRuns(_ passed: Int, of runs: Int) -> String {
+        "passed \(passed) of \(runs) runs"
+    }
+
+    /// Whether a Test Results line is a repeated test's, its runs counted: `✅ Suite/test(): passed 5 of 5 runs`.
+    static func countsRuns(_ line: String) -> Bool {
+        line.contains(/: passed \d+ of \d+ runs$/)
+    }
+
     /// `✅ Suite/test() (0.001s)`, a passing test in the Test Results list.
     static func isPassed(_ line: String) -> Bool {
         line.drop { $0 == " " }.hasPrefix("✅")
