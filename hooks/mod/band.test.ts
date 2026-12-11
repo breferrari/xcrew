@@ -584,3 +584,11 @@ test('a cut outcome leaves no space before its …, and one with no room left go
   expect(segments(run, 50_000, 81).map(segment => segment.text).join('')).toBe('✗ BuildProject · 0:50 · Foo.swift:3… · /xcrew failures · App on iPhone 18 | Unit')
   expect(segments(run, 50_000, 68).map(segment => segment.text).join('')).toBe('✗ BuildProject · 0:50 · /xcrew failures · App on iPhone 18 | Unit')
 })
+
+test('an outcome cut to nothing still shows its … where that fits, pointer or not', () => {
+  const ended = { at: 50_000, elapsed: 50_000, ok: false, detail: 'Foo.swift:3 cannot convert', hasFailures: true }
+  const run = { tool: 'BuildProject', target: 'App on iPhone 18 | Unit', startedAt: 0, ended }
+  expect(segments(run, 50_000, 69).map(segment => segment.text).join('')).toBe('✗ BuildProject · 0:50 · … · /xcrew failures · App on iPhone 18 | Unit')
+  const unlisted = { ...run, ended: { ...ended, hasFailures: false } }
+  expect(segments(unlisted, 50_000, 51).map(segment => segment.text).join('')).toBe('✗ BuildProject · 0:50 · … · App on iPhone 18 | Unit')
+})

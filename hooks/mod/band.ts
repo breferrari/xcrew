@@ -40,8 +40,8 @@ export function segments(run: BandRun, now: number, columns?: number): Segment[]
 }
 
 /** The pieces cut to `columns` by those that can run long, in their `cut` order, each ending with `…` inside its
- * `opening` and `closing`, no space before it; one with nothing left goes with its separator, so where the failures
- * are and the target keep the room. What still doesn't fit is left to the band's own cut at its width. No width
+ * `opening` and `closing`, no space before it. One with nothing left goes with its separator, so where the failures
+ * are and the target keep the room, unless it's an outcome whose `…` alone fits. What still doesn't fit is left to the band's own cut at its width. No width
  * known, or room to spare, leaves them whole. */
 function fit(parts: Segment[], columns: number | undefined): Segment[] {
   if (columns === undefined) return parts
@@ -55,7 +55,8 @@ function fit(parts: Segment[], columns: number | undefined): Segment[] {
     const { opening = '', closing = '' } = long
     const body = [...long.text].slice([...opening].length, [...long.text].length - [...closing].length)
     const kept = body.slice(0, Math.max(0, body.length - over - 1)).join('').trimEnd()
-    fitted = kept ? fitted.with(index, { ...long, text: `${opening}${kept}…${closing}` }) : fitted.filter((_, at) => at !== index && at !== index - 1)
+    const shows = kept !== '' || (long.cut === 2 && body.length > over)
+    fitted = shows ? fitted.with(index, { ...long, text: `${opening}${kept}…${closing}` }) : fitted.filter((_, at) => at !== index && at !== index - 1)
   }
   return fitted
 }
