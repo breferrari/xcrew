@@ -15,8 +15,9 @@ export function endedRun(run: BandRun | null, ended: NonNullable<BandRun['ended'
   return run ? { ...run, ended } : run
 }
 
-/** `cut`: which pieces the band cuts to its width, the lower first: a subagent's words, then the outcome. */
-type Segment = { text: string; color?: string; weight?: 'semibold'; cut?: 1 | 2 }
+/** `cut`: which pieces the band cuts to its width, the lower first: a subagent's words, then the outcome. `closing`
+ * stays after the cut, as a quote's end. */
+type Segment = { text: string; color?: string; weight?: 'semibold'; cut?: 1 | 2; closing?: string }
 
 /** A piece of the line in the theme's text colour, unless `color` names another. */
 function segment(text: string, color?: string, weight?: 'semibold'): Segment {
@@ -38,8 +39,9 @@ export function segments(run: BandRun, now: number, columns?: number): Segment[]
   return fit([...outcomeSegments(run, now), ...pointer(run.ended), ...(run.target ? piece(run.target) : []), ...by(run.by)], columns)
 }
 
-/** The pieces cut to `columns` by those that can run long, in their `cut` order, each ending with `…`; what still
- * doesn't fit is left to the band's own cut at its width. No width known, or room to spare, leaves them whole. */
+/** The pieces cut to `columns` by those that can run long, in their `cut` order, each ending with `…` before its
+ * `closing`; one with nothing left goes with its separator. What still doesn't fit is left to the band's own cut at its
+ * width. No width known, or room to spare, leaves them whole. */
 function fit(parts: Segment[], columns: number | undefined): Segment[] {
   if (columns === undefined) return parts
   let fitted = parts
@@ -49,8 +51,10 @@ function fit(parts: Segment[], columns: number | undefined): Segment[] {
     const long = fitted[index]
     if (over <= 0) break
     if (!long) continue
-    const kept = [...long.text].slice(0, Math.max(0, [...long.text].length - over - 1)).join('')
-    fitted = fitted.with(index, { ...long, text: `${kept}…` })
+    const closing = long.closing ?? ''
+    const body = [...long.text].slice(0, [...long.text].length - [...closing].length)
+    const kept = body.slice(0, Math.max(0, body.length - over - 1)).join('')
+    fitted = kept ? fitted.with(index, { ...long, text: `${kept}…${closing}` }) : fitted.filter((_, at) => at !== index && at !== index - 1)
   }
   return fitted
 }
@@ -58,7 +62,7 @@ function fit(parts: Segment[], columns: number | undefined): Segment[] {
 /** Which subagent started the run, by its own description, quoted since the words are the agent's: last, so a narrow
  * terminal cuts it first. */
 function by(description: string | undefined): Segment[] {
-  return description ? [SEPARATOR, { ...segment(`by "${description}"`), cut: 1 }] : []
+  return description ? [SEPARATOR, { ...segment(`by "${description}"`), cut: 1, closing: '"' }] : []
 }
 
 /** The run alone: going, with its time, gauge and phase, or ended, with its outcome. */
