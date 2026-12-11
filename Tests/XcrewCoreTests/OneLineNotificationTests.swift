@@ -44,12 +44,13 @@ struct OneLineNotificationTests {
         return await Report.make(kind: .test, notification: notification, log: log, server: .mobileBuildMCP, home: home, runner: runner, project: project)
     }
 
+    /// That report's result.
     static func result(of notification: String, log: String? = nil) async throws -> String {
         try #require(try await report(of: notification, log: log).result)
     }
 
     /// A log of the field's run: its invocation, then xcodebuild's refusal of a target outside the scheme.
-    static func writingLog() throws -> URL {
+    static func logFile() throws -> URL {
         let log = FileManager.default.temporaryDirectory.appending(path: "xcrew-cut-\(UUID().uuidString).log")
         try "Command line invocation:\n    xcodebuild test -workspace App.xcworkspace -scheme App -only-testing:CoreTests\n\nxcodebuild: error: Failed to build workspace App with scheme App.: \(OutsideSchemeTests.refusal)\n".write(to: log, atomically: true, encoding: .utf8)
         return log
@@ -64,7 +65,7 @@ struct OneLineNotificationTests {
 
     /// The cut took MobileBuildMCP's line naming the log; the log the run was found by is named in its place.
     @Test func aCutNotificationNamesTheLogItWasGiven() async throws {
-        let log = try Self.writingLog()
+        let log = try Self.logFile()
         defer { try? FileManager.default.removeItem(at: log) }
         let result = try await Self.result(of: Self.notification, log: log.path)
         #expect(result.contains("left out; the full list is in \(log.path))"), "\(result)")
@@ -72,7 +73,7 @@ struct OneLineNotificationTests {
 
     /// The cut took the line naming the log, so the note on a target outside the scheme names the scheme the log gives.
     @Test func aCutNotificationsOutsideSchemeNoteNamesTheLogsScheme() async throws {
-        let log = try Self.writingLog()
+        let log = try Self.logFile()
         defer { try? FileManager.default.removeItem(at: log) }
         let notes = try await Self.report(of: Self.notification, log: log.path).notes
         #expect(notes.contains { $0.hasPrefix("xcrew: the App scheme doesn't test CoreTests, ") }, "\(notes)")
@@ -175,7 +176,7 @@ struct OneLineTextTests {
         for (name, text) in Self.texts {
             guard let heading = text.split(separator: "\n").compactMap({ MobileBuildMCPLine.warningsCount(in: String($0)) }).first else { continue }
             headed += 1
-            #expect(heading == MobileText(text).warnings.count, "\(name)")
+            #expect(heading == text.split(separator: "\n").count { $0.hasPrefix("  ⚠ ") }, "\(name)")
         }
         #expect(headed > 3)
     }

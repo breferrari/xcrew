@@ -7,7 +7,7 @@ import XcrewTestSupport
 @Suite struct ConcurrencyNoteTests {
     /// A build result listing `listed` warnings, whose log under the home holds `diagnostics` concurrency ones: 8 in
     /// `Kit`, the rest in `Feature`, by their task headers.
-    func report(listed: Int, diagnostics: Int, json: Bool = false) async -> Report {
+    func report(listed: Int, diagnostics: Int, json: Bool = false, heading: Int? = nil) async -> Report {
         let project = Project.temporary()
         let home = project.root.appending(path: "home")
         var log = "SwiftCompile normal arm64 /p/Kit/Kit.swift (in target 'Kit' from project 'App')\n"
@@ -23,7 +23,7 @@ import XcrewTestSupport
         // A passing run may answer in JSON, which names its log among its artifacts.
         let text = json
             ? #"{"schema":"mobilebuildmcp.output.build-result","schemaVersion":"3","didError":false,"error":null,"data":{"summary":{"status":"SUCCEEDED","durationMs":3400},"artifacts":{"buildLogPath":"~/logs/build.log"},"diagnostics":{"warnings":[\#(listedJSON)],"errors":[]}}}"#
-            : "\n🔨 Build\n\nWarnings (\(listed)):\n\n\(warnings)\n✅ Build succeeded. (⏱️ 3.4s)\n  └ Files:\n     └── ~/logs/build.log — Build Logs\n"
+            : "\n🔨 Build\n\nWarnings (\(heading ?? listed)):\n\n\(warnings)\n✅ Build succeeded. (⏱️ 3.4s)\n  └ Files:\n     └── ~/logs/build.log — Build Logs\n"
         let machine = Machine(environment: [:], home: home, runner: FakeRunner(), applications: project.root.appending(path: "Applications"), files: RootedFiles(roots: [home, project.root.appending(path: "Applications")]))
         return await Report.make(kind: .build, output: ToolOutput(text: text, server: .mobileBuildMCP), home: home.path, runner: FakeRunner(), project: project, machine: machine)
     }
@@ -41,6 +41,11 @@ import XcrewTestSupport
     /// A result listing many warnings, of which the log's concurrency ones are fewer than ten.
     @Test func aBuildWithFewerThanTenHasNone() async {
         #expect(await report(listed: 12, diagnostics: 9).concurrency == nil)
+    }
+
+    /// A result cut inside its list, as a background task's notification, counts the warnings its heading gives.
+    @Test func aResultCutInsideItsListCountsItsHeading() async {
+        #expect(await report(listed: 9, diagnostics: 12, heading: 12).concurrency?.count == 12)
     }
 
     /// The result lists every warning once: one listing fewer than ten can't have ten concurrency ones, so its log isn't read.

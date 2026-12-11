@@ -276,7 +276,6 @@ public struct Report: Sendable, Equatable {
         let (home, runner) = (machine.home.path, machine.runner)
         let saved = savedPath(output.text)
         let read = saved.flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }.map { ToolOutput(text: $0, server: output.server, isError: output.isError) } ?? output
-        // A text cut before the line naming its log, as a background task's notification, has it from `log`.
         let buildLog = read.buildLog(home: home) ?? log
         let isTest = kind == .test
         // MobileBuildMCP's text omits what its result bundle knows; the Xcode MCP's results carry their own.
@@ -325,9 +324,9 @@ public struct Report: Sendable, Equatable {
             return (XcodePinCheck.failureNote(xcodes, hasXcodes: machine.runner.which("xcodes") != nil), XcodeFailureNotes.notes(xcodes))
         }()
         async let concurrency: ConcurrencySummary? = {
-            // MobileBuildMCP's result lists each diagnostic once: one listing fewer than the note's count can't hold that
+            // MobileBuildMCP's result lists each diagnostic once: one counting fewer than the note's count can't hold that
             // many concurrency ones, so its log isn't read.
-            guard read.server == .mobileBuildMCP, let project, warnings.count + read.reportedErrors.count >= ConcurrencyReport.noteAt,
+            guard read.server == .mobileBuildMCP, let project, (read.mobileText?.warningCount ?? warnings.count) + read.reportedErrors.count >= ConcurrencyReport.noteAt,
                   let buildLog else { return nil }
             return try? await ConcurrencyReport.read(log: URL(fileURLWithPath: buildLog), project: project, machine: machine, readsChanges: false).summary
         }()

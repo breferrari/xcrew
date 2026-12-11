@@ -123,6 +123,12 @@ struct MobileText: Sendable {
         index + 1 < lines.count ? lines[index + 1].location : nil
     }
 
+    /// How many warnings the run had: its Warnings heading's count, which a text cut inside its list still gives, else
+    /// the warnings it lists.
+    var warningCount: Int {
+        max(lines.lazy.compactMap { MobileBuildMCPLine.warningsCount(in: $0.text) }.first ?? 0, warnings.count)
+    }
+
     /// Each compiler warning, once for each place it fires, with that place when the next line gives one.
     var warnings: [RepeatedWarnings.Warning] {
         lines.indices.compactMap { index in
@@ -500,8 +506,8 @@ struct MobileText: Sendable {
 
     /// The text with only the warnings `keep` holds, each with its location line, and one line in their section saying
     /// how many it left out, under a heading that then counts the warnings it lists, or with no heading after the run's
-    /// header; nil when it leaves none out. MobileBuildMCP's heading counts every warning it lists, so a text cut before
-    /// the end of its list leaves out the heading's count less those kept; no list is longer than its heading says.
+    /// header; nil when it leaves none out. What it leaves out is the run's `warningCount` less the warnings it keeps, so
+    /// a text cut inside its list counts the warnings after the cut too.
     func keepingWarnings(_ keep: (RepeatedWarnings.Warning) -> Bool, leftOut: (Int) -> String) -> MobileText? {
         let all = warnings
         var kept: [Line] = []
@@ -529,12 +535,10 @@ struct MobileText: Sendable {
         guard dropped > 0 else { return nil }
         let listed = all.count - dropped
         let heading = kept.firstIndex { MobileBuildMCPLine.warningsCount(in: $0.text) != nil }
-        let counted = heading.flatMap { MobileBuildMCPLine.warningsCount(in: kept[$0].text) }
         if let heading { kept[heading] = Line("Warnings (\(listed)):") }
         let anchor = heading ?? kept.firstIndex { !$0.isBlank && $0.warning == nil } ?? 0
         let at = anchor + 1 < kept.count && kept[anchor + 1].isBlank ? anchor + 2 : anchor + 1
-        let leftOutCount = counted.map { max($0 - listed, dropped) } ?? dropped
-        kept.insert(contentsOf: [Line("  " + leftOut(leftOutCount)), Line("")], at: min(at, kept.count))
+        kept.insert(contentsOf: [Line("  " + leftOut(warningCount - listed)), Line("")], at: min(at, kept.count))
         return MobileText(lines: kept)
     }
 
