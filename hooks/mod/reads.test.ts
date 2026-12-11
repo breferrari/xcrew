@@ -312,6 +312,28 @@ test('a read a call waits on says why each time it fails', async ($, on) => {
   }
 })
 
+test('a failed read behind a doctor\'s problem, shown only in its count, outlasts a prompt and shows once that\'s fixed', async ($, on) => {
+  const problems = [PIN]
+  const { clock } = session(on, {
+    problems,
+    project: args => {
+      if (args.includes('--generated')) throw new Error('spawn ENOENT')
+      return { isGenerated: true }
+    },
+  })
+  await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  await callTool($, 'Edit', editPbxproj)
+  await submitPrompt($, 'go on')
+  await clock.settle()
+  problems.splice(0)
+  await runCommand($, 'xcrew', 'doctor')
+  await clock.settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /couldn't run/ })).toBeDefined()
+  await ui.unmount()
+})
+
 test('a read that keeps failing stays off the band once you have sent a prompt', async ($, on) => {
   const { clock } = session(on, {
     project: args => {

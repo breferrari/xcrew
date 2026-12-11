@@ -856,12 +856,13 @@ export const register: Register = on => {
       doctorOnNextPrompt = false
       void quietly(() => loadProblems(reach))
     }
-    // A prompt you sent at the terminal had the band in front of you: a pass and a failed read, which ask for nothing, go
-    // with it.
-    if (e.origin?.kind === 'composer') {
-      void quietly(() => updateValue(reach.runValue, runState.initial, run => (run?.ended?.ok ? null : run)))
+    // A prompt you sent at the terminal had the band in front of you: a pass, which asks for nothing, goes with it, and so
+    // does a failed read it drew. Behind a doctor's problem a failed read shows only in its count, so it waits until
+    // that's fixed.
+    if (e.origin?.kind === 'composer') void quietly(() => updateValue(reach.runValue, runState.initial, run => (run?.ended?.ok ? null : run)))
+    if (e.origin?.kind === 'composer' && found.length === 0) {
       failedReads.seenAtPrompt()
-      void quietly(() => showVisibleProblems(reach))
+      void quietly(() => showVisibleProblems({ problemsValue: reach.problemsValue }))
     }
     void (async () => {
       if (!drawsBand((await quietly(() => $.session.surfaces())) ?? [])) return
@@ -1182,21 +1183,21 @@ async function asked({ spawn, root, now, buildValue }: RunReach, args: string[],
 
 /**
  * The CLI's JSON answer for a call that waits on it, or nothing. A failure is said each time, with the call's result,
- * as the call goes without its fact; it shows on the band for as long as a warning does.
+ * as the call goes without its fact; it shows on the band until your next prompt, or until it answers.
  */
-async function answer({ spawn, root, now, after, buildValue, problemsValue }: AnswerReach, args: string[], stdin?: string): Promise<unknown> {
-  return answerFor({ spawn, root, now, after, buildValue, problemsValue }, args, stdin, true)
+async function answer({ spawn, root, now, buildValue, problemsValue }: AnswerReach, args: string[], stdin?: string): Promise<unknown> {
+  return answerFor({ spawn, root, now, buildValue, problemsValue }, args, stdin, true)
 }
 
 /**
  * The CLI's JSON answer for a read nobody waits on, as the band's, or nothing. A failure is said once, until the read
- * answers, with the next result of xcrew's tools; it shows on the band as any other.
+ * answers, with the next result of xcrew's tools; it shows on the band as a waited-on read's does.
  */
-async function answerInBackground({ spawn, root, now, after, buildValue, problemsValue }: AnswerReach, args: string[], stdin?: string): Promise<unknown> {
-  return answerFor({ spawn, root, now, after, buildValue, problemsValue }, args, stdin, false)
+async function answerInBackground({ spawn, root, now, buildValue, problemsValue }: AnswerReach, args: string[], stdin?: string): Promise<unknown> {
+  return answerFor({ spawn, root, now, buildValue, problemsValue }, args, stdin, false)
 }
 
-async function answerFor({ spawn, root, now, after, buildValue, problemsValue }: AnswerReach, args: string[], stdin: string | undefined, waited: boolean): Promise<unknown> {
+async function answerFor({ spawn, root, now, buildValue, problemsValue }: Pick<AnswerReach, 'spawn' | 'root' | 'now' | 'buildValue' | 'problemsValue'>, args: string[], stdin: string | undefined, waited: boolean): Promise<unknown> {
   const conversation = conversations
   const reply = await asked({ spawn, root, now, buildValue }, args, stdin)
   // Recorded before the answer goes back, so the result it's for says it; one that outlived its conversation, as
@@ -1633,14 +1634,8 @@ async function readProblems({ spawn, root, now, after, buildValue, problemsValue
 async function applyNewestProblems({ problemsValue }: Pick<Reach, 'problemsValue'>, generation: number, problems: Problem[]): Promise<void> {
   if (generation < problemsShown) return
   problemsShown = generation
-  await applyProblems({ problemsValue }, problems)
-}
-
-/**
- * The doctor's problems, as one of its runs found them, on the band. Each names its fix, so each stays until a later run
- * finds it fixed (docs/findings.md, *How long a doctor's warning stays*).
- */
-async function applyProblems({ problemsValue }: Pick<Reach, 'problemsValue'>, problems: Problem[]): Promise<void> {
+  // Each problem names its fix, so each stays until a later run finds it fixed (docs/findings.md, *How long a doctor's
+  // warning stays*).
   found = problems
   await showVisibleProblems({ problemsValue })
 }
