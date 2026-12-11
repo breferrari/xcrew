@@ -838,12 +838,12 @@ import XcrewTestSupport
         return script.matches(of: /^  ([a-z]+)\)$/.anchorsMatchLineEndings()).map { String($0.1) }
     }
 
-    /// A release is proposed only after every channel passes, as CI checks its pull request: release.sh names each.
     /// Claude Code's own scan of the hooks module, from `claude plugin validate --json`, which the marketplace step writes
     /// to `XCREW_VALIDATE_REPORT`: every call on `$` it lists is one `register.ts` spells `$.noun.method(...)`, and every
     /// one it spells is listed, so a reviewer of the source reads what the mod can reach. A call it reaches only through
     /// a helper that takes `$` is listed "(via helper)": only the helpers still allowed to take it, and none once they're
     /// gone. The state library's `read` and `update` make `$.state` calls the source doesn't spell while they're used.
+    /// The report has the list only as a note's text, "register.ts calls: …", so the test reads that.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["XCREW_VALIDATE_REPORT"] != nil))
     func marketplaceScanSeesEveryCallWhereTheHooksModuleWritesIt() throws {
         let report = try Data(contentsOf: URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["XCREW_VALIDATE_REPORT"])))
@@ -868,6 +868,7 @@ import XcrewTestSupport
         #expect(script.contains("claude plugin validate --json . >| \"$XCREW_VALIDATE_REPORT\""))
     }
 
+    /// A release is proposed only after every channel passes, as CI checks its pull request: release.sh names each.
     @Test func marketplaceReleaseChecksEveryChannel() throws {
         let call = try #require(try text("scripts/release.sh").firstMatch(of: /scripts\/distribution\.sh ([a-z ]+)/)).1
         #expect(call.split(separator: " ").map(String.init) == distributionChannels())
@@ -1882,6 +1883,19 @@ import XcrewTestSupport
         // Without the allowance, the helper and the call to it are breaches too.
         let strict = Set(DirectoryRule.breaches(in: module).map(\.line))
         #expect(strict.subtracting(DirectoryRule.breaches(in: module, allowing: ["allowed"]).map(\.line)) == [49, 57, 58])
+        // An allowed helper's body runs to its own closing brace, past a signature over lines, a default and a return type
+        // holding braces, and a function nested in it.
+        let spanned = #"""
+        function allowed(
+          $: EngineInterface,
+          n = { a: 1 },
+        ): Promise<{ a: { b: 1 } }> {
+          const f = () => { return other($) }
+          return quietly(() => other($))
+        }
+        other($)
+        """#
+        #expect(DirectoryRule.breaches(in: spanned, allowing: ["allowed"]).map(\.line) == [8])
         // A registration the reader can't find the end of is one it can't read.
         #expect(DirectoryRule.breaches(in: "on('x', async ($) => {").map(\.line) == [1])
         // A file with Windows line endings is read line by line all the same.
@@ -1950,13 +1964,14 @@ import XcrewTestSupport
         #expect(sources.matches(of: /\$\.process\.run\(/).isEmpty, "a process run under the API's own time")
         let spawns = sources.matches(of: /\$\.process\.spawn\(/).count
         #expect(spawns > 0)
-        #expect(register.matches(of: /spawn: request => \$\.process\.spawn\(request\),/).count == spawns)
-        let start = try #require(register.firstMatch(of: /(?ms)^async function start\(.*?^}/)).output
-        #expect(start.contains(" spawn({ argv: [program, ...args]"))
-        #expect(register.matches(of: /[^\w.$]spawn\(/).count == 1, "spawn called outside start")
-        let programs = Set(register.matches(of: /start\(\{ spawn, root \}, ([^,]+),/).map { String($0.1) })
+        // Each a closure that only passes its argument on.
+        #expect(register.matches(of: /spawn:\s*(\w+)\s*=>\s*\$\.process\.spawn\(\s*\1\s*\)/).count == spawns)
+        let start = try #require(register.firstMatch(of: /(?ms)^async function start\(.*?^}/))
+        let called = register.ranges(of: /[^\w.$]spawn\(/)
+        #expect(!called.isEmpty && called.allSatisfy { start.range.contains($0.lowerBound) }, "spawn called outside start")
+        let programs = Set(register.matches(of: /[^\w.]start\(\{[^}]*\},\s*([^,]+),/).map { String($0.1) })
         #expect(programs == ["shimPath(root)", "binary"])
-        #expect(register.contains("const binary = await quietly(() => build({ spawn, root, now, getBuild, setBuild }))"))
+        #expect(register.contains(/const binary = await quietly\(\(\) => build\(/))
     }
 
     @Test func onlyToolNamesAreMatchedByPattern() throws {

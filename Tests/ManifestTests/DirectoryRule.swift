@@ -1,16 +1,17 @@
 import Foundation
 
 /// The plugin directory's rule for a hooks module, as it words it when it refuses one: "Write each call on the capability
-/// object as `$.noun.method(...)`, each registration as `on("event", hook)` on a line of its own", and, when it blocked
-/// the mod at a `$` passed inside a closure (docs/findings.md, *How the plugin directory reads a plugin*): "This file
+/// object as `$.noun.method(...)`, each registration as `on("event", hook)` on a line of its own". When it blocked the mod
+/// at a `$` passed inside a closure (docs/findings.md, *How the plugin directory reads a plugin*), it said: "This file
 /// uses $, the first parameter of a hook, in a way other than a plain call $.noun.method(...). Write the call plainly as
 /// $.noun.method(...), with nothing wrapped around its parts: no parentheses, cast, "!", "?." or square brackets. [...]
 /// the directory reads that name as $ everywhere in a file that declares a hook." So `$` stands only as a hook's first
 /// parameter and in plain `$.noun.method(...)` calls with nothing chained on what they return; it goes to no function,
-/// and the API goes under no other name. Claude Code's docs (*Check what Claude Code reads from your mod*) are
-/// narrower, allowing `$` passed to a top-level function of the file and to `$.state`'s `read` and `update`; this is the
-/// portal's reading, the stricter, on purpose: only a scan tells which the portal applies, one use per scan. It reads a module's source with its comments, strings and regular expressions
-/// blanked, so only code is read, and lists each use that breaks it.
+/// and the API goes under no other name. Claude Code's docs (*Check what Claude Code reads from your mod*) are narrower:
+/// they allow `$` passed to a top-level function of the file and to `$.state`'s `read` and `update`. This is the
+/// portal's reading, the stricter, on purpose: only a scan tells which the portal applies, one use per scan. It reads a
+/// module's source with its comments, strings and regular expressions blanked, so only code is read, and lists each use
+/// that breaks it.
 struct DirectoryRule {
     /// A use the rule refuses: its line, counted from 1, and the line's code.
     struct Breach: Equatable, CustomStringConvertible {
@@ -125,11 +126,18 @@ struct DirectoryRule {
     static func hookParameters(in text: String) -> Set<Int> {
         let code = Array(text)
         return Set(handlers(in: text).compactMap { handler in
-            let start = String(code[handler..<min(handler + reach, code.count)])
-            guard let first = start.firstMatch(of: /^\s*(?:async\s+)?(?:function\s*\*?\s*[\w$]*\s*)?(?:\(\s*([^\s,):]*)|([A-Za-z_$][\w$]*)\s*=>)/),
-                  (first.1 ?? first.2) == "$" else { return nil }
-            return handler + start.distance(from: start.startIndex, to: (first.1 ?? first.2)!.startIndex)
+            guard let first = firstParameter(of: handler, in: code), first.name == "$" else { return nil }
+            return first.at
         })
+    }
+
+    /// The first parameter of the hook or handler that starts at `handler`, and where its name stands: empty when it's
+    /// destructured.
+    static func firstParameter(of handler: Int, in code: [Character]) -> (name: String, at: Int)? {
+        let start = String(code[handler..<min(handler + reach, code.count)])
+        guard let first = start.firstMatch(of: /^\s*(?:async\s+)?(?:function\s*\*?\s*[\w$]*\s*)?(?:\(\s*([^\s,):]*)|([A-Za-z_$][\w$]*)\s*=>)/),
+              let name = first.1 ?? first.2 else { return nil }
+        return (String(name), handler + start.distance(from: start.startIndex, to: name.startIndex))
     }
 
     /// Where each registration's hook starts, and the `.catch` handler chained on it; a registration whose end can't be
@@ -159,8 +167,7 @@ struct DirectoryRule {
             .map { text.distance(from: text.startIndex, to: $0.range.lowerBound) }
         let misnamed = handlers(in: text).filter { handler in
             if code[handler] == "(" && window(code, before: handler).hasSuffix("on") { return true }
-            let first = String(code[handler..<min(handler + reach, code.count)]).firstMatch(of: /^\s*(?:async\s+)?(?:function\s*\*?\s*[\w$]*\s*)?(?:\(\s*([^\s,):]*)|([A-Za-z_$][\w$]*)\s*=>)/)
-            guard let name = first.flatMap({ $0.1 ?? $0.2 }) else { return false }
+            guard let name = firstParameter(of: handler, in: code)?.name else { return false }
             return !name.isEmpty && name != "$"
         }
         return typed + misnamed

@@ -14,6 +14,7 @@ for channel in "$@"; do
     claude plugin validate .
     XCREW_VALIDATE_REPORT=$(mktemp)
     export XCREW_VALIDATE_REPORT
+    trap 'rm -f "$XCREW_VALIDATE_REPORT"' EXIT
     claude plugin validate --json . >| "$XCREW_VALIDATE_REPORT"
     ;;
   listing)

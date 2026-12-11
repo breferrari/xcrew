@@ -75,13 +75,13 @@ type Reach = {
   setProblems: SetState<BandProblems | null>
 }
 
-/** What a run of the CLI reaches: the run, and the band's line when a read of it fails. */
-type CliReach = Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'getBuild' | 'setBuild' | 'getProblems' | 'setProblems'>
+/** What a run of the CLI reaches without the band: the run and the build it runs. A read that says its failure takes `Reach`. */
+type RunReach = Pick<Reach, 'spawn' | 'root' | 'now' | 'getBuild' | 'setBuild'>
 
 /**
  * The CLI's reach for a helper that still takes `$`, while the mod moves off that shape. Gone once no helper takes `$`.
  */
-function reachOf($: EngineInterface): CliReach {
+function reachOf($: EngineInterface): Reach {
   return {
     spawn: request => $.process.spawn(request),
     root: $.plugin.root,
@@ -183,16 +183,6 @@ export const register: Register = on => {
   // is set before the call, so calls started together ask once; a call refused before it ran gives it back, as the
   // stale-project check refuses below this hook. The line is bookkeeping, so the call's result stands.
   on('tool.call', { tool: MCP_TOOL }, async ($, e, next) => {
-    const cli: CliReach = {
-      spawn: request => $.process.spawn(request),
-      root: $.plugin.root,
-      now: () => $.clock.now(),
-      after: (ms, fn) => $.clock.after(ms, fn),
-      getBuild: () => $.state.get(BUILD),
-      setBuild: (value, options) => $.state.set(BUILD, value, options),
-      getProblems: () => $.state.get(PROBLEMS),
-      setProblems: (value, options) => $.state.set(PROBLEMS, value, options),
-    }
     const parsed = parseTool(e.tool)
     if (parsed?.server !== 'MobileBuildMCP' || !buildsProject(parsed)) return next(e)
     let isFirst = false
@@ -203,11 +193,21 @@ export const register: Register = on => {
       await quietly(() => update($, setupState, () => false))
       return result
     }
+    const cli: Reach = {
+      spawn: request => $.process.spawn(request),
+      root: $.plugin.root,
+      now: () => $.clock.now(),
+      after: (ms, fn) => $.clock.after(ms, fn),
+      getBuild: () => $.state.get(BUILD),
+      setBuild: (value, options) => $.state.set(BUILD, value, options),
+      getProblems: () => $.state.get(PROBLEMS),
+      setProblems: (value, options) => $.state.set(PROBLEMS, value, options),
+    }
     const offer = setupOfferOf(await answer(cli, ['project', '--profiles']))
     return offer === undefined ? result : withContext(result, offer)
   }).catch(async ($, e, next) => next(e))
   on('tool.call', { tool: FILE_EDITOR }, async ($, e, next) => {
-    const cli: CliReach = {
+    const cli: Reach = {
       spawn: request => $.process.spawn(request),
       root: $.plugin.root,
       now: () => $.clock.now(),
@@ -245,7 +245,9 @@ export const register: Register = on => {
     return withContext(result, isCleared ? UNDONE_NOTE : editedNote(edit.generate, edit.stamp !== undefined))
   }).catch(async ($, e, next) => next(e))
   on('tool.call', async ($, e, next) => {
-    const cli: CliReach = {
+    const parsed = parseTool(e.tool)
+    if (!parsed) return next(e)
+    const cli: Reach = {
       spawn: request => $.process.spawn(request),
       root: $.plugin.root,
       now: () => $.clock.now(),
@@ -255,8 +257,6 @@ export const register: Register = on => {
       getProblems: () => $.state.get(PROBLEMS),
       setProblems: (value, options) => $.state.set(PROBLEMS, value, options),
     }
-    const parsed = parseTool(e.tool)
-    if (!parsed) return next(e)
     const name = parsed.tool
     const kind = kindOf(parsed)
     const launches = launchesAfterBuild(parsed)
@@ -513,15 +513,12 @@ export const register: Register = on => {
   })
   // Claude's question before a full test run: which tests the branch's changes can break.
   on('tool.call', { tool: AFFECTED_TOOL_NAME }, async ($, e) => {
-    const cli: CliReach = {
+    const cli: RunReach = {
       spawn: request => $.process.spawn(request),
       root: $.plugin.root,
       now: () => $.clock.now(),
-      after: (ms, fn) => $.clock.after(ms, fn),
       getBuild: () => $.state.get(BUILD),
       setBuild: (value, options) => $.state.set(BUILD, value, options),
-      getProblems: () => $.state.get(PROBLEMS),
-      setProblems: (value, options) => $.state.set(PROBLEMS, value, options),
     }
     const read = await asked(cli, affectedArgs(e as unknown as Record<string, unknown>))
     // An answer the CLI couldn't give says why, after what that leaves.
@@ -531,30 +528,24 @@ export const register: Register = on => {
   on('tool.call', { tool: LEDGER_TOOL_NAME }, async $ => ({ result: await ledgerNow($) }))
   // Claude's look at a failed UI test: the steps before the failure and the screen at it.
   on('tool.call', { tool: LOOK_TOOL_NAME }, async ($, e) => {
-    const cli: CliReach = {
+    const cli: RunReach = {
       spawn: request => $.process.spawn(request),
       root: $.plugin.root,
       now: () => $.clock.now(),
-      after: (ms, fn) => $.clock.after(ms, fn),
       getBuild: () => $.state.get(BUILD),
       setBuild: (value, options) => $.state.set(BUILD, value, options),
-      getProblems: () => $.state.get(PROBLEMS),
-      setProblems: (value, options) => $.state.set(PROBLEMS, value, options),
     }
     return { result: await cliText(cli, lookArgs(e as unknown as Record<string, unknown>)) }
   })
   // Claude's evidence for a pull request's body.
   on('tool.call', { tool: EVIDENCE_TOOL_NAME }, async $ => ({ result: await evidenceNow($) }))
   on('command.run', { command: 'xcrew' }, async ($, e) => {
-    const cli: CliReach = {
+    const cli: RunReach = {
       spawn: request => $.process.spawn(request),
       root: $.plugin.root,
       now: () => $.clock.now(),
-      after: (ms, fn) => $.clock.after(ms, fn),
       getBuild: () => $.state.get(BUILD),
       setBuild: (value, options) => $.state.set(BUILD, value, options),
-      getProblems: () => $.state.get(PROBLEMS),
-      setProblems: (value, options) => $.state.set(PROBLEMS, value, options),
     }
     const subcommand = (e.args ?? '').trim()
     if (subcommand === 'doctor') {
@@ -602,15 +593,12 @@ export const register: Register = on => {
   }))
   // The one unmatched session start hook: offers `/xcrew`, and looks for problems without holding the session up.
   on('session.start', async ($, e, next) => {
-    const cli: CliReach = {
+    const cli: RunReach = {
       spawn: request => $.process.spawn(request),
       root: $.plugin.root,
       now: () => $.clock.now(),
-      after: (ms, fn) => $.clock.after(ms, fn),
       getBuild: () => $.state.get(BUILD),
       setBuild: (value, options) => $.state.set(BUILD, value, options),
-      getProblems: () => $.state.get(PROBLEMS),
-      setProblems: (value, options) => $.state.set(PROBLEMS, value, options),
     }
     const started = await next(e)
     await $.command.register(COMMAND)
@@ -806,9 +794,10 @@ async function dropCurrent($: EngineInterface, stale: StaleProject, { stamps }: 
   const marks = marksOf(stale)
   const files = [...new Set(marks.flatMap(mark => Object.keys(mark.files ?? {})))]
   const apps = stamps ? [...new Set(marks.filter(mark => mark.stamp !== undefined).map(mark => mark.app))] : []
+  const cli = reachOf($)
   const [hashes, stampsNow] = await Promise.all([
-    Promise.all(files.map(async file => [file, hashOf(await answer(reachOf($), ['project', '--hash', file]))] as const)).then(Object.fromEntries),
-    Promise.all(apps.map(async app => [app, stampOf(await answer(reachOf($), ['project', '--stamp', app === '' ? '.' : app]))] as const)).then(Object.fromEntries),
+    Promise.all(files.map(async file => [file, hashOf(await answer(cli, ['project', '--hash', file]))] as const)).then(Object.fromEntries),
+    Promise.all(apps.map(async app => [app, stampOf(await answer(cli, ['project', '--stamp', app === '' ? '.' : app]))] as const)).then(Object.fromEntries),
   ])
   const undoneAfterRefusal = marks.filter(mark => isUndoneAfterRefusal(mark, hashes))
   const kept = (mark: Mark) => undoneAfterRefusal.some(other => sameMark(other, mark))
@@ -865,7 +854,7 @@ type WaitsOn = (line: string) => Promise<unknown>
  * no hook waits on it outside a `$` call. A build that failed is remembered for 30 s with why, so calls don't each
  * build again (docs/findings.md, *Building after a reload*).
  */
-async function build({ spawn, root, now, getBuild, setBuild }: Pick<Reach, 'spawn' | 'root' | 'now' | 'getBuild' | 'setBuild'>): Promise<string | FailedBuild | undefined> {
+async function build({ spawn, root, now, getBuild, setBuild }: RunReach): Promise<string | FailedBuild | undefined> {
   const at = await now()
   const known = knownBuild(await valueOf(getBuild, buildState.initial), at)
   if (known !== 'ask') return known
@@ -876,7 +865,7 @@ async function build({ spawn, root, now, getBuild, setBuild }: Pick<Reach, 'spaw
  * Asks the shim for the build, building it when there's none, and remembers its answer as of `at`, else of its end. A
  * shim that ends well naming none leaves the command to the shim.
  */
-async function askForBuild({ spawn, root, now, getBuild, setBuild }: Pick<Reach, 'spawn' | 'root' | 'now' | 'getBuild' | 'setBuild'>, at?: number): Promise<string | FailedBuild | undefined> {
+async function askForBuild({ spawn, root, now, getBuild, setBuild }: RunReach, at?: number): Promise<string | FailedBuild | undefined> {
   const ran = await start({ spawn, root }, shimPath(root), ['--binary-path'])
   const when = at ?? (await now())
   const named = namedBuild(ran.stdout)
@@ -889,7 +878,7 @@ async function askForBuild({ spawn, root, now, getBuild, setBuild }: Pick<Reach,
  * Starts the shim's build at a session's start, not waited on: a call that needs the CLI before it's built waits for
  * this build through the shim's lock.
  */
-function buildInBackground({ spawn, root, now, getBuild, setBuild }: Pick<Reach, 'spawn' | 'root' | 'now' | 'getBuild' | 'setBuild'>): void {
+function buildInBackground({ spawn, root, now, getBuild, setBuild }: RunReach): void {
   void quietly(() => askForBuild({ spawn, root, now, getBuild, setBuild }))
 }
 
@@ -898,7 +887,7 @@ function buildInBackground({ spawn, root, now, getBuild, setBuild }: Pick<Reach,
  * work is several times the build's. When that build can't run, as one removed since, the shim runs the command; when
  * it couldn't be built, the call ends with why, as the shim would only build again.
  */
-async function xcrew({ spawn, root, now, getBuild, setBuild }: Pick<Reach, 'spawn' | 'root' | 'now' | 'getBuild' | 'setBuild'>, args: string[], stdin?: string, waitsOn?: WaitsOn): Promise<Ran> {
+async function xcrew({ spawn, root, now, getBuild, setBuild }: RunReach, args: string[], stdin?: string, waitsOn?: WaitsOn): Promise<Ran> {
   const binary = await quietly(() => build({ spawn, root, now, getBuild, setBuild }))
   if (typeof binary === 'object') return { stdout: '', stderr: binary.failed, exitCode: 1 }
   if (binary) {
@@ -942,7 +931,7 @@ async function showEndingOf($: EngineInterface, startedAt: number, ending: NonNu
  * The CLI's JSON answer, nothing when it printed nothing and ended well, as `card --save` does, or why there's none: it
  * couldn't run, or gave no answer xcrew could read.
  */
-async function asked({ spawn, root, now, getBuild, setBuild }: Pick<Reach, 'spawn' | 'root' | 'now' | 'getBuild' | 'setBuild'>, args: string[], stdin?: string, waitsOn?: WaitsOn): Promise<{ answer: unknown } | { failed: string }> {
+async function asked({ spawn, root, now, getBuild, setBuild }: RunReach, args: string[], stdin?: string, waitsOn?: WaitsOn): Promise<{ answer: unknown } | { failed: string }> {
   let ran: Ran
   try {
     ran = await xcrew({ spawn, root, now, getBuild, setBuild }, args, stdin, waitsOn)
@@ -958,7 +947,7 @@ async function asked({ spawn, root, now, getBuild, setBuild }: Pick<Reach, 'spaw
  * The CLI's JSON answer for a call that waits on it, or nothing. A failure is said each time, with the call's result,
  * as the call goes without its fact; it shows on the band for as long as a warning does.
  */
-async function answer({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems }: CliReach, args: string[], stdin?: string): Promise<unknown> {
+async function answer({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems }: Reach, args: string[], stdin?: string): Promise<unknown> {
   return answerFor({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems }, args, stdin, true)
 }
 
@@ -966,11 +955,11 @@ async function answer({ spawn, root, now, after, getBuild, setBuild, getProblems
  * The CLI's JSON answer for a read nobody waits on, as the band's, or nothing. A failure is said once, until the read
  * answers, with the next result of xcrew's tools; it shows on the band as any other.
  */
-async function answerInBackground({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems }: CliReach, args: string[], stdin?: string): Promise<unknown> {
+async function answerInBackground({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems }: Reach, args: string[], stdin?: string): Promise<unknown> {
   return answerFor({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems }, args, stdin, false)
 }
 
-async function answerFor({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems }: CliReach, args: string[], stdin: string | undefined, waited: boolean): Promise<unknown> {
+async function answerFor({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems }: Reach, args: string[], stdin: string | undefined, waited: boolean): Promise<unknown> {
   const conversation = conversations
   const asks = await quietly(() => now())
   const read = await asked({ spawn, root, now, getBuild, setBuild }, args, stdin)
@@ -992,9 +981,10 @@ let conversations = 0
 function readWent({ now, after, getProblems, setProblems }: Pick<Reach, 'now' | 'after' | 'getProblems' | 'setProblems'>, question: string, failed: string | undefined, at: number | undefined, waited: boolean): void {
   const change = failedReads.went(question, failed, at, waited)
   if (change === undefined) return
-  void quietly(() => showVisibleProblems({ now, getProblems, setProblems }))
+  const show = () => showVisibleProblems({ now, getProblems, setProblems })
+  void quietly(show)
   // Its time on the band ends as a warning's does: one redraw then.
-  if (change === 'new') void quietly(() => after(WARNING_FOR_MS + 1, () => void quietly(() => showVisibleProblems({ now, getProblems, setProblems }))))
+  if (change === 'new') void quietly(() => after(WARNING_FOR_MS + 1, () => void quietly(show)))
 }
 
 async function runPhase($: EngineInterface, tool: string, launches: boolean, since: number, expectedTests: number | undefined, log: string | undefined) {
@@ -1019,7 +1009,7 @@ async function isGeneratedProject($: EngineInterface): Promise<boolean> {
 }
 
 /** A CLI command's own text, or why it couldn't run. */
-function cliText({ spawn, root, now, getBuild, setBuild }: Pick<Reach, 'spawn' | 'root' | 'now' | 'getBuild' | 'setBuild'>, args: string[]): Promise<string> {
+function cliText({ spawn, root, now, getBuild, setBuild }: RunReach, args: string[]): Promise<string> {
   return printedText({ spawn, root, now, getBuild, setBuild }, args, undefined, ran => `${ran.stdout}${ran.stderr}`)
 }
 
@@ -1027,7 +1017,7 @@ function cliText({ spawn, root, now, getBuild, setBuild }: Pick<Reach, 'spawn' |
  * What a CLI command printed, as `printed` reads it from the run, or why it couldn't run. With nothing printed, what it
  * wrote instead, or how it ended, is the answer.
  */
-async function printedText({ spawn, root, now, getBuild, setBuild }: Pick<Reach, 'spawn' | 'root' | 'now' | 'getBuild' | 'setBuild'>, args: string[], stdin: string | undefined, printed: (ran: Ran) => string): Promise<string> {
+async function printedText({ spawn, root, now, getBuild, setBuild }: RunReach, args: string[], stdin: string | undefined, printed: (ran: Ran) => string): Promise<string> {
   let ran: Ran
   try {
     ran = await xcrew({ spawn, root, now, getBuild, setBuild }, args, stdin)
@@ -1420,10 +1410,11 @@ async function applyProblems($: EngineInterface, problems: Problem[], at?: numbe
   const now = at ?? (await $.clock.now())
   found = problems
   seenAt = noticed(found, seenAt, now)
-  await showVisibleProblems(reachOf($))
+  const cli = reachOf($)
+  await showVisibleProblems(cli)
   // New warnings were all found now, so one redraw ends their time together.
   if (found.some(problem => problem.status === 'warn' && seenAt[problem.id] === now)) {
-    await quietly(() => $.clock.after(WARNING_FOR_MS + 1, () => void quietly(() => showVisibleProblems(reachOf($)))))
+    await quietly(() => $.clock.after(WARNING_FOR_MS + 1, () => void quietly(() => showVisibleProblems(cli))))
   }
 }
 
