@@ -149,14 +149,15 @@ if [ -z "$tagged" ]; then
   # tags*). One that does would ship under a version whose changelog doesn't list it, and leaving it out could leave out
   # a fix the release needs: a person decides.
   commit=$(git log -1 --format=%H -G"\"version\": \"$version\"" origin/main -- .claude-plugin/plugin.json)
-  head=$(git rev-parse origin/main)
-  if [ "$commit" != "$head" ]; then
-    if git show origin/main:CHANGELOG.md | awk '/^## Unreleased$/ { open = 1; next } /^## / { open = 0 } open && NF { found = 1 } END { exit !found }'; then
+  tip=$(git rev-parse origin/main)
+  if [ "$commit" != "$tip" ]; then
+    changelog=$(git show origin/main:CHANGELOG.md)
+    if echo "$changelog" | awk '/^## Unreleased[ \t\r]*$/ { open = 1; next } /^## / { open = 0 } open && NF { found = 1 } END { exit !found }'; then
       echo "release: main has a release note under '## Unreleased' since $version's release commit, so it won't tag main's head, which would ship that change under a version whose changelog doesn't list it. Either move the note into $version's section and run this again, which then tags main's head, or tag $version's release commit by hand, and the noted change waits for the next release: git tag v$version $commit && git push origin v$version" >&2
       exit 1
     fi
-    echo "release: tagging main's head $(git rev-parse --short=7 "$head"): the $(git rev-list --count "$commit..$head") commits since $version's release commit carry no release note"
-    commit=$head
+    echo "release: tagging main's head $(git rev-parse --short=7 "$tip"): nothing merged since $version's release commit carries a release note ($(git rev-list --count "$commit..$tip") commits since)"
+    commit=$tip
   fi
   git tag -f "v$version" "$commit" >/dev/null
   git push -q origin "v$version"

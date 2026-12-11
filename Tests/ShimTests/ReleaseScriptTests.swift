@@ -222,7 +222,7 @@ import XcrewTestSupport
         let run = try await release()
         #expect(run.status == 0, "\(run.output)")
         #expect(try await tagged() == main.head)
-        #expect(run.output.contains("release: tagging main's head \(main.head.prefix(7)): the 2 commits since 0.2.0's release commit carry no release note"), "\(run.output)")
+        #expect(run.output.contains("release: tagging main's head \(main.head.prefix(7)): nothing merged since 0.2.0's release commit carries a release note (2 commits since)"), "\(run.output)")
     }
 
     /// An empty `## Unreleased` is no release note.
@@ -241,5 +241,13 @@ import XcrewTestSupport
         #expect(run.status == 1)
         #expect(try await tagged() == "")
         #expect(run.output.contains("release: main has a release note under '## Unreleased' since 0.2.0's release commit, so it won't tag main's head, which would ship that change under a version whose changelog doesn't list it. Either move the note into 0.2.0's section and run this again, which then tags main's head, or tag 0.2.0's release commit by hand, and the noted change waits for the next release: git tag v0.2.0 \(main.release) && git push origin v0.2.0\n"), "\(run.output)")
+    }
+
+    /// A heading left with a trailing space or a carriage return still opens the section: a note under it isn't missed.
+    @Test func aNoteUnderAHeadingWithTrailingSpaceStillStopsTheRun() async throws {
+        _ = try await releasedThen(changelogAfter: "## Unreleased \r\n\n- a new feature\n\n")
+        let run = try await release()
+        #expect(run.status == 1, "\(run.output)")
+        #expect(try await tagged() == "")
     }
 }
