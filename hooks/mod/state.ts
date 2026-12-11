@@ -11,17 +11,20 @@ export type GetState<T> = () => Promise<{ value: T | undefined; version: number 
 /** A hook's own `state.set` of one value. */
 export type SetState<T> = (value: T, options: { ifVersion: number }) => Promise<{ isSet: boolean }>
 
+/** One of the mod's values, as a hook reaches it: its own `state.get` and `state.set` of it. */
+export type Value<T> = { get: GetState<T>; set: SetState<T> }
+
 /** How many times a change is read and tried before it fails, as the library's `update` bounds it. */
 const TRIES = 64
 
 /** The value, or `initial` while none is written. */
-export async function readValue<T>(get: GetState<T>, initial: T): Promise<T> {
+export async function readValue<T>({ get }: Pick<Value<T>, 'get'>, initial: T): Promise<T> {
   const held = await get()
   return held.value === undefined ? initial : held.value
 }
 
 /** Writes `change` of the value as it stands, again on each miss; answers what it wrote. */
-export async function updateValue<T>(get: GetState<T>, set: SetState<T>, initial: T, change: (value: T) => T): Promise<T> {
+export async function updateValue<T>({ get, set }: Value<T>, initial: T, change: (value: T) => T): Promise<T> {
   for (let tries = 0; tries < TRIES; tries += 1) {
     const held = await get()
     const next = change(held.value === undefined ? initial : held.value)
