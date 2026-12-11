@@ -89,7 +89,7 @@ public struct ProjectLayout: Sendable {
         folder.hasPrefix(".") || dependencyFolders.contains(folder)
     }
 
-    /// Whether a path from the root lies in a folder that holds other projects' code.
+    /// Whether a path from the root, of a project file or a source, lies in a folder that holds other projects' code.
     static func isOtherProjectsCode(_ path: String) -> Bool {
         path.split(separator: "/").dropLast().contains { holdsOtherProjectsCode(String($0)) }
     }

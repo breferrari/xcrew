@@ -55,8 +55,7 @@ struct GraphCommand: Command {
         }
         let outside = graph.imports.count - own.count
         if outside > 0 { lines.append("Not audited: \(Space.counted(outside, "import")) in other projects' code.") }
-        let external = Set(graph.modules.filter { $0.external == true }.map(\.target))
-        let unimported = graph.unimported.filter { !external.contains($0.target) }
+        let unimported = graph.unimported.filter { $0.external != true }
         if !unimported.isEmpty {
             lines.append("Depended on, imported by no source of the target: " + unimported.map { "\($0.target) on \($0.dependency)" }.joined(separator: ", ") + ".")
         }

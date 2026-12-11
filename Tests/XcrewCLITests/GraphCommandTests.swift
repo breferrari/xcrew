@@ -42,7 +42,8 @@ import XcrewTestSupport
 
     /// The field's shape: a Tuist app whose workspace also holds the packages it installed, their sources under
     /// `Tuist/.build/checkouts`, where one package module imports another it doesn't declare. On a large app that was
-    /// thousands of undeclared imports, all in those checkouts, and none in the app's own code.
+    /// 1,696 undeclared imports, all in those checkouts, and none in the app's own code. A package target that depends on
+    /// one it doesn't import isn't the project's to fix either.
     func fieldProject() -> Project {
         let project = project()
         project.write(#"<?xml version="1.0" encoding="UTF-8"?><Workspace version="1.0"><FileRef location="group:App.xcodeproj"/><FileRef location="group:Tuist/.build/checkouts/kit/Kit.xcodeproj"/></Workspace>"#, to: "App.xcworkspace/contents.xcworkspacedata")
@@ -55,6 +56,7 @@ import XcrewTestSupport
               "targets": [
                 { "name": "KitCore", "id": "K", "product-type": "framework", "product": "Products/KitCore.framework" },
                 { "name": "KitUI", "id": "U", "product-type": "framework", "product": "Products/KitUI.framework" },
+                { "name": "KitExtras", "id": "E", "product-type": "framework", "product": "Products/KitExtras.framework", "dependencies": [ "KitCore" ] },
               ],
             }
             """, to: "Tuist/.build/checkouts/kit/Kit.xcodeproj/project.xcproj")
@@ -67,7 +69,7 @@ import XcrewTestSupport
         let run = await Run("graph", context: .fake(project: fieldProject()))
         #expect(run.status == 0)
         #expect(run.output == [
-            "5 modules, 2 of them in other projects' code, as the projects declare them.",
+            "6 modules, 3 of them in other projects' code, as the projects declare them.",
             "Imports of them in this project's own sources: 2 declared, 1 transitive-only.",
             "  transitive-only: App imports Core at App/App.swift:3",
             "Not audited: 1 import in other projects' code.",
@@ -78,7 +80,8 @@ import XcrewTestSupport
     @Test func jsonMarksOtherProjectsCode() async throws {
         let run = await Run("graph", "--json", context: .fake(project: fieldProject()))
         let graph = try JSONDecoder().decode(ModuleGraph.self, from: Data(run.text.utf8))
-        #expect(graph.modules.filter { $0.external == true }.map(\.name) == ["KitCore", "KitUI"])
+        #expect(graph.modules.filter { $0.external == true }.map(\.name) == ["KitCore", "KitExtras", "KitUI"])
+        #expect(graph.unimported.filter { $0.external == true }.map { "\($0.target) on \($0.dependency)" } == ["KitExtras on KitCore"])
         #expect(graph.imports.filter { $0.external == true }.map { "\($0.target) \($0.module) \($0.placement.rawValue)" } == ["KitUI KitCore undeclared"])
         #expect(graph.imports.filter { $0.external != true }.count == 3)
     }
