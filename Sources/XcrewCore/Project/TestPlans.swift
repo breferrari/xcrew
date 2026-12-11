@@ -6,8 +6,6 @@ import Foundation
 public enum TestPlans {
     struct Configured: Sendable, Equatable {
         let plan: String
-        /// The plan's file.
-        let file: String
         /// The schemes whose default it is, each once, in the order their names sort.
         let schemes: [String]
         let configurations: [String]
@@ -22,8 +20,7 @@ public enum TestPlans {
         /// a large app's schemes would carry past the cap on a session-start hook's context.
         func sentence(countedFor cli: CLICommand?) -> String {
             let group = { (names: [String]) in
-                let noun = names.count == 1 ? "scheme" : "schemes"
-                return cli == nil ? "\(noun) " + String(ResultBundle.listed(names.map { "`\($0)`" }).dropFirst(2)) : "\(names.count) \(noun)"
+                cli == nil ? (names.count == 1 ? "scheme " : "schemes ") + String(ResultBundle.listed(names.map { "`\($0)`" }).dropFirst(2)) : Space.counted(names.count, "scheme")
             }
             let pointer = cli.map { " (`\($0("plans"))` names \(schemes.count + namedBy.count == 1 ? "it" : "them"))" } ?? ""
             let defaults = "the default of \(group(schemes))"
@@ -55,7 +52,7 @@ public enum TestPlans {
     /// plans schemes run by default, the one a run takes when none is named, or with `everyNamed` every plan they name.
     static func configured(containers: [URL], everyNamed: Bool = false) -> [Configured] {
         var order: [String] = []
-        var plans: [String: (name: String, file: String, configurations: [String], schemes: Set<String>, namedBy: Set<String>)] = [:]
+        var plans: [String: (name: String, configurations: [String], schemes: Set<String>, namedBy: Set<String>)] = [:]
         for container in TestSchemes.containers(from: containers) {
             let base = container.deletingLastPathComponent()
             for file in TestSchemes.sharedSchemeFiles(of: container) {
@@ -69,7 +66,7 @@ public enum TestPlans {
                     let key = TestSchemes.key(plan)
                     if plans[key] == nil {
                         let names = (TestSchemes.plan(at: plan)?["configurations"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
-                        plans[key] = (plan.deletingPathExtension().lastPathComponent, plan.path, names, [], [])
+                        plans[key] = (plan.deletingPathExtension().lastPathComponent, names, [], [])
                         order.append(key)
                     }
                     if reference === taken { plans[key]?.schemes.insert(scheme.name) } else { plans[key]?.namedBy.insert(scheme.name) }
@@ -78,7 +75,7 @@ public enum TestPlans {
         }
         return order.compactMap { key -> Configured? in
             guard let found = plans[key], found.configurations.count > 1 else { return nil }
-            return Configured(plan: found.name, file: found.file, schemes: found.schemes.sorted(), configurations: found.configurations, namedBy: found.namedBy.subtracting(found.schemes).sorted())
+            return Configured(plan: found.name, schemes: found.schemes.sorted(), configurations: found.configurations, namedBy: found.namedBy.subtracting(found.schemes).sorted())
         }
     }
 }

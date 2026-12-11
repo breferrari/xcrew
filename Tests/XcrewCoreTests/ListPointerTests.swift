@@ -45,7 +45,7 @@ import XcrewTestSupport
     /// The schemes sharing a plan, in the briefing and in the note on a run of no tests, are each named; the briefing's
     /// budget test guards its size.
     @Test func everySchemeSharingAPlanIsNamed() {
-        let plan = TestPlans.Configured(plan: "App", file: "/p/App.xctestplan", schemes: Self.sixty, configurations: ["A", "B"])
+        let plan = TestPlans.Configured(plan: "App", schemes: Self.sixty, configurations: ["A", "B"])
         let sentence = plan.sentence
         #expect(Self.sixty.allSatisfy { sentence.contains("`\($0)`") } && !sentence.contains("more"), "\(sentence)")
     }
@@ -57,7 +57,7 @@ import XcrewTestSupport
     }
 
     @Test func everyConfigurationOfAPlanIsNamed() {
-        let plan = TestPlans.Configured(plan: "App", file: "/p/App.xctestplan", schemes: ["App"], configurations: Self.seven)
+        let plan = TestPlans.Configured(plan: "App", schemes: ["App"], configurations: Self.seven)
         #expect(plan.sentence.contains("configurations: T1, T2, T3, T4, T5, T6 and T7."), "\(plan.sentence)")
     }
 

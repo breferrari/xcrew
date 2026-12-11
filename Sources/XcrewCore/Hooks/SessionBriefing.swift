@@ -4,7 +4,7 @@ import Foundation
 /// config defines, the scheme that launches its app for the Xcode MCP's runs, the Xcode it pins, the simulators booted
 /// now, whatever this Mac or project still lacks, the project card, then the test plans that run each test under
 /// several configurations. Claude Code passes on 10,000 characters of a session-start hook's context, so what can run
-/// long comes last and names a few.
+/// long comes last, every plan named and its schemes counted.
 /// Silent in any other project.
 public struct SessionBriefing: Sendable {
     let project: Project
