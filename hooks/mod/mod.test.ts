@@ -758,8 +758,8 @@ test('the build is asked for once however long a turn goes, and again after your
 /** An answer asked for before your prompt may predate an edit made before it, so it isn't kept past the prompt. */
 test('an answer the shim gives after your prompt, to an ask made before it, is not kept', async ($, on) => {
   const clock = mock.clock(on)
-  let release = () => {}
-  const held = new Promise<void>(resolve => (release = resolve))
+  // The shim answers once the clock has moved on a second, as the kit's late answer does.
+  const held = clock.sleep(1_000)
   on('prompt.submit', (_, e) => ({ text: e.text }))
   on('ui.toast', () => ({ value: undefined }))
   on('ui.status', () => ({ value: undefined }))
@@ -770,8 +770,7 @@ test('an answer the shim gives after your prompt, to an ask made before it, is n
   const first = callTool($, 'mcp__xcode__BuildProject')
   await clock.settle()
   await submitPrompt($, 'go on')
-  await clock.settle()
-  release()
+  await clock.advance(1_000)
   await first
   await callTool($, 'mcp__xcode__BuildProject')
 
