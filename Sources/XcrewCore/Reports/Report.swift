@@ -447,7 +447,14 @@ public struct Report: Sendable, Equatable {
             }
         }
         let isUnread = kind != .run && !final.isError && final.isNotTheServers
-        let compact = saved.flatMap { final.compactTestResult(savedPath: $0) } ?? (saved == nil ? final.compactTestText : nil)
+        let compact: String?
+        if let saved {
+            compact = final.compactTestResult(savedPath: saved)
+        } else if let text = final.compactTestText {
+            compact = text
+        } else {
+            compact = (bundle?.path ?? buildLog).flatMap(final.compactingTests)
+        }
         // What xcrew made of the result comes back in its place, but for a saved result only once it's under the size Claude
         // Code saves: compacting leaves the errors and failures, which can run long themselves.
         let shortened = compact ?? (edited ? final.text : nil)

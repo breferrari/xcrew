@@ -361,6 +361,23 @@ public struct ToolOutput: Sendable {
         return String(decoding: encoded, as: UTF8.self)
     }
 
+    /// A MobileBuildMCP JSON test result without its passed test cases, in one line that points to `pointer`, its result
+    /// bundle or its build log, where every test is; nil for anything else, or with none passed.
+    func compactingTests(pointer: String) -> String? {
+        guard case let .mobileBuildMCPJSON(result) = shape, result.schema == MobileBuildMCPResult.testResultSchema else { return nil }
+        return editingData { data in
+            guard let cases = data["testCases"] as? [[String: Any]] else { return false }
+            // The failed and skipped ones stay, and any of a status MobileBuildMCP doesn't write (docs/findings.md, *A call
+            // moved to the background*).
+            let kept = cases.filter { $0["status"] as? String != "passed" }
+            guard kept.count < cases.count else { return false }
+            data["testCases"] = kept.isEmpty ? nil : kept
+            // No count of its own: the list can be one short of the summary's counts, which come from the result bundle.
+            data["testCasesLeftOut"] = "passed tests left out to keep this result short; the counts above are complete, and every test is in \(pointer)"
+            return true
+        }
+    }
+
     /// A failing test run's text without the passing tests it lists, which it counts instead.
     public var compactTestText: String? { mobileText?.compacted()?.text }
 
