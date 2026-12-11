@@ -29,8 +29,9 @@ struct DirectoryRule {
     static let reach = 200
 
     /// Each use of `$` or `on` in `source` that the rule refuses, and each parameter that takes the API under another name.
-    /// A use inside one of the top-level functions named in `helpers`, or `$` passed whole to one, is let through: the
-    /// helpers that still take `$` while the mod moves off that shape.
+    /// The helpers named in `helpers` still take `$` while the mod moves off that shape: each takes it as a parameter,
+    /// and `$` may go whole to one in a plain call with nothing chained on what it returns, as the directory read the
+    /// mod before it named a `$` passed inside a closure.
     static func breaches(in written: String, allowing helpers: Set<String> = []) -> [Breach] {
         let source = written.replacingOccurrences(of: "\r\n", with: "\n")
         let text = blanked(source)
@@ -39,8 +40,8 @@ struct DirectoryRule {
         let hooks = hookParameters(in: text)
         let allowedSpans = helperBodies(named: helpers, in: text)
         let refused = occurrences(of: "$", in: code).filter { index in
-            !hooks.contains(index) && !allowedSpans.contains { $0.contains(index) } && !isPassed(at: index, toOneOf: helpers, in: code)
-                && !isPlainCall(at: index, in: code)
+            let isHelpersOwn = allowedSpans.contains { $0.contains(index) } && isParameter(at: index, name: "$", code: code)
+            return !hooks.contains(index) && !isHelpersOwn && !isPassed(at: index, toOneOf: helpers, in: code) && !isPlainCall(at: index, in: code)
         } + occurrences(of: "on", in: code).filter { !isAllowedOn(at: $0, in: code) } + misnamedAPI(in: text)
         return Set(refused.map { index in code[..<index].filter { $0 == "\n" }.count + 1 }).sorted()
             .map { Breach(line: $0, code: lines[$0 - 1].trimmingCharacters(in: .whitespaces)) }
@@ -68,12 +69,13 @@ struct DirectoryRule {
         return after.firstMatch(of: /^\s*:/) != nil && before.firstMatch(of: /[{,]\s*$/) != nil
     }
 
-    /// Whether `$` at `index` is one whole argument to a call of one of `helpers`.
+    /// Whether `$` at `index` is one whole argument to a call of one of `helpers`, with nothing chained on what it returns.
     static func isPassed(at index: Int, toOneOf helpers: Set<String>, in code: [Character]) -> Bool {
         guard !helpers.isEmpty, window(code, before: index).firstMatch(of: /[(,]\s*$/) != nil, window(code, after: index + 1).firstMatch(of: /^\s*[,)]/) != nil,
               let open = enclosingCallOpen(before: index, in: code),
+              let close = enclosingCallClose(after: index, in: code),
               let callee = window(code, before: open).firstMatch(of: /(?:^|[^.\w$])([A-Za-z_$][\w$]*)\s*$/) else { return false }
-        return helpers.contains(String(callee.1))
+        return helpers.contains(String(callee.1)) && !isChained(after: close, in: code)
     }
 
     /// The span of each top-level function named in `names`, from its declaration to its body's closing brace.
@@ -158,12 +160,12 @@ struct DirectoryRule {
     }
 
     /// Where a hook or a function takes the mods API under a name other than `$`: a parameter typed `EngineInterface`
-    /// (a type of one of its parts, `EngineInterface['clock']['now']`, is a part's, not the API's),
+    /// (a type of one of its parts by its key, `EngineInterface['clock']['now']`, is a part's, not the API's),
     /// or the first parameter of a registration's hook, or of the `.catch` handler chained on it, that's another name
     /// or destructured; and a registration whose end can't be found.
     static func misnamedAPI(in text: String) -> [Int] {
         let code = Array(text)
-        let typed = text.matches(of: /([A-Za-z_$][\w$]*|\})\s*\??\s*:\s*(?:Core)?EngineInterface\b(?!\s*\[)/).filter { $0.1 != "$" }
+        let typed = text.matches(of: /([A-Za-z_$][\w$]*|\})\s*\??\s*:\s*(?:Core)?EngineInterface\b(?!\s*\[\s*['"])/).filter { $0.1 != "$" }
             .map { text.distance(from: text.startIndex, to: $0.range.lowerBound) }
         let misnamed = handlers(in: text).filter { handler in
             if code[handler] == "(" && window(code, before: handler).hasSuffix("on") { return true }

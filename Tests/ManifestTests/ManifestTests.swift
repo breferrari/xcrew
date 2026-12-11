@@ -1835,7 +1835,7 @@ import XcrewTestSupport
         async function third(engine?: EngineInterface) { return 1 }
         async function fourth(x: CoreEngineInterface) { return 1 }
         function allowed($: EngineInterface): Promise<{ a: 1 }> {
-          return quietly(() => other($))
+          return quietly(() => allowed($))
         }
         const later = $
         """#
@@ -1886,19 +1886,28 @@ import XcrewTestSupport
         // Without the allowance, the helper and the call to it are breaches too.
         let strict = Set(DirectoryRule.breaches(in: module).map(\.line))
         #expect(strict.subtracting(DirectoryRule.breaches(in: module, allowing: ["allowed"]).map(\.line)) == [49, 57, 58])
-        // An allowed helper's body runs to its own closing brace, past a signature over lines, a default and a return type
-        // holding braces, and a function nested in it.
+        // An allowed helper takes `$` as its parameter, past a signature over lines, a default and a return type holding
+        // braces; inside, `$` goes only whole to an allowed helper, with nothing chained, or in a plain call. A part's
+        // type by its key is no API under another name; an array of the API is.
         let spanned = #"""
         function allowed(
           $: EngineInterface,
           n = { a: 1 },
         ): Promise<{ a: { b: 1 } }> {
-          const f = () => { return other($) }
-          return quietly(() => other($))
+          const f = () => { return allowed($) }
+          return quietly(() => allowed($))
         }
         other($)
+        function tidy($: EngineInterface) {
+          void allowed($).then(f)
+          const alias = $
+          void $.clock.now()
+          other($)
+        }
+        function each(engines: EngineInterface[]) { return engines }
+        function part(now: EngineInterface['clock']['now']) { return now }
         """#
-        #expect(DirectoryRule.breaches(in: spanned, allowing: ["allowed"]).map(\.line) == [8])
+        #expect(DirectoryRule.breaches(in: spanned, allowing: ["allowed", "tidy"]).map(\.line) == [8, 10, 11, 13, 15])
         // A registration the reader can't find the end of is one it can't read.
         #expect(DirectoryRule.breaches(in: "on('x', async ($) => {").map(\.line) == [1])
         // A file with Windows line endings is read line by line all the same.
@@ -1914,10 +1923,12 @@ import XcrewTestSupport
             let breaches = DirectoryRule.breaches(in: source.text, allowing: source.name == "register.ts" ? Self.stillTakingTheAPI : [])
             #expect(breaches.isEmpty, "\(source.name): \(breaches)")
         }
-        // Each name allowed is still a function of the hooks module that takes `$`, so the list only shrinks.
+        // Each name allowed is still a function of the hooks module that takes `$`, and the list grows no longer: each
+        // pull request that moves helpers off `$` lowers the bound.
         let register = try #require(sources.first { $0.name == "register.ts" }).text
         let taking = Set(register.matches(of: /(?m)^(?:export )?(?:async )?function (\w+)\(\$/).map { String($0.1) })
         #expect(Self.stillTakingTheAPI.subtracting(["read", "update"]).subtracting(taking).isEmpty)
+        #expect(Self.stillTakingTheAPI.count <= 56)
     }
 
     /// Reading named fields of a server's JSON answer is fine where the mod keeps what it learns; parsing text isn't.
@@ -1970,11 +1981,25 @@ import XcrewTestSupport
         // Each a closure that only passes its argument on.
         #expect(register.matches(of: /spawn:\s*(\w+)\s*=>\s*\$\.process\.spawn\(\s*\1\s*\)/).count == spawns)
         let start = try #require(register.firstMatch(of: /(?ms)^async function start\(.*?^}/))
-        let called = register.ranges(of: /[^\w.$]spawn\(/)
+        // Every call of a spawn, as a name or a member, other than the one a closure makes on `$`.
+        let called = register.ranges(of: "spawn(").filter { call in
+            let before = register[..<call.lowerBound]
+            return !before.hasSuffix("$.process.") && !(before.last.map { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "$" } ?? false)
+        }
         #expect(!called.isEmpty && called.allSatisfy { start.range.contains($0.lowerBound) }, "spawn called outside start")
-        let programs = Set(register.matches(of: /[^\w.]start\(\{[^}]*\},\s*([^,]+),/).map { String($0.1) })
-        #expect(programs == ["shimPath(root)", "binary"])
+        // Every call of start names its program: the shim, or the build the shim names.
+        let starts = register.matches(of: /(?:^|[^\w$.])start\(/).count - 1
+        let programs = register.matches(of: /(?:^|[^\w$.])start\(\{[^}]*\},\s*([^,]+),/).map { String($0.1) }
+        #expect(programs.count == starts && Set(programs) == ["shimPath(root)", "binary"])
         #expect(register.contains(/const binary = await quietly\(\(\) => build\(/))
+    }
+
+    /// A hook's closure for a value reaches that value and no other: each `getX` and `setX` names the const `X` refers to.
+    @Test func eachStateClosureNamesItsOwnValue() throws {
+        let register = DirectoryRule.blanked(try #require(try Self.sources().first { $0.name == "register.ts" }).text)
+        let closures = register.matches(of: /(?:get|set)(Build|Problems):[^\n]*?\$\.state\.(?:get|set)\(\s*(\w+)/)
+        #expect(!closures.isEmpty)
+        for closure in closures { #expect(String(closure.2) == closure.1.uppercased(), "\(closure.output.0)") }
     }
 
     @Test func onlyToolNamesAreMatchedByPattern() throws {

@@ -1513,7 +1513,8 @@ async function keptMarks($: EngineInterface, key: string): Promise<{ test: strin
 async function writeLedger($: EngineInterface, key: string, run: TestRun, marks: ReturnType<typeof flakyMarksOf>): Promise<void> {
   const ledger = ledgerOf(await $.store.get(key))
   await $.store.set(key, afterTestRun(ledger, run, marks))
-  const others = (await $.store.keys()).filter(stored => stored.startsWith(LEDGER_PREFIX) && stored !== key)
+  const keys = await $.store.keys()
+  const others = keys.filter(stored => stored.startsWith(LEDGER_PREFIX) && stored !== key)
   const stored = Object.fromEntries(await Promise.all(others.map(async other => [other, await $.store.get(other)] as const)))
   await Promise.all(staleLedgers(stored, run.at).map(stale => quietly(() => $.store.delete(stale))))
 }
