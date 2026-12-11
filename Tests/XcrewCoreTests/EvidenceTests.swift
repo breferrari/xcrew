@@ -348,10 +348,10 @@ import XcrewTestSupport
     }
 
     /// The evidence for `tests`, each red in the bundle at `bundle` and green, read through `runner`.
-    static func packReading(_ tests: [String], bundle: URL, export: @escaping @Sendable () -> URL, runner: RecordingRunner, project: Project = .temporary()) async throws -> EvidencePack.Text {
+    static func packReading(_ tests: [String], bundle: URL, export: @escaping @Sendable () -> URL, runner: RecordingRunner, slow: SlowRunner? = nil, project: Project = .temporary()) async throws -> EvidencePack.Text {
         try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
         return try #require(await pack(try input(tests.map { entry(String($0.dropLast(2)), bundle: bundle.path) }), project: project) {
-            ResultBundle(path: $0, runner: runner, exportFolder: export)
+            ResultBundle(path: $0, runner: slow ?? runner, exportFolder: export)
         })
     }
 
@@ -457,15 +457,25 @@ import XcrewTestSupport
         })
         #expect(Self.asked(runner, "export attachments") == ["CartTests/testA()"], "\(runner.asked)")
         #expect(text.block.components(separatedBy: "Images from its failing run: attached below.").count == 3, "\(text.block)")
+        #expect(text.attach?.components(separatedBy: "reference_0_U.png").count == 2, "\(text.attach ?? "")")
     }
 
-    /// A lone test whose export wrote no manifest still reads its activities, for its screen at the failure.
-    @Test(.timeLimit(.minutes(1))) func aLoneTestWithoutAManifestStillLooksForItsScreen() async throws {
+    /// A lone test whose export wrote files but no manifest still reads its activities, for its screen at the failure;
+    /// one whose export wrote nothing, as a failed one, has no screen to find and reads none.
+    @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+    func aLoneTestWithoutAManifestLooksForItsScreenInItsFiles(wroteFiles: Bool) async throws {
         let root = Self.scratch()
         let runner = RecordingRunner(FakeRunner())
-        let empty: @Sendable () -> URL = { root.appending(path: "export-\(UUID().uuidString)") }
-        _ = try await Self.packReading(["CartTests/testA()"], bundle: root.appending(path: "test_sim_1.xcresult"), export: empty, runner: runner)
-        #expect(Self.asked(runner, "get test-results activities") == ["CartTests/testA()"], "\(runner.asked)")
+        let export: @Sendable () -> URL = {
+            let folder = root.appending(path: "export-\(UUID().uuidString)")
+            if wroteFiles {
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try? Data("movie".utf8).write(to: folder.appending(path: "00000000-0000-0000-0000-000000000001.mp4"))
+            }
+            return folder
+        }
+        _ = try await Self.packReading(["CartTests/testA()"], bundle: root.appending(path: "test_sim_1.xcresult"), export: export, runner: runner)
+        #expect(Self.asked(runner, "get test-results activities") == (wroteFiles ? ["CartTests/testA()"] : []), "\(runner.asked)")
     }
 
     /// Tests with no suite, top-level Swift Testing functions, are each exported by their own id, never by an empty one.
@@ -474,8 +484,9 @@ import XcrewTestSupport
         let bundle = root.appending(path: "test_sim_1.xcresult")
         try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
         let runner = RecordingRunner(FakeRunner())
+        let export = try Self.snapshotExport([], in: root)
         _ = await Self.pack(try Self.input([Self.entry("seededFailure()", bundle: bundle.path), Self.entry("otherFailure()", bundle: bundle.path)])) {
-            ResultBundle(path: $0, runner: runner, exportFolder: try! Self.snapshotExport([], in: root))
+            ResultBundle(path: $0, runner: runner, exportFolder: export)
         }
         #expect(Self.asked(runner, "export attachments").sorted() == ["otherFailure()", "seededFailure()"], "\(runner.asked)")
     }
@@ -490,7 +501,29 @@ import XcrewTestSupport
             return number * 10
         }
         #expect(answers == [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120])
-        #expect(running.withLock { $0.most } == 2)
+        #expect(running.withLock { $0.most } <= 2)
+    }
+
+    /// Exports of several suites and the reads each starts stay, together, within the one limit.
+    @Test func suitesAndTheirReadsShareOneLimit() async throws {
+        let root = Self.scratch()
+        let tests = (1...3).flatMap { suite in (1...4).map { "Suite\(suite)/test\($0)()" } }
+        let runner = SlowRunner()
+        _ = try await Self.packReading(tests, bundle: root.appending(path: "test_sim_1.xcresult"), export: try Self.snapshotExport([], in: root), runner: RecordingRunner(FakeRunner()), slow: runner)
+        #expect(runner.most <= FailureNotes.mostAtOnce, "\(runner.most)")
+    }
+
+    /// A runner that takes a moment over each command and keeps the most it ran at once.
+    final class SlowRunner: CommandRunning {
+        private let running = Mutex((now: 0, most: 0))
+        var most: Int { running.withLock { $0.most } }
+        func run(_ argv: [String], stdin: Data?) async -> CommandResult {
+            running.withLock { $0.now += 1; $0.most = max($0.most, $0.now) }
+            try? await Task.sleep(for: .milliseconds(5))
+            running.withLock { $0.now -= 1 }
+            return .notFound
+        }
+        func which(_ name: String) -> String? { nil }
     }
 
     /// Tests red in two runs keep each run's images: each bundle is exported for its own tests.

@@ -27,12 +27,13 @@ public enum EvidencePack {
         if !greened.isEmpty {
             let looked = await imagesOf(greened.map(\.0), open: open, keptIn: images)
             var rows: [Row] = []
+            var attached: Set<[String]> = []
             let (canonical, root) = (project.canonicalRoot + "/", project.root.path + "/")
             let spelled = { (scope: String) in canonical == root ? scope : scope.replacingOccurrences(of: canonical, with: root) }
             for ((entry, green), found) in zip(greened, looked) {
                 let flaky = entry.flaky.flatMap { flaky in flaky.needed.map { " Flaky: it failed \(flaky.failed) of \(flaky.runs) runs, then passed \(flaky.passes ?? 0) in a row in repeated runs, of \($0) needed." } } ?? ""
                 rows.append(Row(entry: entry, red: spelled(entry.red.scope), green: spelled(green.scope), said: "\(found.said)\(flaky)"))
-                if let paths = found.paths { attach += ["- `\(entry.test)`, \(found.label.lowercased()):"] + paths.map { "  \($0)" } }
+                if let paths = found.paths, attached.insert(paths).inserted { attach += ["- `\(entry.test)`, \(found.label.lowercased()):"] + paths.map { "  \($0)" } }
             }
             var lines = ["Tests this branch took from red to green:"]
             // As the ledger does, a scope the tests share is named once above them, but in the words of a pull request's
@@ -81,7 +82,8 @@ public enum EvidencePack {
     }
 
     /// Each entry's images, in their order: those of one run's bundle and one suite from one export of that suite, a few
-    /// exports at a time, which share that limit with the reads each starts.
+    /// exports at a time, which share that limit with the reads each starts. The share is fixed when the reads begin, so a
+    /// suite's reads keep it after the other exports end.
     static func imagesOf(_ entries: [EvidenceInput.Entry], open: @escaping @Sendable (String) -> ResultBundle, keptIn images: URL) async -> [Found] {
         var results = [Found](repeating: Found(), count: entries.count)
         var readable: [(index: Int, bundle: String)] = []
@@ -117,7 +119,8 @@ public enum EvidencePack {
     /// The images of `tests`, all of one suite or one test spelled however the ledger spelled it, in their order, from
     /// one export: the suite's, or the test's alone. A test repeated is read once. With no manifest to name each test's
     /// files, as when the export failed (docs/findings.md, *One export a suite*), each test of a suite is read from an
-    /// export of its own; a lone test, read so already, still gets its screen at the failure, which its files name.
+    /// export of its own; a lone test, read so already, still gets its screen at the failure from any files it wrote,
+    /// which name it without a manifest.
     static func kept(of tests: [TestID], in bundle: ResultBundle, keptIn images: URL, atOnce: Int = FailureNotes.mostAtOnce) async -> [Found] {
         var seen: Set<TestID> = []
         let unique = tests.filter { seen.insert($0).inserted }
@@ -125,10 +128,11 @@ public enum EvidencePack {
         let lone = unique.count == 1
         let read: [Found]? = await bundle.attachments(identifiedBy: lone ? unique[0].xcresultID : unique[0].suite, onlyFailures: false) { export -> [Found]? in
             let named = FileManager.default.fileExists(atPath: export.appending(path: "manifest.json").path)
+            let files = Look.files(in: export)
             guard named || lone else { return nil }
+            guard named || !files.isEmpty else { return [Found()] }
             let snapshots = unique.map { named ? FailureImages.keep(of: $0, from: export, in: run) : nil }
             let unseen = zip(unique, snapshots).filter { $0.1 == nil }.map(\.0)
-            let files = Look.files(in: export)
             let screens = await inOrder(unseen, atOnce: atOnce) { test -> FailureScreen? in
                 guard let failed = FailedRun.runs(activities: await bundle.activities(of: test))?.first(where: \.hasRecording) else { return nil }
                 return await FailureScreen.keep(of: test, run: failed, files: files, in: run)
