@@ -15,9 +15,6 @@ public enum EvidencePack {
     /// The block's heading, which the routing rules name.
     public static let heading = "## Evidence"
 
-    /// Tests listed in each part; the rest are counted.
-    static let mostTests = 10
-
     /// The pack for the ledger the mod holds, with each red-to-green test's images read again from its failing
     /// run's result bundle, which `open` opens. Nil when there's nothing to say.
     public static func make(_ input: EvidenceInput, project: Project, machine: Machine, open: @escaping @Sendable (String) -> ResultBundle) async -> Text? {
@@ -28,26 +25,38 @@ public enum EvidencePack {
 
         let greened = input.ledger.compactMap { entry in entry.green.map { (entry, $0) } }
         if !greened.isEmpty {
-            let shown = Array(greened.prefix(mostTests))
-            let looked = await imagesOf(shown.map(\.0), open: open, keptIn: images)
-            var lines = ["Tests this branch took from red to green:"]
-            for ((entry, green), found) in zip(shown, looked) {
-                let message = entry.red.message.map { " (\(quoted($0)))" } ?? ""
+            let looked = await imagesOf(greened.map(\.0), open: open, keptIn: images)
+            var rows: [Row] = []
+            let (canonical, root) = (project.canonicalRoot + "/", project.root.path + "/")
+            let spelled = { (scope: String) in canonical == root ? scope : scope.replacingOccurrences(of: canonical, with: root) }
+            for ((entry, green), found) in zip(greened, looked) {
                 let flaky = entry.flaky.flatMap { flaky in flaky.needed.map { " Flaky: it failed \(flaky.failed) of \(flaky.runs) runs, then passed \(flaky.passes ?? 0) in a row in repeated runs, of \($0) needed." } } ?? ""
-                lines.append("- `\(entry.test)`: failed in `\(entry.red.scope)`\(message), then passed in `\(green.scope)`.\(found.said)\(flaky)")
+                rows.append(Row(entry: entry, red: spelled(entry.red.scope), green: spelled(green.scope), said: "\(found.said)\(flaky)"))
                 if let paths = found.paths { attach += ["- `\(entry.test)`, \(found.label.lowercased()):"] + paths.map { "  \($0)" } }
             }
-            parts.append(lines + more(greened.count))
+            var lines = ["Tests this branch took from red to green:"]
+            // As the ledger does, a scope the tests share is named once above them, but in the words of a pull request's
+            // reader, "failed" and "passed", where the ledger's own reader reads "red" and "green".
+            for group in grouped(rows, by: { [$0.red, $0.green] }) {
+                let first = group[0], red = first.red, green = first.green
+                if group.count == 1 {
+                    lines.append("- `\(first.entry.test)`: failed in `\(red)`\(quotedMessage(first.entry.red.message)), then passed in `\(green)`.\(first.said)")
+                } else {
+                    lines.append("- \(group.count) tests failed" + (red == green ? ", then passed, in `\(green)`:" : " in `\(red)`, then passed in `\(green)`:"))
+                    lines += group.map { "  - `\($0.entry.test)`\(quotedMessage($0.entry.red.message)).\($0.said)" }
+                }
+            }
+            parts.append(lines)
         }
 
         let red = input.ledger.filter { $0.green == nil }
         if !red.isEmpty {
-            let lines = red.prefix(mostTests).map { entry in
+            let lines = red.map { entry in
                 "- `\(entry.test)`: " + quoted(entry.red.message ?? "failed") + (entry.flaky.map { flaky in
                     ", flaky, failing \(flaky.failed) of \(flaky.runs) runs" + (flaky.needed.map { ", passed \(flaky.passes ?? 0) of the \($0) needed \(FlakyMark.passesCountedFrom)" } ?? "")
                 } ?? "") + (entry.unseen == nil ? "" : ", \(Self.notInNewestRun)")
             }
-            parts.append(["Still red:"] + lines + more(red.count))
+            parts.append(["Still red:"] + lines)
         }
         if input.ledger.contains(where: { $0.flaky?.needed != nil }) { parts.append([FlakyMark.neededMeaning]) }
 
@@ -143,9 +152,30 @@ public enum EvidencePack {
         modifiedIfKnown(url) ?? .distantPast
     }
 
-    /// `- +3 more`, past the tests listed, and where they all are.
-    static func more(_ count: Int) -> [String] {
-        count > mostTests ? ["- +\(count - mostTests) more; `/xcrew ledger` lists them all"] : []
+    /// A red-to-green test, the scopes it failed and passed in, each spelled through the project's one root, and what its
+    /// line says after its message.
+    struct Row {
+        let entry: EvidenceInput.Entry
+        let red: String
+        let green: String
+        let said: String
+    }
+
+    /// A failing run's message as its line gives it, ` ("message")`, or nothing without one.
+    static func quotedMessage(_ message: String?) -> String {
+        message.map { " (\(quoted($0)))" } ?? ""
+    }
+
+    /// `items` in groups by `key`, each where its first item stood.
+    private static func grouped<Item, Key: Hashable>(_ items: [Item], by key: (Item) -> Key) -> [[Item]] {
+        var order: [Key] = []
+        var groups: [Key: [Item]] = [:]
+        for item in items {
+            let shared = key(item)
+            if groups[shared] == nil { order.append(shared) }
+            groups[shared, default: []].append(item)
+        }
+        return order.compactMap { groups[$0] }
     }
 
     static func quoted(_ message: String) -> String {
@@ -156,7 +186,7 @@ public enum EvidencePack {
     /// file's name, and every UUID, a simulator's or a device's, replaced.
     static func scrubbed(_ text: String, roots: [String]) -> String {
         var text = text
-        for root in Set(roots) where !root.isEmpty { text = text.replacingOccurrences(of: root + "/", with: "") }
+        for root in Set(roots).sorted(by: { $0.count > $1.count }) where !root.isEmpty { text = text.replacingOccurrences(of: root + "/", with: "") }
         // A path starts the text, a `file://` URL, or follows what can't be part of a word, a web URL or a relative path.
         text = text.replacing(/(^|file:\/\/|[^\w:\/.])~?\/(?:[^\s\/"'()\[\],;`]+\/)+([^\s\/"'()\[\],;`]+)/) { ($0.output.1 == "file://" ? "" : $0.output.1) + $0.output.2 }
         // A simulator's UUID, and a physical device's id: 8 hex digits, then 16.

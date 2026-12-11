@@ -9,11 +9,11 @@ import XcrewTestSupport
     /// 2026-10-30 14:24 UTC, in the mod's milliseconds.
     static let at = 1_793_370_240_000.0
 
-    static func entry(_ test: String, message: String = "failed", green: Bool = true, bundle: String? = nil, flaky: (Int, Int)? = nil) -> String {
-        let red = #"{"scope":"test_sim · App","at":\#(at),"message":"\#(message)"\#(bundle.map { #","bundle":"\#($0)""# } ?? "")}"#
-        let passed = green ? #","green":{"scope":"test_sim · App","at":\#(at + 60_000)}"# : ""
+    static func entry(_ test: String, message: String = "failed", redIn redScope: String = "test_sim · App", greenIn greenScope: String = "test_sim · App", green: Bool = true, bundle: String? = nil, flaky: (Int, Int)? = nil) -> String {
+        let red = #"{"scope":"\#(redScope)","at":\#(at),"message":"\#(message)"\#(bundle.map { #","bundle":"\#($0)""# } ?? "")}"#
+        let passed = green ? #","green":{"scope":"\#(greenScope)","at":\#(at + 60_000)}"# : ""
         let marked = flaky.map { #","flaky":{"failed":\#($0.0),"runs":\#($0.1)}"# } ?? ""
-        return #"{"test":"\#(test)","red":\#(red),"failing":"test_sim · App"\#(passed)\#(marked),"last":\#(at)}"#
+        return #"{"test":"\#(test)","red":\#(red),"failing":"\#(redScope)"\#(passed)\#(marked),"last":\#(at)}"#
     }
 
     /// The input as the mod sends it; with `times`, as a mod before run times left the evidence sent it.
@@ -163,6 +163,168 @@ import XcrewTestSupport
         #expect(EvidencePack.when("the test run", at: run, lastCommit: commit) == "From the test run of 2026-10-30 14:24 UTC, older than the branch's last commit (2026-10-30 15:00 UTC)")
         #expect(EvidencePack.when("the test run", at: commit, lastCommit: run) == "From the test run of 2026-10-30 15:00 UTC")
         #expect(EvidencePack.when("the build", at: run, lastCommit: nil) == "From the build of 2026-10-30 14:24 UTC")
+    }
+
+    /// A run of six suites, as a branch's tests are run together, from neutral names.
+    static let sixSuites = "test_sim · App › AppTests/CartTests, AppTests/CheckoutTests, AppTests/ProfileTests, AppTests/SearchTests, AppTests/SettingsTests, AppTests/StoreTests"
+
+    static let unknown = "Its images aren't known: its failing run was recorded before xcrew kept the run's result bundle."
+
+    /// The field's shape: twelve tests turned red and green by one run of six suites. The scope is named once, and every
+    /// test is listed with its message.
+    @Test func twelveTestsSharingAScopeNameItOnce() async throws {
+        let tests = (1...12).map { "CartTests/testCase\($0)" }
+        let text = try #require(await Self.pack(try Self.input(tests.map { Self.entry($0, message: "failed \($0)", redIn: Self.sixSuites, greenIn: Self.sixSuites) })))
+        #expect(text.block == """
+            ## Evidence
+
+            Tests this branch took from red to green:
+            - 12 tests failed, then passed, in `\(Self.sixSuites)`:
+              - `CartTests/testCase1` ("failed CartTests/testCase1"). \(Self.unknown)
+              - `CartTests/testCase2` ("failed CartTests/testCase2"). \(Self.unknown)
+              - `CartTests/testCase3` ("failed CartTests/testCase3"). \(Self.unknown)
+              - `CartTests/testCase4` ("failed CartTests/testCase4"). \(Self.unknown)
+              - `CartTests/testCase5` ("failed CartTests/testCase5"). \(Self.unknown)
+              - `CartTests/testCase6` ("failed CartTests/testCase6"). \(Self.unknown)
+              - `CartTests/testCase7` ("failed CartTests/testCase7"). \(Self.unknown)
+              - `CartTests/testCase8` ("failed CartTests/testCase8"). \(Self.unknown)
+              - `CartTests/testCase9` ("failed CartTests/testCase9"). \(Self.unknown)
+              - `CartTests/testCase10` ("failed CartTests/testCase10"). \(Self.unknown)
+              - `CartTests/testCase11` ("failed CartTests/testCase11"). \(Self.unknown)
+              - `CartTests/testCase12` ("failed CartTests/testCase12"). \(Self.unknown)
+            """)
+    }
+
+    /// Tests red in a selection and green in the whole suite name each scope once.
+    @Test func testsRedInOneScopeAndGreenInAnotherNameEachOnce() async throws {
+        let selection = "test_sim · App › AppTests/CartTests"
+        let entries = (1...3).map { Self.entry("CartTests/test\($0)", redIn: selection, greenIn: "test_sim · App") }
+        let text = try #require(await Self.pack(try Self.input(entries)))
+        #expect(text.block == """
+            ## Evidence
+
+            Tests this branch took from red to green:
+            - 3 tests failed in `\(selection)`, then passed in `test_sim · App`:
+              - `CartTests/test1` ("failed"). \(Self.unknown)
+              - `CartTests/test2` ("failed"). \(Self.unknown)
+              - `CartTests/test3` ("failed"). \(Self.unknown)
+            """)
+    }
+
+    /// A test alone in its pair of scopes keeps its one line, naming both, even beside a test red in the same scope and
+    /// green in another.
+    @Test func aTestAloneInItsScopesKeepsItsLine() async throws {
+        let selection = "test_sim · App › AppTests/CartTests"
+        let text = try #require(await Self.pack(try Self.input([Self.entry("CartTests/test1", redIn: selection, greenIn: selection), Self.entry("CartTests/test2", redIn: selection)])))
+        #expect(text.block == """
+            ## Evidence
+
+            Tests this branch took from red to green:
+            - `CartTests/test1`: failed in `\(selection)` ("failed"), then passed in `\(selection)`. \(Self.unknown)
+            - `CartTests/test2`: failed in `\(selection)` ("failed"), then passed in `test_sim · App`. \(Self.unknown)
+            """)
+    }
+
+    /// Groups keep the order of their first tests, a test alone in its scopes keeps its line, a flaky test's clause
+    /// stays with it, and a message with a backtick is quoted as it is.
+    @Test func interleavedGroupsKeepTheirFirstTestsOrder() async throws {
+        let selection = "test_sim · App › AppTests/CartTests"
+        let text = try #require(await Self.pack(try Self.input([
+            Self.entry("CartTests/testA", redIn: selection),
+            Self.entry("StoreTests/testB", message: "expected `nil`"),
+            Self.entry("CartTests/testC", redIn: selection).replacingOccurrences(of: #","last""#, with: #","flaky":{"failed":2,"runs":5,"passes":14,"needed":14,"settled":true},"last""#),
+            Self.entry("StoreTests/testD"),
+            Self.entry("ProfileTests/testE", redIn: "test_sim · App › AppTests/ProfileTests", greenIn: "test_sim · App › AppTests/ProfileTests"),
+        ])))
+        #expect(text.block == """
+            ## Evidence
+
+            Tests this branch took from red to green:
+            - 2 tests failed in `\(selection)`, then passed in `test_sim · App`:
+              - `CartTests/testA` ("failed"). \(Self.unknown)
+              - `CartTests/testC` ("failed"). \(Self.unknown) Flaky: it failed 2 of 5 runs, then passed 14 in a row in repeated runs, of 14 needed.
+            - 2 tests failed, then passed, in `test_sim · App`:
+              - `StoreTests/testB` ("expected `nil`"). \(Self.unknown)
+              - `StoreTests/testD` ("failed"). \(Self.unknown)
+            - `ProfileTests/testE`: failed in `test_sim · App › AppTests/ProfileTests` ("failed"), then passed in `test_sim · App › AppTests/ProfileTests`. \(Self.unknown)
+
+            Passes needed: enough in a row that a test failing at the rate it was seen failing would pass them all under 5% of the time. From few runs, that rate can understate a rarer flake.
+            """)
+    }
+
+    /// Every test still red is listed: the block is read in a pull request, where no ledger can be opened.
+    @Test func everyStillRedTestIsListed() async throws {
+        let tests = (1...12).map { "CartTests/testRed\($0)" }
+        let text = try #require(await Self.pack(try Self.input(tests.map { Self.entry($0, green: false) })))
+        #expect(text.block == """
+            ## Evidence
+
+            Still red:
+            - `CartTests/testRed1`: "failed"
+            - `CartTests/testRed2`: "failed"
+            - `CartTests/testRed3`: "failed"
+            - `CartTests/testRed4`: "failed"
+            - `CartTests/testRed5`: "failed"
+            - `CartTests/testRed6`: "failed"
+            - `CartTests/testRed7`: "failed"
+            - `CartTests/testRed8`: "failed"
+            - `CartTests/testRed9`: "failed"
+            - `CartTests/testRed10`: "failed"
+            - `CartTests/testRed11`: "failed"
+            - `CartTests/testRed12`: "failed"
+            """)
+    }
+
+    /// One scope spelled through the project's two roots, as a symlinked temporary folder gives, is one scope to the
+    /// reader, and one group.
+    @Test func aScopeSpelledThroughEitherRootIsOneGroup() async throws {
+        let real = Project.temporary()
+        let link = FileManager.default.temporaryDirectory.appending(path: "xcrew-tests-link-\(UUID().uuidString)")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real.root)
+        defer { try? FileManager.default.removeItem(at: link) }
+        let project = Project(root: link)
+        try #require(project.root.path != project.canonicalRoot)
+        let (plain, canonical) = ("test_plan · \(project.root.path)/App.xctestplan", "test_plan · \(project.canonicalRoot)/App.xctestplan")
+        let text = try #require(await Self.pack(try Self.input([
+            Self.entry("A/test1", redIn: plain, greenIn: plain), Self.entry("A/test2", redIn: canonical, greenIn: canonical), Self.entry("A/test3", redIn: plain, greenIn: canonical),
+        ]), project: project))
+        #expect(text.block == """
+            ## Evidence
+
+            Tests this branch took from red to green:
+            - 3 tests failed, then passed, in `test_plan · App.xctestplan`:
+              - `A/test1` ("failed"). \(Self.unknown)
+              - `A/test2` ("failed"). \(Self.unknown)
+              - `A/test3` ("failed"). \(Self.unknown)
+            """)
+    }
+
+    /// Two plans of one name in different folders outside the project are two scopes, though the block names each by
+    /// its file.
+    @Test func scopesThatOnlyScrubAlikeStayApart() async throws {
+        let (a, b) = ("test_plan · /opt/a/Shared.xctestplan", "test_plan · /opt/b/Shared.xctestplan")
+        let text = try #require(await Self.pack(try Self.input([Self.entry("A/test1", redIn: a, greenIn: b), Self.entry("A/test2", redIn: a, greenIn: a)])))
+        #expect(text.block == """
+            ## Evidence
+
+            Tests this branch took from red to green:
+            - `A/test1`: failed in `test_plan · Shared.xctestplan` ("failed"), then passed in `test_plan · Shared.xctestplan`. \(Self.unknown)
+            - `A/test2`: failed in `test_plan · Shared.xctestplan` ("failed"), then passed in `test_plan · Shared.xctestplan`. \(Self.unknown)
+            """)
+    }
+
+    /// A root inside another, as `/var/x` in `/private/var/x`, never cuts the longer one, in whichever order they come.
+    @Test func theLongerRootIsScrubbedFirst() {
+        #expect(EvidencePack.scrubbed("see /var/x/A.swift and /private/var/x/B.swift", roots: ["/var/x", "/private/var/x"]) == "see A.swift and B.swift")
+    }
+
+    /// A scope a group shares is scrubbed as every other text in the block.
+    @Test func aSharedScopeHoldingAPathIsScrubbed() async throws {
+        let project = Project.temporary()
+        let scope = "test_plan · \(project.root.path)/App.xctestplan"
+        let text = try #require(await Self.pack(try Self.input([Self.entry("A/test1", redIn: scope, greenIn: scope), Self.entry("A/test2", redIn: scope, greenIn: scope)]), project: project))
+        #expect(text.block.contains("- 2 tests failed, then passed, in `test_plan · App.xctestplan`:"), "\(text.block)")
+        #expect(!text.block.contains(project.root.path))
     }
 }
 
