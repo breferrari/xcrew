@@ -1770,15 +1770,10 @@ import XcrewTestSupport
         #expect(register.contains(/(?m)^[ \t]*on\(['"]/))
     }
 
-    /// The hooks module's helpers that still take `$`, and the state library's `read` and `update`, which take it whole,
-    /// while the mod moves to closures that each make one plain `$` call. Empty, and gone, once none does.
+    /// The state library's `read` and `update`, which a hook still hands `$` whole while the mod moves to closures that
+    /// each make one plain `$` call. Empty, and gone, once no hook does.
     static let stillTakingTheAPI: Set = [
         "read", "update",
-        "afterSetup", "agentDescription", "anotherRunGoing", "applyNewestProblems", "applyProblems", "ask", "closeFailures",
-        "countFullRun", "dismissFailedRun", "dropCurrent", "followElsewhere", "isGeneratedProject", "loadProblems",
-        "markStale", "openFailures", "openForm", "pickInForm", "profileScheme", "reachOf", "readChoices", "readElsewhere",
-        "readProblems", "readTask", "readXcodeStart", "readsYaml", "recordEnding", "recordRun", "runPhase", "showEnding",
-        "showEndingOf", "writeFromForm",
     ]
 
     /// The directory's rule (`DirectoryRule`) read on snippets, so the test below holds the mod to what the rule says,
@@ -1936,26 +1931,12 @@ import XcrewTestSupport
         let register = try #require(sources.first { $0.name == "register.ts" }).text
         let taking = Set(register.matches(of: /(?m)^(?:export )?(?:async )?function (\w+)\(\$/).map { String($0.1) })
         #expect(Self.stillTakingTheAPI.subtracting(["read", "update"]).subtracting(taking).isEmpty)
-        #expect(Self.stillTakingTheAPI.count == 33)
+        #expect(Self.stillTakingTheAPI.count == 2)
     }
 
     /// Reading named fields of a server's JSON answer is fine where the mod keeps what it learns; parsing text isn't.
     @Test func onlyTheCLIWrapperAndContextReadJSON() throws {
         #expect(try Self.offenders(/JSON\.parse\(/, allowed: ["cli.ts", "context.ts"]) == [])
-    }
-
-    /// The directory resolves a name without regard to scope: a helper that takes `$` named like a variable in a hook
-    /// reads as `$` passed to that hook's own binding.
-    @Test func eachHelperThatTakesTheModsAPIHasAUniqueName() throws {
-        let register = try #require(try Self.sources().first { $0.name == "register.ts" }).text
-        let helpers = register.matches(of: /(?m)^(?:export )?(?:async )?function (\w+)\(\$|^(?:export )?const (\w+) = (?:async )?\(\$/).map { String($0.1 ?? $0.2 ?? "") }
-        #expect(!helpers.isEmpty)
-        for helper in helpers {
-            // Declarations, parameters and arrow parameters; a regular expression can't see every rebinding, so this
-            // guards against the common ones.
-            let bindings = register.matches(of: try Regex("\\b(?:const|let|var|function|class)\\s+\(helper)\\b|[(,]\\s*\(helper)\\s*[:)=]|\\b\(helper)\\s*=>")).count
-            #expect(bindings == 1, "\(helper) is bound \(bindings) times in register.ts")
-        }
     }
 
     /// Claude Code stops a hook's or a call's CLI with SIGTERM, a person's Ctrl-C sends SIGINT: either cancels the CLI's
@@ -2003,11 +1984,11 @@ import XcrewTestSupport
     }
 
     /// A hook's closure for a value reaches that value and no other: each `getX` and `setX` names the const `X` refers to,
-    /// `getWroteConfig` `WROTE_CONFIG`.
+    /// `getWroteConfig` `WROTE_CONFIG`, whole or spread into a member's address.
     @Test func eachStateClosureNamesItsOwnValue() throws {
         let register = DirectoryRule.blanked(try #require(try Self.sources().first { $0.name == "register.ts" }).text)
-        let keys = register.matches(of: /(?:get|set)[A-Z]\w*:\s*\([^)]*\)\s*=>\s*\$\.state\./).count
-        let closures = register.matches(of: /(?:get|set)([A-Z]\w*):\s*\([^)]*\)\s*=>\s*\$\.state\.(?:get|set)\(\s*(\w+)/)
+        let keys = register.matches(of: /(?:get|set)[A-Z]\w*:\s*(?:\([^)]*\)|\w+)\s*=>\s*\$\.state\./).count
+        let closures = register.matches(of: /(?:get|set)([A-Z]\w*):\s*(?:\([^)]*\)|\w+)\s*=>\s*\$\.state\.(?:get|set)\(\s*(?:\{\s*\.\.\.)?(\w+)/)
         #expect(!closures.isEmpty && closures.count == keys)
         for closure in closures {
             let constant = String(closure.1).enumerated().map { $0.offset > 0 && $0.element.isUppercase ? "_\($0.element)" : "\($0.element)" }.joined().uppercased()
