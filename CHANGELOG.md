@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A warning on the line above the prompt stays until the doctor finds it fixed, as a failing check does, instead of leaving after 2 minutes. A fix you make outside xcrew, as installing the pinned Xcode, shows only when the doctor runs again, so run `/xcrew doctor` after one. A note that incremental builds are on moves to `/xcrew doctor` alone, and a read of xcrew's CLI that failed shows until your next prompt.
 - A branch switched outside the session, as in another terminal, is the one a run's ledger, `/xcrew ledger` and the card name from the next ask on. It used to take up to 5 seconds to show.
 - A finished run stays on the line above the prompt until you've seen it, not for a set time: a pass until you send your next prompt at the terminal, however long that takes, and a failure until the next build or test run, `/xcrew failures` or `/xcrew close`. Before, a pass went after 3 minutes and a failure after 30, whether or not you had looked. After `claude --resume`, the line shows the last finished run again, by the same rule. What the doctor finds meanwhile shows on a line below the run instead of waiting behind it.
 - A crash note shows the crashed thread's frames down to the test's own frame however deep it is, and the whole thread when no frame is the project's. Before, it stopped at 10 frames, which could end above the test's frame, and showed 5 when no frame was the project's.

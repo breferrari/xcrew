@@ -30,15 +30,3 @@ function staysUntilDone(problem: Problem): boolean {
   return asksForRestart(problem) || problem.id === BRIEFING_CHECK
 }
 
-/** A warning shows on the band this long after it's first found; it asks for nothing urgent. */
-export const WARNING_FOR_MS = 2 * 60_000
-
-/** When each problem was first found: the times already known, and `now` for the new ones. */
-export function noticed(found: Problem[], seenAt: Readonly<Record<string, number>>, now: number): Record<string, number> {
-  return Object.fromEntries(found.map(problem => [problem.id, seenAt[problem.id] ?? now]))
-}
-
-/** What the band shows: every failure and a pending restart until done, and each other warning for its first few minutes. */
-export function visible(found: Problem[], seenAt: Readonly<Record<string, number>>, now: number): Problem[] {
-  return found.filter(problem => problem.status === 'fail' || staysUntilDone(problem) || now - (seenAt[problem.id] ?? now) < WARNING_FOR_MS)
-}

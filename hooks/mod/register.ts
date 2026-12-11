@@ -20,7 +20,7 @@ import { FailedReads } from './failedreads'
 import { average } from './format'
 import { readValue, updateValue, type Value } from './state'
 import { decided, describedForGenerated, editQuestion, editRefusal, type Question, XCODE_WRITE_QUESTION, xcodeWriteRefusal } from './guard'
-import { mostSerious, noticed, visible, WARNING_FOR_MS } from './problems'
+import { mostSerious } from './problems'
 import { afterGenerate, editedNote, isGeneratedSince, isUndone, isUndoneAfterRefusal, letThroughNote, type Mark, marked, marksOf, refusal, refusalAfterUndo, refused, sameMark, UNDONE_NOTE, withoutMarks } from './regenerate'
 import { DURATIONS_PREFIX, drawsBand, endingOf, failedKey, type Following, historyKey, historyScopes, HISTORY, isStale, keepsScope, keyParts, labelOf, LONG_RUN_MS, logsKey, phaseStep, quietly, resultFor, SCOPE_PREFIXES, scopeKey, statusLine, storedScopes, testsKey, updatedKey, withContext } from './timing'
 import { drawsRow, rowOf } from './rows'
@@ -856,8 +856,13 @@ export const register: Register = on => {
       doctorOnNextPrompt = false
       void quietly(() => loadProblems(reach))
     }
-    // A prompt you sent at the terminal had the band in front of you: a pass, which asks for nothing, goes with it.
-    if (e.origin?.kind === 'composer') void quietly(() => updateValue(reach.runValue, runState.initial, run => (run?.ended?.ok ? null : run)))
+    // A prompt you sent at the terminal had the band in front of you: a pass and a failed read, which ask for nothing, go
+    // with it.
+    if (e.origin?.kind === 'composer') {
+      void quietly(() => updateValue(reach.runValue, runState.initial, run => (run?.ended?.ok ? null : run)))
+      failedReads.seenAtPrompt()
+      void quietly(() => showVisibleProblems(reach))
+    }
     void (async () => {
       if (!drawsBand((await quietly(() => $.session.surfaces())) ?? [])) return
       void quietly(() => followElsewhere(reach))
@@ -1193,11 +1198,10 @@ async function answerInBackground({ spawn, root, now, after, buildValue, problem
 
 async function answerFor({ spawn, root, now, after, buildValue, problemsValue }: AnswerReach, args: string[], stdin: string | undefined, waited: boolean): Promise<unknown> {
   const conversation = conversations
-  const asks = await quietly(() => now())
   const reply = await asked({ spawn, root, now, buildValue }, args, stdin)
   // Recorded before the answer goes back, so the result it's for says it; one that outlived its conversation, as
   // across a `/clear`, was that conversation's.
-  if (conversation === conversations) readWent({ now, after, problemsValue }, args.join(' '), 'failed' in reply ? reply.failed : undefined, asks, waited)
+  if (conversation === conversations) readWent({ problemsValue }, args.join(' '), 'failed' in reply ? reply.failed : undefined, waited)
   return 'answer' in reply ? reply.answer : undefined
 }
 
@@ -1206,17 +1210,10 @@ const failedReads = new FailedReads()
 /** Counts the conversations a `/clear` or `/resume` started over from, so a read can tell it outlived its own. */
 let conversations = 0
 
-/**
- * Records how a read went (`FailedReads.went`), and redraws the band when that changes what it shows: once now, and
- * for a new failure once more when a warning's time ends.
- */
-function readWent({ now, after, problemsValue }: Pick<Reach, 'now' | 'after' | 'problemsValue'>, question: string, failed: string | undefined, at: number | undefined, waited: boolean): void {
-  const change = failedReads.went(question, failed, at, waited)
-  if (change === undefined) return
-  const show = () => showVisibleProblems({ now, problemsValue })
-  void quietly(show)
-  // Its time on the band ends as a warning's does: one redraw then.
-  if (change === 'new') void quietly(() => after(WARNING_FOR_MS + 1, () => void quietly(show)))
+/** Records how a read went (`FailedReads.went`), and redraws the band when that changes what it shows. */
+function readWent({ problemsValue }: Pick<Reach, 'problemsValue'>, question: string, failed: string | undefined, waited: boolean): void {
+  if (failedReads.went(question, failed, waited) === undefined) return
+  void quietly(() => showVisibleProblems({ problemsValue }))
 }
 
 async function runPhase({ spawn, root, now, after, buildValue, problemsValue }: AnswerReach, tool: string, launches: boolean, since: number, expectedTests: number | undefined, log: string | undefined) {
@@ -1598,15 +1595,13 @@ function startOver(): void {
   yamlRead = undefined
   agentDescriptions.clear()
   concurrencyGiven.clear()
-  seenAt = {}
   // The conversation before's failed reads were its own.
   failedReads.clear()
   conversations += 1
 }
 
-/** The doctor's last answer, and when each problem was first found: bookkeeping a reload may start over. */
+/** The doctor's last answer, which the band shows until the next: bookkeeping a reload may start over. */
 let found: Problem[] = []
-let seenAt: Record<string, number> = {}
 
 /**
  * The doctor's runs asked for, and the newest whose answer the band shows: an older answer that lands after a newer one
@@ -1622,7 +1617,6 @@ async function loadProblems({ spawn, root, now, after, buildValue, problemsValue
 }
 
 async function readProblems({ spawn, root, now, after, buildValue, problemsValue, sessionId }: AnswerReach & Pick<Reach, 'sessionId'>, generation: number): Promise<void> {
-  const at = await now()
   // Named, the session is where the CLI records the mod as loaded, before its checks run.
   const session = await quietly(() => sessionId())
   const answered = await answerInBackground({ spawn, root, now, after, buildValue, problemsValue }, ['doctor', '--problems', '--json', ...(session ? ['--session', session] : [])])
@@ -1632,33 +1626,27 @@ async function readProblems({ spawn, root, now, after, buildValue, problemsValue
     if (!retriedRead) (retriedRead = true), (doctorOnNextPrompt = true)
     return
   }
-  await applyNewestProblems({ now, after, problemsValue }, generation, problemsOf(answered), at)
+  await applyNewestProblems({ problemsValue }, generation, problemsOf(answered))
 }
 
 /** Shows the problems one doctor run found, unless a run asked for later has already shown its own. */
-async function applyNewestProblems({ now, after, problemsValue }: Pick<Reach, 'now' | 'after' | 'problemsValue'>, generation: number, problems: Problem[], at?: number): Promise<void> {
+async function applyNewestProblems({ problemsValue }: Pick<Reach, 'problemsValue'>, generation: number, problems: Problem[]): Promise<void> {
   if (generation < problemsShown) return
   problemsShown = generation
-  await applyProblems({ now, after, problemsValue }, problems, at)
+  await applyProblems({ problemsValue }, problems)
 }
 
-/** The doctor's problems, as one of its runs found them, on the band. */
-async function applyProblems({ now, after, problemsValue }: Pick<Reach, 'now' | 'after' | 'problemsValue'>, problems: Problem[], at?: number): Promise<void> {
-  const when = at ?? (await now())
+/**
+ * The doctor's problems, as one of its runs found them, on the band. Each names its fix, so each stays until a later run
+ * finds it fixed (docs/findings.md, *How long a doctor's warning stays*).
+ */
+async function applyProblems({ problemsValue }: Pick<Reach, 'problemsValue'>, problems: Problem[]): Promise<void> {
   found = problems
-  seenAt = noticed(found, seenAt, when)
-  await showVisibleProblems({ now, problemsValue })
-  // New warnings were all found now, so one redraw ends their time together.
-  if (found.some(problem => problem.status === 'warn' && seenAt[problem.id] === when)) {
-    await quietly(() => after(WARNING_FOR_MS + 1, () => void quietly(() => showVisibleProblems({ now, problemsValue }))))
-  }
+  await showVisibleProblems({ problemsValue })
 }
 
-async function showVisibleProblems({ now, problemsValue }: Pick<Reach, 'now' | 'problemsValue'>): Promise<void> {
-  const at = await now()
-  // A failed read shows as a warning does, for its first few minutes, and goes once it answers.
-  failedReads.expire(at)
-  await updateValue(problemsValue, problemsState.initial, () => mostSerious([...visible(found, seenAt, at), ...failedReads.shown(at)]))
+async function showVisibleProblems({ problemsValue }: Pick<Reach, 'problemsValue'>): Promise<void> {
+  await updateValue(problemsValue, problemsState.initial, () => mostSerious([...found, ...failedReads.shown()]))
 }
 
 /** Looking at the failures, or closing them, takes the failed run off the band. */

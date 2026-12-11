@@ -91,14 +91,20 @@ test('a failing check found after a failed run shows on its own line, and the ru
 
 // MARK: Keeping the band current
 
-test('a warning leaves the band two minutes after it first shows, with nothing else happening', async ($, on) => {
-  const { clock } = sessionWith(on, [PIN])
+/** Every warning on the band names its fix, so it stays, as a failure does, until the doctor, run again, finds it fixed. */
+test('a warning stays on the band through prompts and time until the doctor finds it fixed', async ($, on) => {
+  const problems = [PIN]
+  const { clock } = sessionWith(on, problems)
   await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
   await clock.settle()
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  await clock.advance(119_000)
+  await clock.advance(2 * 60 * 60_000)
+  await submitPrompt($, 'go on')
+  await clock.settle()
   expect(await ui.find({ type: 'Text', text: '⚠' })).toBeDefined()
-  await clock.advance(2_000)
+  problems.splice(0)
+  await runCommand($, 'xcrew', 'doctor')
+  await clock.settle()
   expect(await ui.find({ type: 'Text', text: '⚠' })).toBeUndefined()
   await ui.unmount()
 })
@@ -143,7 +149,7 @@ test('a prompt never runs the doctor again', async ($, on) => {
   expect(doctorRuns()).toBe(1)
 })
 
-test('a warning found later shows for its own two minutes', async ($, on) => {
+test('a warning found later joins the ones still standing', async ($, on) => {
   const problems = [PIN]
   const { clock } = sessionWith(on, problems)
   await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
@@ -154,8 +160,8 @@ test('a warning found later shows for its own two minutes', async ($, on) => {
   await runCommand($, 'xcrew', 'doctor')
   await clock.settle()
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /unsigned agents/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /pins Xcode 26.4/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /pins Xcode 26.4/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^\(\+1 more\)$/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -333,7 +339,7 @@ test('a first doctor read that failed is tried once more, on the next prompt, an
 
 // MARK: The restart a changed config needs
 
-test('a config MobileBuildMCP hasn\'t loaded outranks a failure, and stays past two minutes', async ($, on) => {
+test('a config MobileBuildMCP hasn\'t loaded outranks a failure, and stays', async ($, on) => {
   const { clock } = sessionWith(on, [NOT_APPROVED, STALE])
   await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
   await clock.settle()
@@ -356,7 +362,7 @@ test('a failing check comes before rules from an earlier xcrew, which never hide
   await ui.unmount()
 })
 
-test('rules from an earlier xcrew stay past two minutes, and come before a warning', async ($, on) => {
+test('rules from an earlier xcrew stay, and come before a warning', async ($, on) => {
   const { clock } = sessionWith(on, [PIN, OLD_RULES])
   await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
   await clock.settle()
