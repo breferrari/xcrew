@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The session briefing says how to run tests and launch the app in another language and region: `-testLanguage` and `-testRegion` in `test_sim`'s `extraArgs`, `-AppleLanguages` and `-AppleLocale` in `launch_app_sim`'s `launchArgs`.
 - A test run's coverage note names the modules its coverage holds nothing of, as in "this test run's coverage holds nothing of Core, where 1 changed file is", where it said only that the changed files aren't in the run's coverage.
 - Type `/xcrew affected`, or any other xcrew command after `/xcrew`, where you typed `!xcrew affected`: the plugin's launcher moved out of the `bin/` folder, which claude.ai refuses in a plugin, so `xcrew` is no longer on the `PATH`. Claude runs the CLI by its full path, which xcrew's notes and the session briefing now name.
 - A failed build or test run moved to the background, whose result xcrew shortens or unfolds, comes back with "Task failed:" on the run's first line, such as `Task failed: 🧪 Test`, not on a line of its own above it.

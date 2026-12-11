@@ -309,6 +309,14 @@ import XcrewTestSupport
         }
     }
 
+    /// The routing rules say how a test run and an app launch take another language and region, through the arguments
+    /// MobileBuildMCP passes on: `test_sim`'s `extraArgs` to `xcodebuild`, `launch_app_sim`'s `launchArgs` to the app.
+    @Test func routingNamesHowToRunInAnotherLanguageAndRegion() throws {
+        let routing = try text("context/routing.md")
+        #expect(routing.contains("`\"-testLanguage\", \"de\", \"-testRegion\", \"DE\"` in `test_sim`'s `extraArgs`"))
+        #expect(routing.contains("`\"-AppleLanguages\", \"(de)\", \"-AppleLocale\", \"de_DE\"` in `launch_app_sim`'s `launchArgs`"))
+    }
+
     /// The routing rules guard DerivedData, deleted only when the person asks, and a harm guard holds anything else of the
     /// person's alike. A text that hands Claude a command deleting a folder of theirs or stopping a process that may be
     /// their build says it's theirs to agree to, right before the command, which ends the text so nothing of the
