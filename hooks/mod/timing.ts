@@ -71,7 +71,11 @@ export function keepsScope(key: string, runs: unknown, failed: unknown, updated:
 /** Whether a tool has written a log before: those say they're preparing until this run's appears; `clean` writes none. */
 export const logsKey = (tool: string) => `logs.${tool}`
 export const PREPARING = 'preparing'
-/** Runs at least this long also send a notification. */
+/**
+ * Runs at least this long also send a notification. It matches Claude Code's own wait before its idle notification, which
+ * measures idle time after a reply, not a run's length: an alignment, not a measurement (docs/findings.md, *Chosen
+ * values*).
+ */
 export const LONG_RUN_MS = 60_000
 
 /** Bookkeeping is best-effort: a clock, store or display failure must never fail a build. */
