@@ -59,7 +59,7 @@ struct ProjectConfigCheck: Check {
             return .warn("the config Xcrew wrote has other tool groups than setup writes now: /xcrew:setup rewrites it" + force)
         }
         if yaml.contains("incrementalBuildsEnabled: true") {
-            return .warn("incremental builds are on; they were slower in testing and write a Makefile into the project")
+            return .warn("incremental builds are on; they were slower in testing and write a Makefile into the project").offThePrompt()
         }
         return .pass(".mobilebuildmcp/config.yaml")
     }
