@@ -497,5 +497,30 @@ test('two runs ending together on another Xcode build both keep their time', asy
   await start($, clock)
   await Promise.all([callTool($, 'mcp__xcode__BuildProject'), callTool($, 'mcp__xcode__BuildProject')])
   await clock.settle()
+  expect(asked).toBe(2)
   expect(store.get(historyKey(scopeKey('/work/App', 'BuildProject')))).toEqual([30_000, 30_000])
+  expect(store.get(xcodeKey(scopeKey('/work/App', 'BuildProject')))).toBe('27C60')
+})
+
+/** A run's times were taken under the build its scope held when it began: one ending after another run stored the new build still compares with none. */
+test('a run that began before its scope moved to a new Xcode build shows no usual time', async ($, on) => {
+  const key = scopeKey('/work/App', 'BuildProject')
+  let firstWrote: () => void = () => {}
+  const wrote = new Promise<void>(resolve => { firstWrote = resolve })
+  let asked = 0
+  const overlapped = async () => {
+    asked += 1
+    if (asked === 2) await wrote
+    return []
+  }
+  const { toasts, clock, store } = session(on, { overlapped, took: [30_000, 30_000], reports: [{ ok: true, xcodeBuild: '27C60' }, { ok: true, xcodeBuild: '27C60' }], stored: { [historyKey(key)]: [60_000], [xcodeKey(key)]: '27C52', [updatedKey(key)]: NOW } })
+  await start($, clock)
+  const both = Promise.all([callTool($, 'mcp__xcode__BuildProject'), callTool($, 'mcp__xcode__BuildProject')])
+  for (let tries = 0; tries < 200 && store.get(xcodeKey(key)) !== '27C60'; tries += 1) await clock.settle()
+  firstWrote()
+  await both
+  await clock.settle()
+  expect(store.get(xcodeKey(key))).toBe('27C60')
+  expect(toasts.filter(toast => toast.includes('usual'))).toEqual([])
+  expect(store.get(historyKey(key))).toEqual([30_000, 30_000])
 })

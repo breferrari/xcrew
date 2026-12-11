@@ -398,7 +398,7 @@ export const register: Register = on => {
     }
 
     const started = await quietly(() => $.clock.now())
-    const { passed: estimated, failed: estimatedFailed } = await step('earlierRuns', () => earlierRuns(reach, estimate, started))
+    const { passed: estimated, failed: estimatedFailed, xcode: estimatedXcode } = await step('earlierRuns', () => earlierRuns(reach, estimate, started))
     const usual = estimated.length > 0 ? usualOf(estimated) : undefined
     const usesBand = drawsBand((await step('surfaces', () => quietly(() => $.session.surfaces()))) ?? [])
     // While this run goes, the other worktrees' runs are read too, so the line under it stays current.
@@ -521,8 +521,8 @@ export const register: Register = on => {
     // its real end comes later, as a task notification (`UserMessage` below).
     // The runs before this one are its own scheme's, read again when its log named another than the one worked out; a run
     // whose log named none is measured against the usual time it was shown with.
-    const { passed: earlier, failed: earlierFailed } = key === undefined || key === estimate ? { passed: estimated, failed: estimatedFailed } : await earlierRuns(reach, key, started)
-    const run: Ending = { tool: name, scope, ...(key === undefined ? {} : { key }), startedAt: started, earlierFailed, server: parsed.server, kind, earlier, usesBand, fullSuite: isFullSuiteRun(parsed, input), allOfScope: runsAllOfScope(parsed, input), ...(e.tool_use_id ? { toolUseId: e.tool_use_id } : {}), ...(by === undefined ? {} : { by }) }
+    const { passed: earlier, failed: earlierFailed, xcode: earlierXcode } = key === undefined || key === estimate ? { passed: estimated, failed: estimatedFailed, xcode: estimatedXcode } : await earlierRuns(reach, key, started)
+    const run: Ending = { tool: name, scope, ...(key === undefined ? {} : { key }), startedAt: started, earlierFailed, ...(earlierXcode === undefined ? {} : { earlierXcode }), server: parsed.server, kind, earlier, usesBand, fullSuite: isFullSuiteRun(parsed, input), allOfScope: runsAllOfScope(parsed, input), ...(e.tool_use_id ? { toolUseId: e.tool_use_id } : {}), ...(by === undefined ? {} : { by }) }
     if (outcome.isUnread && buildsProject(parsed)) {
       if (outcome.backgroundTask) {
         // A run whose log is followed stays on the band, going, until its log or its notification ends it.
@@ -921,7 +921,7 @@ export const register: Register = on => {
 }
 
 /** A finished build, test or run call, as its ending is recorded. */
-type Ending = { tool: string; scope: string; key?: string; startedAt: number; earlierFailed: readonly number[]; server: string; kind: ToolKind; earlier: readonly number[]; usesBand: boolean; fullSuite: boolean; allOfScope: boolean; toolUseId?: string; by?: string }
+type Ending = { tool: string; scope: string; key?: string; startedAt: number; earlierFailed: readonly number[]; earlierXcode?: string; server: string; kind: ToolKind; earlier: readonly number[]; usesBand: boolean; fullSuite: boolean; allOfScope: boolean; toolUseId?: string; by?: string }
 
 /** A call moved to the background, as its notification's reading needs it: once read, whether its result was. */
 type Backgrounded = Ending & { repeated: boolean; launches: boolean; log?: string; taken?: Promise<boolean>; keyFor?: (scheme: string) => { scope: string; key: string }; stop?: () => void }
@@ -975,24 +975,20 @@ async function endAfterResult({ spawn, root, now, after, buildValue, problemsVal
   const key = run.key
   // The run went from the call's start for `elapsed`: the server's own duration where it gives one, else until the call
   // answered, or for a call moved to the background, until its notification.
-  // A run on another build of Xcode than the scope's last timed another toolchain: the scope's times start afresh with it.
-  const [answer, before] = await Promise.all([
-    key === undefined ? undefined : answerInBackground({ spawn, root, now, after, buildValue, problemsValue }, ['runs', '--overlapped', '--since', String(run.startedAt), '--until', String(run.startedAt + elapsed)]),
-    key === undefined || xcodeBuild === undefined ? undefined : quietly(() => getStored(xcodeKey(key))),
-  ])
+  const answer = key === undefined ? undefined : await answerInBackground({ spawn, root, now, after, buildValue, problemsValue }, ['runs', '--overlapped', '--since', String(run.startedAt), '--until', String(run.startedAt + elapsed)])
   const overlapped = key !== undefined && overlappedOf(answer).length > 0
-  const isOtherBuild = (stored: unknown) => xcodeBuild !== undefined && typeof stored === 'string' && stored !== xcodeBuild
-  const rebuilt = isOtherBuild(before)
-  await quietly(() => show(overlapped || rebuilt))
+  // A run on another build of Xcode than the scope's times were taken under timed another toolchain: it compares with none
+  // of them, and the scope's times start afresh with it.
+  const isOtherBuild = (stored: string | undefined) => xcodeBuild !== undefined && stored !== undefined && stored !== xcodeBuild
+  await quietly(() => show(overlapped || isOtherBuild(run.earlierXcode)))
   if (key === undefined || overlapped) return
   // Another run of the scope may have ended while this one's check was out: the history is read again just before it's
   // written, one write a scope at a time, so neither run's time is lost.
   const write = (durationWrites.get(key) ?? Promise.resolve()).then(async () => {
     // A failed run's time is kept apart: one that fails early would pull the usual time down. A scope gone stale since
     // the run began starts over whichever way the run ended.
-    // The build is read again here too: a run that ended alongside on the same new build may have started afresh already.
-    const startsAfresh = xcodeBuild !== undefined && isOtherBuild(await quietly(() => getStored(xcodeKey(key))))
-    const { passed, failed } = startsAfresh ? { passed: [], failed: [] } : await earlierRuns({ getStored }, key, run.startedAt)
+    const stored = await earlierRuns({ getStored }, key, run.startedAt)
+    const { passed, failed } = isOtherBuild(stored.xcode) ? { passed: [], failed: [] } : stored
     const add = (runs: readonly number[]) => [...runs, elapsed].slice(-HISTORY)
     await quietly(() => setStored(historyKey(key), ok ? add(passed) : [...passed]))
     await quietly(() => setStored(failedKey(key), ok ? [...failed] : add(failed)))
@@ -1031,8 +1027,8 @@ async function readTask({ spawn, root, now, after, buildValue, problemsValue, ge
   // A run going meanwhile keeps the band: this one ended earlier, in the background. This one, still followed there, isn't another.
   const usesBand = call.usesBand && !(await anotherRunGoing({ runValue }, call.startedAt))
   // The runs that ended meanwhile count among the earlier ones; the server's time leaves out the wait for the notification.
-  const { passed: earlier, failed: earlierFailed } = await earlierRuns({ getStored }, call.key, ended)
-  const loop = await recordEnding({ spawn, root, now, after, buildValue, problemsValue, getStored, setStored, storedKeys, dropStored, cwd, runValue, loopValue, failuresValue, rowValue, notify, toast, closePane }, { ...call, usesBand, earlier, earlierFailed }, outcome, true, ended, outcome.durationMs ?? ended - call.startedAt)
+  const { passed: earlier, failed: earlierFailed, xcode: earlierXcode } = await earlierRuns({ getStored }, call.key, ended)
+  const loop = await recordEnding({ spawn, root, now, after, buildValue, problemsValue, getStored, setStored, storedKeys, dropStored, cwd, runValue, loopValue, failuresValue, rowValue, notify, toast, closePane }, { ...call, usesBand, earlier, earlierFailed, ...(earlierXcode === undefined ? {} : { earlierXcode }) }, outcome, true, ended, outcome.durationMs ?? ended - call.startedAt)
   // Given only once it reaches Claude: a note dropped above isn't counted as read.
   const notes = withConcurrencyOnce(outcome, call.scope, concurrencyGiven).notes
   return { ...(outcome.result === undefined ? {} : { result: outcome.result }), notes: [...notes, ...(loop ? [loop] : [])] }
@@ -1465,12 +1461,13 @@ async function readXcodeStart({ spawn, root, now, after, buildValue, problemsVal
 }
 
 /** A scope's passing and failed runs before this one, read when it began: none once no run has updated it for weeks. */
-async function earlierRuns({ getStored }: Pick<Reach, 'getStored'>, key: string | undefined, now: number | undefined): Promise<{ passed: number[]; failed: number[] }> {
+async function earlierRuns({ getStored }: Pick<Reach, 'getStored'>, key: string | undefined, now: number | undefined): Promise<{ passed: number[]; failed: number[]; xcode?: string }> {
   if (key === undefined) return { passed: [], failed: [] }
-  const [passed, failed, updated] = await Promise.all([historyKey, failedKey, updatedKey].map(name => quietly(() => getStored(name(key)))))
+  const [passed, failed, updated, xcode] = await Promise.all([historyKey, failedKey, updatedKey, xcodeKey].map(name => quietly(() => getStored(name(key)))))
+  const build = typeof xcode === 'string' ? { xcode } : {}
   // Runs from weeks ago say nothing about this one: they don't count, and this run starts the line afresh.
-  if (now !== undefined && isStale(updated, now)) return { passed: [], failed: [] }
-  return { passed: Array.isArray(passed) ? (passed as number[]) : [], failed: Array.isArray(failed) ? (failed as number[]) : [] }
+  if (now !== undefined && isStale(updated, now)) return { passed: [], failed: [], ...build }
+  return { passed: Array.isArray(passed) ? (passed as number[]) : [], failed: Array.isArray(failed) ? (failed as number[]) : [], ...build }
 }
 
 /** Drops a scope's keys, its durations first: should a later delete fail, nothing is left to count or to be dated afresh. */

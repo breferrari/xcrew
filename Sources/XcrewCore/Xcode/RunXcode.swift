@@ -1,6 +1,6 @@
 import Foundation
 
-/// Which Xcode a run used, by its build: an Xcode update keeps the app's path and changes its build.
+/// Which Xcode a run used, by its build: an Xcode updated in place keeps the app's path and changes its build.
 enum RunXcode {
     static let developer = "/Contents/Developer"
     static let developerBytes = Array((".app" + developer).utf8)
