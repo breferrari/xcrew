@@ -278,7 +278,11 @@ import XcrewTestSupport
     /// One scope spelled through the project's two roots, as a symlinked temporary folder gives, is one scope to the
     /// reader, and one group.
     @Test func aScopeSpelledThroughEitherRootIsOneGroup() async throws {
-        let project = Project.temporary()
+        let real = Project.temporary()
+        let link = FileManager.default.temporaryDirectory.appending(path: "xcrew-tests-link-\(UUID().uuidString)")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real.root)
+        defer { try? FileManager.default.removeItem(at: link) }
+        let project = Project(root: link)
         try #require(project.root.path != project.canonicalRoot)
         let (plain, canonical) = ("test_plan · \(project.root.path)/App.xctestplan", "test_plan · \(project.canonicalRoot)/App.xctestplan")
         let text = try #require(await Self.pack(try Self.input([
@@ -293,6 +297,25 @@ import XcrewTestSupport
               - `A/test2` ("failed"). \(Self.unknown)
               - `A/test3` ("failed"). \(Self.unknown)
             """)
+    }
+
+    /// Two plans of one name in different folders outside the project are two scopes, though the block names each by
+    /// its file.
+    @Test func scopesThatOnlyScrubAlikeStayApart() async throws {
+        let (a, b) = ("test_plan · /opt/a/Shared.xctestplan", "test_plan · /opt/b/Shared.xctestplan")
+        let text = try #require(await Self.pack(try Self.input([Self.entry("A/test1", redIn: a, greenIn: b), Self.entry("A/test2", redIn: a, greenIn: a)])))
+        #expect(text.block == """
+            ## Evidence
+
+            Tests this branch took from red to green:
+            - `A/test1`: failed in `test_plan · Shared.xctestplan` ("failed"), then passed in `test_plan · Shared.xctestplan`. \(Self.unknown)
+            - `A/test2`: failed in `test_plan · Shared.xctestplan` ("failed"), then passed in `test_plan · Shared.xctestplan`. \(Self.unknown)
+            """)
+    }
+
+    /// A root inside another, as `/var/x` in `/private/var/x`, never cuts the longer one, in whichever order they come.
+    @Test func theLongerRootIsScrubbedFirst() {
+        #expect(EvidencePack.scrubbed("see /var/x/A.swift and /private/var/x/B.swift", roots: ["/var/x", "/private/var/x"]) == "see A.swift and B.swift")
     }
 
     /// A scope a group shares is scrubbed as every other text in the block.

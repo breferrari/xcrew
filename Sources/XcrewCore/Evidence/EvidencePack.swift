@@ -27,10 +27,11 @@ public enum EvidencePack {
         if !greened.isEmpty {
             let looked = await imagesOf(greened.map(\.0), open: open, keptIn: images)
             var rows: [Row] = []
+            let (canonical, root) = (project.canonicalRoot + "/", project.root.path + "/")
+            let spelled = { (scope: String) in canonical == root ? scope : scope.replacingOccurrences(of: canonical, with: root) }
             for ((entry, green), found) in zip(greened, looked) {
                 let flaky = entry.flaky.flatMap { flaky in flaky.needed.map { " Flaky: it failed \(flaky.failed) of \(flaky.runs) runs, then passed \(flaky.passes ?? 0) in a row in repeated runs, of \($0) needed." } } ?? ""
-                let roots = [project.root.path, project.canonicalRoot]
-                rows.append(Row(entry: entry, red: scrubbed(entry.red.scope, roots: roots), green: scrubbed(green.scope, roots: roots), said: "\(found.said)\(flaky)"))
+                rows.append(Row(entry: entry, red: spelled(entry.red.scope), green: spelled(green.scope), said: "\(found.said)\(flaky)"))
                 if let paths = found.paths { attach += ["- `\(entry.test)`, \(found.label.lowercased()):"] + paths.map { "  \($0)" } }
             }
             var lines = ["Tests this branch took from red to green:"]
@@ -151,8 +152,8 @@ public enum EvidencePack {
         modifiedIfKnown(url) ?? .distantPast
     }
 
-    /// A red-to-green test, the scopes it failed and passed in as the block names them, and what its line says after its
-    /// message.
+    /// A red-to-green test, the scopes it failed and passed in, each spelled through the project's one root, and what its
+    /// line says after its message.
     struct Row {
         let entry: EvidenceInput.Entry
         let red: String
