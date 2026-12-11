@@ -10,7 +10,7 @@ import { replays } from './replays'
 const BAND = {
   plugin: 'xcrew',
   component: 'AbovePrompt',
-  props: { hasSurvey: false, isWorking: true, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 10 }, view: {} },
+  props: { hasSurvey: false, isCollapsed: false, isWorking: true, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 10 }, view: {} },
 } as const
 
 /** A terminal session: the band draws there, so the status line isn't needed. */

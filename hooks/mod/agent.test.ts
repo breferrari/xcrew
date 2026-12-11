@@ -6,7 +6,7 @@ import { callTool, stubCli } from './testing'
 const BAND = {
   plugin: 'xcrew',
   component: 'AbovePrompt',
-  props: { hasSurvey: false, isWorking: true, maxRows: 10, bodyColumns: 120, scroll: { offset: 0, bodyRows: 10 }, view: {} },
+  props: { hasSurvey: false, isCollapsed: false, isWorking: true, maxRows: 10, bodyColumns: 120, scroll: { offset: 0, bodyRows: 10 }, view: {} },
 } as const
 const TEST_SIM = 'mcp__MobileBuildMCP__test_sim'
 
@@ -29,7 +29,7 @@ function session($: Engine, on: On, agents: { id: string; description: string }[
   on('ui.render', ($, e) => $.ui.resolve(e).Text({ children: ['the result Claude read'] }))
   on('agent.list', () => {
     if (agents instanceof Error) throw agents
-    return { value: agents.map(agent => ({ ...agent, type: 'general-purpose', status: 'running' as const })) }
+    return { value: agents.map(agent => ({ ...agent, type: 'general-purpose', status: 'running' as const, kind: 'local_agent' as const, taskStatus: 'running' as const, label: agent.description, startTime: 0, cwd: '/', tokenCount: 0, tokenSamples: [], hasRow: true })) }
   })
   stubCli(on, { reports: [{ ok: true, detail: '3 passed' }] })
   let band = ''

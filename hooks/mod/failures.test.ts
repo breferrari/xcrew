@@ -135,7 +135,7 @@ test('/xcrew close closes the pane from the prompt, where its mark can\'t be cli
 const BAND = {
   plugin: 'xcrew',
   component: 'AbovePrompt',
-  props: { hasSurvey: false, isWorking: true, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 10 }, view: {} },
+  props: { hasSurvey: false, isCollapsed: false, isWorking: true, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 10 }, view: {} },
 } as const
 
 /** The band's line as it reads, after the calls made so far. */

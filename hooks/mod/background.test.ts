@@ -284,7 +284,7 @@ test('a notification that arrives while another run is going leaves that run on 
   const running = callTool($, TEST, { tool_use_id: 'toolu_live' })
   await clock.settle()
   await notificationRow($, clock, { id: TASK, status: 'completed' }, 'terminal')
-  const band = await $.ui.mount({ plugin: 'xcrew', component: 'AbovePrompt', surface: 'terminal', props: { hasSurvey: false, isWorking: true, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 10 }, view: {} } } as never)
+  const band = await $.ui.mount({ plugin: 'xcrew', component: 'AbovePrompt', surface: 'terminal', props: { hasSurvey: false, isCollapsed: false, isWorking: true, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 10 }, view: {} } } as never)
   expect(await band.find({ type: 'Text', text: /^test_sim/ })).toBeDefined()
   expect(await band.find({ type: 'Text', text: /ended in the background/ })).toBeUndefined()
   await band.unmount()
@@ -295,10 +295,10 @@ test('a notification that arrives while another run is going leaves that run on 
 /** A subagent's run moved to the background keeps saying which subagent started it, once its notification is read. */
 test("a backgrounded subagent's run keeps its label on the band's outcome", async ($, on) => {
   const { clock } = session(on, { surface: 'terminal', reports: [{ ok: true, detail: '5 passed' }] })
-  on('agent.list', () => ({ value: [{ id: 'a1', description: 'Fix login tests', type: 'general-purpose', status: 'running' as const }] }))
+  on('agent.list', () => ({ value: [{ id: 'a1', description: 'Fix login tests', type: 'general-purpose', status: 'running' as const, kind: 'local_agent' as const, taskStatus: 'running' as const, label: 'Fix login tests', startTime: 0, cwd: '/', tokenCount: 0, tokenSamples: [], hasRow: true }] }))
   await callTool($, TEST, { agentId: 'a1' })
   await notify($, clock, notificationText("the server's result"))
-  const band = await $.ui.mount({ plugin: 'xcrew', component: 'AbovePrompt', surface: 'terminal', props: { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 120, scroll: { offset: 0, bodyRows: 10 }, view: {} } } as never)
+  const band = await $.ui.mount({ plugin: 'xcrew', component: 'AbovePrompt', surface: 'terminal', props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 120, scroll: { offset: 0, bodyRows: 10 }, view: {} } } as never)
   const text = (await band.findAll({ type: 'Text' })).map(found => found.text).join('')
   await band.unmount()
   expect(text).toContain('5 passed')
@@ -329,7 +329,7 @@ const BAND = {
   plugin: 'xcrew',
   component: 'AbovePrompt',
   surface: 'terminal',
-  props: { hasSurvey: false, isWorking: true, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 10 }, view: {} },
+  props: { hasSurvey: false, isCollapsed: false, isWorking: true, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 10 }, view: {} },
 } as const
 
 /** Whether the band, as drawn now, shows a text matching `text`. */
