@@ -41,7 +41,7 @@ struct TestbedLookTests {
     /// the folder it kept screens in, gone by the time this returns.
     static func report(_ test: TestID?) async throws -> (text: String, images: URL) {
         try await inFolder { root in
-            (await Look.report(bundle: try bundle("xcodebuild", root: root), named: test?.shown, keptIn: root.appending(path: "images"), now: Date()), root.appending(path: "images"))
+            (await Look.report(bundle: try bundle("xcodebuild", root: root), named: test?.shown, keptIn: root.appending(path: "images"), now: Date(), cli: .bare), root.appending(path: "images"))
         }
     }
 
@@ -49,7 +49,7 @@ struct TestbedLookTests {
     @Test(.enabled(if: Testbed.isCheckedOut, "no test bed"))
     func lookRecordsItsRunsSize() async throws {
         try await Self.inFolder { root in
-            _ = await Look.report(bundle: try Self.bundle("xcodebuild", root: root), named: nil, keptIn: root.appending(path: "images"), now: Date())
+            _ = await Look.report(bundle: try Self.bundle("xcodebuild", root: root), named: nil, keptIn: root.appending(path: "images"), now: Date(), cli: .bare)
             let runs = try FileManager.default.contentsOfDirectory(at: root.appending(path: "images"), includingPropertiesForKeys: nil)
             #expect(!runs.isEmpty)
             for run in runs {

@@ -355,7 +355,7 @@ import XcrewTestSupport
     func toldWhole() throws -> [String] {
         let loop = try #require(try text("hooks/mod/loop.ts").firstMatch(of: /export function loopNote[\s\S]*?\n}/)).output
         let setupFact = try #require(try text("hooks/mod/form.ts").firstMatch(of: /export const SETUP_FACT = '([^']*)'/)?.1)
-        let concurrencyNote = try #require(ConcurrencyReport(count: 12, modules: [.init(name: "Kit", count: 8), .init(name: "Feature", count: 4)]).summary?.note)
+        let concurrencyNote = try #require(ConcurrencyReport(count: 12, modules: [.init(name: "Kit", count: 8), .init(name: "Feature", count: 4)]).summary(.bare)?.note)
         let appScheme = AppScheme(name: "App", resetsOnRegenerate: true)
         // Built in typed parts: one literal of every note overruns the oldest toolchain's type-checker.
         let briefing: [String] = [
@@ -379,7 +379,7 @@ import XcrewTestSupport
             FlakyMark.neededMeaning,
             FailureNotes.noCrashLog,
             FailureNotes.noCrashLogAlone,
-            FailureNotes.lookLine(TestID(suite: "Suite", name: "test"), bundle: "/b.xcresult"),
+            FailureNotes.lookLine(TestID(suite: "Suite", name: "test"), bundle: "/b.xcresult", cli: .bare),
             Look.appsOnly,
             OutsideScheme.note(targets: ["CoreTests"], scheme: "Feature", other: "Core"),
             OutsideScheme.note(targets: ["CoreTests", "KitTests"], scheme: nil, other: nil),
@@ -561,16 +561,16 @@ import XcrewTestSupport
     @Test func theFailureNotesPointToLookByItsNames() throws {
         let tool = try text("hooks/mod/look.ts")
         let name = try #require(tool.firstMatch(of: /export const LOOK_TOOL = \{\n  name: '(\w+)'/)?.1)
-        let line = FailureNotes.lookLine(TestID(suite: "Suite", name: "test"), bundle: "/runs/Run.xcresult")
+        let line = FailureNotes.lookLine(TestID(suite: "Suite", name: "test"), bundle: "/runs/Run.xcresult", cli: .bare)
         #expect(line.contains("`\(name)` tool"))
         #expect(line.contains("`xcrew \(LookCommand().name) Suite/test --bundle /runs/Run.xcresult`"))
         // The look tool's description names a nested suite's test as look's own lines do.
         #expect(tool.contains("names it, \(TestID(xcresultID: "Outer/Inner/test()").lookName).\""))
-        #expect(Look.noRecording(in: "Run.xcresult", bundle: "/runs/Run.xcresult").contains("`xcrew \(LookCommand().name) <Suite/test> --bundle /runs/Run.xcresult`"))
-        #expect(FailureNotes.lookLine(TestID(xcresultID: "Outer/Inner/testX()"), bundle: "/b.xcresult").contains("`xcrew look 'Outer/Inner/testX()' --bundle /b.xcresult`"))
-        #expect(FailureNotes.lookLine(TestID(xcresultID: "Outer/Inner/sizes(value:)"), bundle: "/b.xcresult").contains("`xcrew look 'Outer/Inner/sizes(value:)' --bundle /b.xcresult`"))
-        #expect(FailureNotes.lookLine(TestID(suite: "Suite", name: "it's red"), bundle: "/b.xcresult").contains("`xcrew look 'Suite/it'\\''s red' --bundle /b.xcresult`"))
-        #expect(FailureNotes.lookLine(TestID(suite: "Suite", name: "test"), bundle: "/My App/Run.xcresult").contains("`xcrew look Suite/test --bundle '/My App/Run.xcresult'`"))
+        #expect(Look.noRecording(in: "Run.xcresult", bundle: "/runs/Run.xcresult", cli: .bare).contains("`xcrew \(LookCommand().name) <Suite/test> --bundle /runs/Run.xcresult`"))
+        #expect(FailureNotes.lookLine(TestID(xcresultID: "Outer/Inner/testX()"), bundle: "/b.xcresult", cli: .bare).contains("`xcrew look 'Outer/Inner/testX()' --bundle /b.xcresult`"))
+        #expect(FailureNotes.lookLine(TestID(xcresultID: "Outer/Inner/sizes(value:)"), bundle: "/b.xcresult", cli: .bare).contains("`xcrew look 'Outer/Inner/sizes(value:)' --bundle /b.xcresult`"))
+        #expect(FailureNotes.lookLine(TestID(suite: "Suite", name: "it's red"), bundle: "/b.xcresult", cli: .bare).contains("`xcrew look 'Suite/it'\\''s red' --bundle /b.xcresult`"))
+        #expect(FailureNotes.lookLine(TestID(suite: "Suite", name: "test"), bundle: "/My App/Run.xcresult", cli: .bare).contains("`xcrew look Suite/test --bundle '/My App/Run.xcresult'`"))
     }
 
     /// The routing rules tell Claude how to repeat a test, with the flag the mod recognises a repeated run by, and none

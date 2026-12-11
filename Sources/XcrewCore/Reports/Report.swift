@@ -331,7 +331,7 @@ public struct Report: Sendable, Equatable {
             // many concurrency ones, so its log isn't read.
             guard read.server == .mobileBuildMCP, let project, warningCount + read.reportedErrors.count >= ConcurrencyReport.noteAt,
                   let buildLog else { return nil }
-            return try? await ConcurrencyReport.read(log: URL(fileURLWithPath: buildLog), project: project, machine: machine, readsChanges: false).summary
+            return try? await ConcurrencyReport.read(log: URL(fileURLWithPath: buildLog), project: project, machine: machine, readsChanges: false).summary(CLICommand(on: machine))
         }()
         var final = read
         var edited = false
@@ -381,7 +381,7 @@ public struct Report: Sendable, Equatable {
             if bundle != nil, text.isTestRun, !final.summary.ok {
                 if let placed = await failingRun().placing(in: text) { (text, changed) = (placed, true) }
             }
-            if let bundle, text.isTestRun, let pending = await FailureNotes.lookingUp(text, from: bundle, keepingImagesIn: (machine.cacheFolder.appending(path: "images"), machine.now()), repetitions: repetitions, bundleIDs: failing?.resolutions ?? [:], crashCases: failing?.lookup.crashCases ?? [:], labels: failing?.labels ?? [:]),
+            if let bundle, text.isTestRun, let pending = await FailureNotes.lookingUp(text, from: bundle, keepingImagesIn: (machine.cacheFolder.appending(path: "images"), machine.now()), repetitions: repetitions, bundleIDs: failing?.resolutions ?? [:], crashCases: failing?.lookup.crashCases ?? [:], labels: failing?.labels ?? [:], cli: CLICommand(on: machine)),
                let annotated = pending.adding(skips: pending.readsSkips ? ResultBundle.skippedTests(listing: await testList()) : []) {
                 (final, edited, images) = (ToolOutput(annotated.text, isError: output.isError), true, annotated.images)
             } else if changed {
@@ -390,7 +390,7 @@ public struct Report: Sendable, Equatable {
         }
         var summary = bundleCounts.map { $0.summary(succeeded: final.summary.ok) } ?? final.summary
 
-        var notes = ToolErrorNotes.notes(for: output)
+        var notes = ToolErrorNotes.notes(for: output, cli: CLICommand(on: machine))
         let runScheme = { buildLog.flatMap { RunLog.scheme(ofLogAt: URL(fileURLWithPath: $0)) } }
         // Xcode refused the run's filter: that, not an empty filter or plan, is why none ran.
         let refused = isTest && read.server == .mobileBuildMCP ? OutsideScheme.targets(in: read.text) : []

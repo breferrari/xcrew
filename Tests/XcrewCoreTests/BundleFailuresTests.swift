@@ -216,7 +216,7 @@ struct BundleFailuresTests {
         let test = TestID(suite: "Inner", name: "testX")
         let text = MobileText("\n🧪 Test\n\nTest Failures (2):\n\n  ✗ Inner / testX(): XCTAssertEqual failed\n\n  ✗ System Failures / xctest (9) encountered an error: Crash: xctest at Inner.testX()\n\n❌ 1 test failed, 0 passed, 0 skipped (⏱️ 1.0s)")
         let ids = [TestID(xcresultID: "A/Inner/testX()"), TestID(xcresultID: "B/Inner/testX()")]
-        let pending = try #require(await FailureNotes.lookingUp(text, from: ResultBundle(path: "/b.xcresult", runner: FakeRunner()), bundleIDs: [test: .ambiguous(ids)]))
+        let pending = try #require(await FailureNotes.lookingUp(text, from: ResultBundle(path: "/b.xcresult", runner: FakeRunner()), bundleIDs: [test: .ambiguous(ids)], cli: .bare))
         let annotated = try #require(pending.adding(skips: [])).text.text
         #expect(annotated.components(separatedBy: "more than one test by that name").count == 2, "\(annotated)")
     }
@@ -230,7 +230,7 @@ struct BundleFailuresTests {
         var runner = CrashCaseRunner(answers: FakeRunner(), crashLog: try Raw.file("system-failure-crash.crash.ips"))
         runner.exportedFor = keptUnder
         let ids = [TestID(xcresultID: "A/AssertCrashTests/test_crash()"), TestID(xcresultID: "B/AssertCrashTests/test_crash()")]
-        let pending = try #require(await FailureNotes.lookingUp(text, from: ResultBundle(path: try Raw.bundle("system-failure-crash"), runner: runner), bundleIDs: [test: .ambiguous(ids)], crashCases: [test: TestID(xcresultID: "xctest (80341) encountered an error")]))
+        let pending = try #require(await FailureNotes.lookingUp(text, from: ResultBundle(path: try Raw.bundle("system-failure-crash"), runner: runner), bundleIDs: [test: .ambiguous(ids)], crashCases: [test: TestID(xcresultID: "xctest (80341) encountered an error")], cli: .bare))
         let lines = try #require(pending.adding(skips: [])).text.text.components(separatedBy: "\n")
         let note = try #require(lines.firstIndex { $0.contains("more than one test by that name") }, "\(lines)")
         #expect(lines.filter { $0.contains("more than one test by that name") }.count == 1, "\(lines)")

@@ -6,6 +6,13 @@ import Foundation
 public struct CLICommand: Sendable {
     let launcher: String
 
+    /// The bare name, as where no root is set.
+    public static let bare = CLICommand(launcher: "xcrew")
+
+    private init(launcher: String) {
+        self.launcher = launcher
+    }
+
     public init(on machine: Machine) {
         let root = machine.value("CLAUDE_PLUGIN_ROOT") ?? machine.value("XCREW_ROOT")
         launcher = root.map { URL(fileURLWithPath: $0).appending(path: "libexec/xcrew").path } ?? "xcrew"

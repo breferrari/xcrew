@@ -7,7 +7,7 @@ import XcrewTestSupport
 @Suite struct ConcurrencyNoteTests {
     /// A build result listing `listed` warnings, whose log under the home holds `diagnostics` concurrency ones: 8 in
     /// `Kit`, the rest in `Feature`, by their task headers.
-    func report(listed: Int, diagnostics: Int, json: Bool = false, heading: Int? = nil) async -> Report {
+    func report(listed: Int, diagnostics: Int, json: Bool = false, heading: Int? = nil, environment: [String: String] = [:]) async -> Report {
         let project = Project.temporary()
         let home = project.root.appending(path: "home")
         var log = "SwiftCompile normal arm64 /p/Kit/Kit.swift (in target 'Kit' from project 'App')\n"
@@ -24,8 +24,14 @@ import XcrewTestSupport
         let text = json
             ? #"{"schema":"mobilebuildmcp.output.build-result","schemaVersion":"3","didError":false,"error":null,"data":{"summary":{"status":"SUCCEEDED","durationMs":3400},"artifacts":{"buildLogPath":"~/logs/build.log"},"diagnostics":{"warnings":[\#(listedJSON)],"errors":[]}}}"#
             : "\n🔨 Build\n\nWarnings (\(heading ?? listed)):\n\n\(warnings)\n✅ Build succeeded. (⏱️ 3.4s)\n  └ Files:\n     └── ~/logs/build.log — Build Logs\n"
-        let machine = Machine(environment: [:], home: home, runner: FakeRunner(), applications: project.root.appending(path: "Applications"), files: RootedFiles(roots: [home, project.root.appending(path: "Applications")]))
+        let machine = Machine(environment: environment, home: home, runner: FakeRunner(), applications: project.root.appending(path: "Applications"), files: RootedFiles(roots: [home, project.root.appending(path: "Applications")]))
         return await Report.make(kind: .build, output: ToolOutput(text: text, server: .mobileBuildMCP), home: home.path, runner: FakeRunner(), project: project, machine: machine)
+    }
+
+    /// Claude's Bash tool has no plugin folder on its `PATH`, so the note names the CLI by its full path.
+    @Test func theNoteNamesTheCLIByItsFullPath() async {
+        let summary = await report(listed: 12, diagnostics: 12, environment: ["XCREW_ROOT": "/plugins/xcrew"]).concurrency
+        #expect(summary?.note.hasSuffix("`/plugins/xcrew/libexec/xcrew concurrency` lists them by compiler group and module.") == true, "\(summary?.note ?? "")")
     }
 
     @Test func aBuildWithManyGivesTheirCountsAsFacts() async {
