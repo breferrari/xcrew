@@ -414,7 +414,7 @@ import XcrewTestSupport
         project.write(Self.moduleFiles, to: "App.xcodeproj/project.pbxproj")
         let root = ProjectLayout.canonical(project.root)
         let files = ["Core/Store.swift", "CoreInterface/StoreAPI.swift", "Loose.swift", "FeatureTests/PageTests.swift"].map { "\(root)/\($0)" }
-        let split = ChangedLineCoverage.unbuilt(files, in: WorkspaceGraph.read(project), holding: ["Feature", "CoreInterface", "CoreTesting", "FeatureTests"])
+        let split = ChangedLineCoverage.unbuilt(files, in: WorkspaceGraph.read(project), holding: ["Feature", "CoreInterface", "CoreTesting"])
         #expect(split.unbuilt == [.init(target: "Core", files: 1)])
         #expect(split.outside == ["CoreInterface/StoreAPI.swift", "Loose.swift", "FeatureTests/PageTests.swift"].map { "\(root)/\($0)" })
     }
