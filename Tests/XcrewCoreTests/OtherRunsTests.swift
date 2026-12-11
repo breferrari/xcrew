@@ -21,25 +21,40 @@ import XcrewTestSupport
         try FileManager.default.setAttributes([.modificationDate: Self.now.addingTimeInterval(-ago)], ofItemAtPath: url.path)
     }
 
+    /// The MobileBuildMCP workspace folder of `root`, where its logs, test products and result bundles go.
+    func workspace(_ root: URL) -> String { home.appending(path: "Library/Developer/MobileBuildMCP/workspaces/\(RunLog.workspaceKey(root: root.path))").path }
+
+    /// The xcodebuild processes `pgrep -lf xcodebuild` lists, each `<pid> <command line>`, as MobileBuildMCP spawns them.
+    static func pgrep(_ lines: [String]) -> [String: CommandResult] {
+        ["pgrep -lf xcodebuild": lines.isEmpty ? CommandResult(status: 1) : CommandResult(status: 0, stdout: lines.enumerated().map { "\(500 + $0.offset) \($0.element)\n" }.joined())]
+    }
+
     /// This checkout is `main`; `worktrees` are its linked ones, made on disk unless named in `missing`. With `prefix`, the
-    /// project sits that folder down in each.
-    func going(worktrees: [String], missing: Set<String> = [], prefix: String = "") async throws -> [OtherRuns.Run] {
+    /// project sits that folder down in each. `since` is the previous read, seconds before now; `xcodebuilds`, the
+    /// command lines of the xcodebuild processes running. Also what was asked of the runner.
+    func read(worktrees: [String], missing: Set<String> = [], prefix: String = "", since: TimeInterval? = 10, xcodebuilds: [String] = []) async throws -> (runs: [OtherRuns.Run], asked: [String]) {
         let here = prefix.isEmpty ? main : main.appending(path: prefix)
         try FileManager.default.createDirectory(at: here, withIntermediateDirectories: true)
         for name in worktrees where !missing.contains(name) { try FileManager.default.createDirectory(at: worktree(name).appending(path: prefix), withIntermediateDirectories: true) }
         let project = Project(root: here)
-        let responses = FakeRunner.worktreeResponses(project: project, main: main.path, linked: worktrees.map { worktree($0).path }, prefix: prefix)
-        let machine = Machine(environment: [:], home: home, runner: FakeRunner(responses: responses), now: { Self.now }, files: RootedFiles(roots: [base]))
-        return await OtherRuns.going(project: project, machine: machine)
+        let responses = FakeRunner.worktreeResponses(project: project, main: main.path, linked: worktrees.map { worktree($0).path }, prefix: prefix).merging(Self.pgrep(xcodebuilds)) { $1 }
+        let runner = RecordingRunner(FakeRunner(responses: responses))
+        let machine = Machine(environment: [:], home: home, runner: runner, now: { Self.now }, files: RootedFiles(roots: [base]))
+        let runs = await OtherRuns.going(project: project, machine: machine, since: since.map { Self.now.addingTimeInterval(-$0) })
+        return (runs, runner.asked)
+    }
+
+    func going(worktrees: [String], missing: Set<String> = [], prefix: String = "", since: TimeInterval? = 10, xcodebuilds: [String] = []) async throws -> [OtherRuns.Run] {
+        try await read(worktrees: worktrees, missing: missing, prefix: prefix, since: since, xcodebuilds: xcodebuilds).runs
     }
 
     /// The other worktrees whose run overlapped this checkout's from `from` to `to` seconds before now.
-    func overlapped(worktrees: [String], from: TimeInterval, to: TimeInterval = 0, prefix: String = "") async throws -> [String] {
+    func overlapped(worktrees: [String], from: TimeInterval, to: TimeInterval = 0, prefix: String = "", xcodebuilds: [String] = []) async throws -> [String] {
         let here = prefix.isEmpty ? main : main.appending(path: prefix)
         try FileManager.default.createDirectory(at: here, withIntermediateDirectories: true)
         for name in worktrees { try FileManager.default.createDirectory(at: worktree(name).appending(path: prefix), withIntermediateDirectories: true) }
         let project = Project(root: here)
-        let machine = Machine(environment: [:], home: home, runner: FakeRunner(responses: FakeRunner.worktreeResponses(project: project, main: main.path, linked: worktrees.map { worktree($0).path }, prefix: prefix)), now: { Self.now }, files: RootedFiles(roots: [base]))
+        let machine = Machine(environment: [:], home: home, runner: FakeRunner(responses: FakeRunner.worktreeResponses(project: project, main: main.path, linked: worktrees.map { worktree($0).path }, prefix: prefix).merging(Self.pgrep(xcodebuilds)) { $1 }), now: { Self.now }, files: RootedFiles(roots: [base]))
         return await OtherRuns.overlapped(project: project, machine: machine, from: Self.now.addingTimeInterval(-from), to: Self.now.addingTimeInterval(-to))
     }
 
@@ -61,13 +76,24 @@ import XcrewTestSupport
         #expect(try await overlapped(worktrees: ["feature"], from: 300).isEmpty)
     }
 
-    /// A run in a quiet stretch, as through a link or a simulator's boot, wrote nothing while this one went, yet went on:
-    /// one quiet less than `quietFor` before this run started, with no verdict, overlapped it; one that had ended didn't.
-    @Test func anotherWorktreesRunQuietWhenThisOneStartedOverlapped() async throws {
-        try log("build_sim_2026-11-01T23-50-00-000Z_pid100_a.log", in: worktree("linking"), ago: 360, text: "Build started\n")
+    /// A run in a quiet stretch, as through a link or a long test, wrote nothing while this one went, yet went on: one
+    /// with no verdict whose xcodebuild still runs overlapped it, however long quiet. One that ended with a verdict didn't,
+    /// and nor did one that ended without one: when it ended can't be told, so it isn't counted.
+    @Test func anotherWorktreesRunQuietWhileThisOneWentOverlappedWhileItsXcodebuildRuns() async throws {
+        try log("build_sim_2026-11-01T23-30-00-000Z_pid100_a.log", in: worktree("linking"), ago: 1_200, text: "Build started\n")
         try log("build_sim_2026-11-01T23-50-00-000Z_pid100_a.log", in: worktree("built"), ago: 360, text: "Build started\n** BUILD SUCCEEDED **\n")
         try log("build_sim_2026-11-01T23-40-00-000Z_pid100_a.log", in: worktree("stopped"), ago: 400, text: "Build started\n")
-        #expect(try await overlapped(worktrees: ["linking", "built", "stopped"], from: 300, to: 280) == ["linking"])
+        let xcodebuild = "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -project \(worktree("linking").path)/App.xcodeproj -scheme App build"
+        #expect(try await overlapped(worktrees: ["linking", "built", "stopped"], from: 300, to: 280, xcodebuilds: [xcodebuild]) == ["linking"])
+    }
+
+    /// An xcodebuild running now is the worktree's newest run: one that started after this run ended doesn't make an
+    /// older log with no verdict a run that overlapped it.
+    @Test func aRunStartedAfterThisOneEndedDoesntMakeAnOlderLogOverlap() async throws {
+        try log("build_sim_2026-11-01T23-30-00-000Z_pid100_a.log", in: worktree("feature"), ago: 1_200, text: "Build started\n")
+        try log("build_sim_2026-11-01T23-59-50-000Z_pid100_a.log", in: worktree("feature"), ago: 100, text: "Build started\n")
+        let xcodebuild = "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -project \(worktree("feature").path)/App.xcodeproj -scheme App build"
+        #expect(try await overlapped(worktrees: ["feature"], from: 300, to: 200, xcodebuilds: [xcodebuild]).isEmpty)
     }
 
     /// This checkout's own runs aren't another's, wherever the project sits in it.
@@ -87,12 +113,57 @@ import XcrewTestSupport
         #expect(runs.first?.phase != nil)
     }
 
-    /// A run that printed its verdict has ended; one quiet longer than `quietFor` was stopped, or ended unread.
-    @Test func anEndedOrLongQuietRunIsNotListed() async throws {
+    /// A run that printed its verdict has ended, its xcodebuild running or not.
+    @Test func aRunWithItsVerdictIsNotListed() async throws {
         try log("build_sim_2026-11-01T23-59-00-000Z_pid100_a.log", in: worktree("done"), ago: 5, text: "Build started\n** BUILD SUCCEEDED **\n")
-        try log("test_sim_2026-11-01T23-50-00-000Z_pid100_a.log", in: worktree("quiet"), ago: 91, text: Self.testing)
-        try log("test_sim_2026-11-01T23-59-00-000Z_pid100_a.log", in: worktree("busy"), ago: 89, text: Self.testing)
-        #expect(try await going(worktrees: ["done", "quiet", "busy"]).map(\.worktree) == ["busy"])
+        let xcodebuild = "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -project \(worktree("done").path)/App.xcodeproj -scheme App build"
+        #expect(try await going(worktrees: ["done"], xcodebuilds: [xcodebuild]).isEmpty)
+    }
+
+    /// A run quiet since the last read, as through a link or a long test, goes on while its xcodebuild runs, however long
+    /// quiet: in a build, xcodebuild's arguments name the checkout; in a test run, only MobileBuildMCP's workspace folder.
+    /// One with no xcodebuild was stopped, or ended unread.
+    @Test func aQuietRunIsListedWhileItsXcodebuildRuns() async throws {
+        try log("build_sim_2026-11-01T23-30-00-000Z_pid100_a.log", in: worktree("linking"), ago: 1_200, text: "Build started\n")
+        try log("test_sim_2026-11-01T23-30-00-000Z_pid100_a.log", in: worktree("testing"), ago: 1_200, text: Self.testing)
+        try log("test_sim_2026-11-01T23-30-00-000Z_pid100_a.log", in: worktree("stopped"), ago: 1_200, text: Self.testing)
+        let xcodebuilds = [
+            "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -project \(worktree("linking").path)/App.xcodeproj -scheme App -derivedDataPath /work/DerivedData build-for-testing",
+            "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -testProductsPath \(workspace(worktree("testing")))/test-products/a.xctestproducts -resultBundlePath \(workspace(worktree("testing")))/result-bundles/a.xcresult test-without-building",
+        ]
+        #expect(try await going(worktrees: ["linking", "testing", "stopped"], xcodebuilds: xcodebuilds).map(\.worktree) == ["linking", "testing"])
+    }
+
+    /// xcodebuild running in a worktree whose folder's name starts with another's is not the other's.
+    @Test func anXcodebuildInASimilarlyNamedWorktreeIsNotAnothers() async throws {
+        try log("build_sim_2026-11-01T23-30-00-000Z_pid100_a.log", in: worktree("feature"), ago: 1_200, text: "Build started\n")
+        let xcodebuild = "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -project \(worktree("feature2").path)/App.xcodeproj -scheme App build"
+        #expect(try await going(worktrees: ["feature"], xcodebuilds: [xcodebuild]).isEmpty)
+    }
+
+    /// MobileBuildMCP writes a run's verdict after xcodebuild exits (docs/findings.md, *How long a quiet run goes on*): a
+    /// log written since the last read goes on with no xcodebuild running; the same log at the next read, unwritten since,
+    /// has ended without a verdict.
+    @Test func aLogWrittenSinceTheLastReadGoesOnUntilTheNextReadFindsItUnwritten() async throws {
+        try log("test_sim_2026-11-01T23-59-00-000Z_pid100_a.log", in: worktree("feature"), ago: 3, text: Self.testing)
+        #expect(try await going(worktrees: ["feature"], since: 5).map(\.worktree) == ["feature"])
+        #expect(try await going(worktrees: ["feature"], since: 1).isEmpty)
+    }
+
+    /// A log written since the last read is a run going whatever runs: the processes aren't read for it.
+    @Test func aLogWrittenSinceTheLastReadAsksForNoProcesses() async throws {
+        try log("test_sim_2026-11-01T23-59-00-000Z_pid100_a.log", in: worktree("feature"), ago: 3, text: Self.testing)
+        let read = try await read(worktrees: ["feature"], since: 5)
+        #expect(read.runs.map(\.worktree) == ["feature"])
+        #expect(!read.asked.contains { $0.hasPrefix("pgrep") }, "\(read.asked)")
+    }
+
+    /// With no earlier read, only a running xcodebuild says a run goes on, however lately its log was written.
+    @Test func withNoEarlierReadOnlyARunningXcodebuildSaysARunGoesOn() async throws {
+        try log("test_sim_2026-11-01T23-59-00-000Z_pid100_a.log", in: worktree("ended"), ago: 1, text: Self.testing)
+        try log("test_sim_2026-11-01T23-59-00-000Z_pid100_a.log", in: worktree("busy"), ago: 1, text: Self.testing)
+        let xcodebuild = "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -testProductsPath \(workspace(worktree("busy")))/test-products/a.xctestproducts test-without-building"
+        #expect(try await going(worktrees: ["ended", "busy"], since: nil, xcodebuilds: [xcodebuild]).map(\.worktree) == ["busy"])
     }
 
     /// A run is named by its worktree, not by the project's folder in it.
@@ -135,6 +206,6 @@ import XcrewTestSupport
 
     @Test func outsideGitNoneIsListed() async {
         let machine = Machine(environment: [:], home: home, runner: FakeRunner(), now: { Self.now }, files: RootedFiles(roots: [base]))
-        #expect(await OtherRuns.going(project: Project(root: main), machine: machine).isEmpty)
+        #expect(await OtherRuns.going(project: Project(root: main), machine: machine, since: nil).isEmpty)
     }
 }

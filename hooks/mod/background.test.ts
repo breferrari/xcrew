@@ -378,10 +378,8 @@ test("the log's verdict ends the band, and the notification records the run once
 
 /** A run in the background stays followed, its log however quiet, until its verdict or its notification ends it. */
 test('a run whose log goes quiet stays on the band, followed until its notification', async ($, on) => {
-  let quiet = false
-  const { clock, cli } = session(on, { surface: 'terminal', phase: () => ({ log: LOG, phase: 'testing', scheme: 'App', ...(quiet ? { quiet: true } : {}) }) })
+  const { clock, cli } = session(on, { surface: 'terminal', phase: () => ({ log: LOG, phase: 'testing', scheme: 'App' }) })
   await callTool($, TEST, { tool_use_id: 'toolu_bg' })
-  quiet = true
   await clock.advance(2_000)
   expect(await bandShows($, /test_sim/)).toBe(true)
   const read = phaseCalls(cli)

@@ -22,7 +22,7 @@ struct RunsCommand: Command {
             invocation.print(String(decoding: try JSONEncoder.sorted.encode(names), as: UTF8.self))
             return 0
         }
-        let runs = await OtherRuns.going(project: invocation.context.project, machine: invocation.context.machine)
+        let runs = await OtherRuns.going(project: invocation.context.project, machine: invocation.context.machine, since: nil)
         invocation.print(String(decoding: try JSONEncoder.sorted.encode(runs), as: UTF8.self))
         return 0
     }
