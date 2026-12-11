@@ -407,9 +407,9 @@ import XcrewTestSupport
         """
 
     /// A run of `Feature`'s tests, whose coverage holds `Feature`, `CoreInterface` and `CoreTesting` but not `Core`: a
-    /// changed file of `Core` wasn't built by it. One `CoreInterface` builds is built but not listed, one no target
+    /// changed file of `Core` is said by its module. One `CoreInterface` builds is built but not listed, one no target
     /// lists can't be told, and one only a test target builds is no module's: all three stay outside.
-    @Test func aFileNoTargetInTheCoverageBuildsWasntBuilt() {
+    @Test func aFileNoTargetInTheCoverageBuildsIsSaidByItsModule() {
         let project = Project.temporary(containing: ["App.xcodeproj"])
         project.write(Self.moduleFiles, to: "App.xcodeproj/project.pbxproj")
         let root = ProjectLayout.canonical(project.root)
@@ -419,10 +419,10 @@ import XcrewTestSupport
         #expect(split.outside == ["CoreInterface/StoreAPI.swift", "Loose.swift", "FeatureTests/PageTests.swift"].map { "\(root)/\($0)" })
     }
 
-    /// A run's note names the module it didn't build, read from the project's targets: `CartUI` builds `CartView.swift`
+    /// A run's note names the module its coverage holds nothing of, read from the project's targets: `CartUI` builds `CartView.swift`
     /// and isn't in the coverage, which holds `Cart` alone.
     @Test(.enabled(if: Testbed.isCheckedOut, "no test bed"))
-    func aRunsNoteNamesAModuleItDidntBuild() async throws {
+    func aRunsNoteNamesAModuleItsCoverageHoldsNothingOf() async throws {
         let project = project()
         project.write("""
             // !$*UTF8*$!
@@ -434,19 +434,19 @@ import XcrewTestSupport
               BU = { isa = PBXBuildFile; fileRef = V; };
             }; rootObject = G; }
             """, to: "App.xcodeproj/project.pbxproj")
-        #expect(try await note(project, run(project)) == "xcrew: 2 of 3 changed lines that can run ran in this test run. Not run: Cart.swift:6. This test run didn't build CartUI, where 1 changed file is.")
+        #expect(try await note(project, run(project)) == "xcrew: 2 of 3 changed lines that can run ran in this test run. Not run: Cart.swift:6. This test run's coverage holds nothing of CartUI, where 1 changed file is.")
     }
 
-    /// A module the run didn't build is named, apart from a file the coverage leaves out of a module it built.
-    @Test func aModuleTheRunDidntBuildIsNamed() {
+    /// A module the run's coverage holds nothing of is named, apart from a file the coverage leaves out of a module it built.
+    @Test func aModuleTheCoverageHoldsNothingOfIsNamed() {
         let one = ChangedLineCoverage(outside: ["/p/StoreAPI.swift"], unbuilt: [.init(target: "Core", files: 2), .init(target: "Network", files: 3)])
-        #expect(one.sentence == "this test run didn't build Core or Network, where 5 changed files are. 1 changed file isn't in this run's coverage: StoreAPI.swift.")
+        #expect(one.sentence == "this test run's coverage holds nothing of Core or Network, where 5 changed files are. 1 changed file isn't in this run's coverage: StoreAPI.swift.")
         let two = ChangedLineCoverage(lines: ["/p/Page.swift": [4: true]], unbuilt: [.init(target: "Core", files: 1)], runs: 2)
-        #expect(two.sentence == "the 1 changed line that can run ran in these test runs. These test runs didn't build Core, where 1 changed file is.")
+        #expect(two.sentence == "the 1 changed line that can run ran in these test runs. These test runs' coverage holds nothing of Core, where 1 changed file is.")
     }
 
-    /// Across a branch's runs, a module is unbuilt only when no run built it.
-    @Test func aModuleIsUnbuiltOnlyWhenNoRunBuiltIt() {
+    /// Across a branch's runs, a module is named so only when every run's coverage holds nothing of it.
+    @Test func aModuleIsNamedSoOnlyWhenEveryRunHoldsNothingOfIt() {
         let first = ChangedLineCoverage(unbuilt: [.init(target: "Core", files: 1), .init(target: "Network", files: 1)])
         let second = ChangedLineCoverage(unbuilt: [.init(target: "Network", files: 1)])
         #expect(ChangedLineCoverage.merged([first, second]).unbuilt == [.init(target: "Network", files: 1)])
