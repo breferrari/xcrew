@@ -259,14 +259,14 @@ struct MobileText: Sendable {
 
     // MARK: Editing
 
-    /// With `showTestTiming` on, a test run lists every passing test under `Test Results:`. This keeps the failures, the
-    /// failing and skipped tests' lines, a repeated test's line counting its runs, which nothing else says, and the
-    /// summary. It counts the other passing tests when the count's sentence, with any heading it restores, is shorter
-    /// than the lines it replaces, in UTF-16 units as Claude Code measures a result: a rule that needs no chosen size,
-    /// since the run's result bundle lists them all. Failing tests' lines dropped beside them, listed in full elsewhere,
-    /// aren't weighed.
-    /// Nil when the count is no shorter, when the summary leaves none to count (as when the only other line is an
-    /// expected failure's, which it doesn't count as passed), or when the text is another shape.
+    /// With `showTestTiming` on, a test run lists every passing test under `Test Results:`. This keeps the failures,
+    /// the skipped tests' lines, the failing tests' when no Test Failures section lists them, a repeated test's line
+    /// counting its runs, which nothing else says, and the summary. It counts the other passing tests when the count's
+    /// sentence, with any heading it restores, is shorter than the lines it replaces, in UTF-16 units as Claude Code
+    /// measures a result: a rule that needs no chosen size, since the run's result bundle lists them all. Failing
+    /// tests' lines dropped beside them, listed in full elsewhere, aren't weighed. Nil when the count is no shorter,
+    /// when the summary leaves none to count (as when the only other line is an expected failure's, which it doesn't
+    /// count as passed), or when the text is another shape.
     func compacted() -> MobileText? {
         guard header.map({ MobileBuildMCPLine.isTestHeader($0.text) }) == true, let start = testResultsStart ?? cutListStart else { return nil }
         let headingWasCut = testResultsStart == nil
