@@ -427,10 +427,16 @@ public struct ResultBundle: Sendable {
     /// A test's attachments, exported to a fresh folder that `read` reads before it's removed: every one, or with
     /// `onlyFailures` only those associated with its failure.
     func attachments<T>(of test: TestID, onlyFailures: Bool, _ read: (URL) async -> T) async -> T {
+        await attachments(identifiedBy: test.xcresultID, onlyFailures: onlyFailures, read)
+    }
+
+    /// The attachments of the test or suite `id` names, a suite's with each of its tests', nested suites' included,
+    /// exported as `attachments(of:)` exports one test's (docs/findings.md, *One export a suite*).
+    func attachments<T>(identifiedBy id: String, onlyFailures: Bool, _ read: (URL) async -> T) async -> T {
         let folder = exportFolder()
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        _ = await xcresulttool(["export", "attachments", "--path", path, "--output-path", folder.path, "--test-id", test.xcresultID] + (onlyFailures ? ["--only-failures"] : []))
+        _ = await xcresulttool(["export", "attachments", "--path", path, "--output-path", folder.path, "--test-id", id] + (onlyFailures ? ["--only-failures"] : []))
         return await read(folder)
     }
 
