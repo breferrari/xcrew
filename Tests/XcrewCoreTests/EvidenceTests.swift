@@ -526,7 +526,35 @@ import XcrewTestSupport
         #expect(text.attach?.contains("test_sim_1/CartTests/testA/reference_0_U.png") == true, "\(text.attach ?? "")")
         #expect(text.attach?.contains("test_sim_2/CartTests/testB/reference_0_U.png") == true, "\(text.attach ?? "")")
     }
+    /// A block of one still-red test whose message is `message`: `## Evidence`, `Still red:` and the test's line, 35
+    /// bytes besides the message.
+    static func block(of message: String) async throws -> EvidencePack.Text {
+        try #require(await pack(try input([entry("A/t", message: message, green: false)])))
+    }
+
+    /// Past 65,536 bytes, a block GitHub may refuse as a pull request's body: the person is told, outside it.
+    @Test func aBlockPastGitHubsLimitSaysSoOutsideIt() async throws {
+        let text = try await Self.block(of: String(repeating: "x", count: 65_502))
+        try #require(text.block.utf8.count == 65_537)
+        #expect(text.said == "For you, not the PR: this block is 65537 characters, 65537 bytes in UTF-8, and GitHub may refuse it as a pull request's body: its API refuses one past 65536 characters (its error text; it doesn't say in what unit).")
+        #expect(!text.block.contains("For you"))
+    }
+
+    /// A block of 65,536 bytes is within the limit, and nothing is said.
+    @Test func aBlockAtTheLimitSaysNothing() async throws {
+        let text = try await Self.block(of: String(repeating: "x", count: 65_501))
+        try #require(text.block.utf8.count == 65_536)
+        #expect(text.said == nil)
+    }
+
+    /// Bytes are counted, the unit that reaches the limit first: 33,000 two-byte letters are under it in characters
+    /// and over it in bytes.
+    @Test func bytesCountBeforeCharacters() async throws {
+        let text = try await Self.block(of: String(repeating: "é", count: 33_000))
+        #expect(text.said == "For you, not the PR: this block is 33035 characters, 66035 bytes in UTF-8, and GitHub may refuse it as a pull request's body: its API refuses one past 65536 characters (its error text; it doesn't say in what unit).")
+    }
 }
+
 
 /// The ledger keeps a red run's result bundle, which the report names.
 @Suite struct ReportBundleTests {

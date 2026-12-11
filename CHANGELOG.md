@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `/xcrew evidence` tells you, outside the block, when the block is longer than GitHub may take as a pull request's body, with its length in characters and in bytes. The block stays whole.
 - The evidence for a pull request reads the images of tests that failed in one run and one suite from one export of that suite, where it read each test's alone, and reads a test's steps only when it has no images of its own: twelve tests with snapshot images take one `xcresulttool` call, not 24.
 - After an update and `/reload-plugins`, the warning that Claude still has the earlier xcrew's rules now stays in the line above the prompt until you restart Claude Code. Before, it left after two minutes, so a reload looked complete when it wasn't.
 - The evidence block for a pull request names a scope several tests share once, above them, and lists every test the branch took from red to green and every one still red. Before, it repeated each test's scope and stopped at ten, pointing to `/xcrew ledger`, which a reviewer of the pull request can't open.

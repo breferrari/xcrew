@@ -21,6 +21,7 @@ struct EvidenceCommand: Command {
             return 0
         }
         invocation.print(pack.block)
+        if let said = pack.said { invocation.print("\n" + said) }
         if let attach = pack.attach { invocation.print("\n" + attach) }
         return 0
     }

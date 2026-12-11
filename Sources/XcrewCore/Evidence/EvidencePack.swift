@@ -9,7 +9,20 @@ public enum EvidencePack {
     /// The block to paste, and the images to attach, which never go inside it.
     public struct Text: Sendable, Equatable {
         public let block: String
+        /// A line for the person about the block, printed apart from it.
+        public let said: String?
         public let attach: String?
+    }
+
+    /// The longest pull request body GitHub's API takes, as reported, in a unit it doesn't name (docs/findings.md,
+    /// *A pull request body's limit*).
+    static let gitHubBodyLimit = 65_536
+
+    /// For a block GitHub may refuse as a pull request's body, a line saying so: counted in UTF-8 bytes, which no text
+    /// has fewer of than characters, code points or UTF-16 units, so the line is never missing where GitHub would refuse.
+    static func lengthSaid(of block: String) -> String? {
+        guard block.utf8.count > gitHubBodyLimit else { return nil }
+        return "For you, not the PR: this block is \(block.count) characters, \(block.utf8.count) bytes in UTF-8, and GitHub may refuse it as a pull request's body: its API refuses one past \(gitHubBodyLimit) characters (its error text; it doesn't say in what unit)."
     }
 
     /// The block's heading, which the routing rules name.
@@ -66,7 +79,7 @@ public enum EvidencePack {
 
         guard !parts.isEmpty else { return nil }
         let block = scrubbed(([heading] + parts.map { $0.joined(separator: "\n") }).joined(separator: "\n\n"), roots: [project.root.path, project.canonicalRoot])
-        return Text(block: block, attach: attach.isEmpty ? nil : (["Images to attach (for you, not the PR):"] + attach).joined(separator: "\n"))
+        return Text(block: block, said: lengthSaid(of: block), attach: attach.isEmpty ? nil : (["Images to attach (for you, not the PR):"] + attach).joined(separator: "\n"))
     }
 
     /// What a red-to-green test's line says of its failing run's images, and their paths when there are any.

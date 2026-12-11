@@ -895,6 +895,14 @@ import XcrewTestSupport
         #expect(run.text == "## Evidence\n\nStill red:\n- `Suite/testA`: \"failed\"")
     }
 
+    /// The line for the person about the block's length comes after the block, apart from it, before any images.
+    @Test func evidenceSaysABlocksLengthAfterIt() async {
+        let message = String(repeating: "x", count: 65_502)
+        let json = #"{"ledger":[{"test":"A/t","red":{"scope":"test_sim · App","at":1793370240000,"message":"\#(message)"},"failing":"test_sim · App","last":1793370240000}],"times":[]}"#
+        let run = await Run("evidence", context: .fake(), stdin: json)
+        #expect(run.text.hasSuffix("\"\(message)\"\n\nFor you, not the PR: this block is 65537 characters, 65537 bytes in UTF-8, and GitHub may refuse it as a pull request's body: its API refuses one past 65536 characters (its error text; it doesn't say in what unit)."))
+    }
+
     @Test func evidenceWithNothingToSaySaysSo() async {
         let run = await Run("evidence", context: .fake(), stdin: #"{"ledger":[],"times":[]}"#)
         #expect(run.status == 0)
