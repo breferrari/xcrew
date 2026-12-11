@@ -234,6 +234,7 @@ ok    xcrew/mod-loaded                   reported in this session
 
 - **One implementation.** All logic lives in one dependency-free Swift package; the plugin, the mod and mcs call its CLI.
 - **No drift.** `Tests/ManifestTests` fails when an install path disagrees with the CLI.
+- **An organization that allows only its own mods:** the servers, the session briefing, the skills and the CLI still work; the mod doesn't load, so the line above the prompt, shortened results, the build guard and the notes on tools go. Claude Code says so under the prompt: "xcrew: hooks module left out by cc-plugin-sec-default".
 - **More:** [docs/architecture.md](docs/architecture.md) walks through the layout.
 
 ## Reference
