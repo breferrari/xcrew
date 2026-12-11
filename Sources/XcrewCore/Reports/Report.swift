@@ -246,7 +246,8 @@ public struct Report: Sendable, Equatable {
     /// A call moved to the background, from its task's notification: the server's text, of a task that completed or
     /// failed, read as the call's own, its shorter result put back in the notification Claude reads. MobileBuildMCP's text
     /// on one line, as a failed task's comes, is read on its own lines, and goes back on them; a test run's that names no
-    /// result bundle, as one cut before the files that name it, reads the bundle its log names. Else the run's log at
+    /// result bundle, as one cut before the files that name it, reads the bundle its log names, and one that names no log
+    /// reads `log` as its build log. Else the run's log at
     /// `log`, when there is one, read with `launches` as a call's that installs and launches after its build, whose
     /// build's success is no outcome; else no outcome.
     public static func make(kind: Kind, notification text: String, log: String?, launches: Bool = false, server: Server, repeated: Bool = false, listsPassed: Bool = false, project: Project? = nil, machine: Machine) async -> Report {
@@ -290,6 +291,7 @@ public struct Report: Sendable, Equatable {
         // What the branch changed is listed once, by whichever asks first, meanwhile: for the warnings that name a
         // place, and for a test run with coverage.
         let warnings = read.warnings
+        let warningCount = read.mobileText?.warningCount ?? warnings.count
         let change = Once { () async -> GitChanges.Change? in
             guard let project, case let .success(change) = await GitChanges.since(nil, in: project, using: runner) else { return nil }
             return change
@@ -307,7 +309,7 @@ public struct Report: Sendable, Equatable {
         }()
         async let why: String? = {
             guard let project, !readSummary.ok else { return nil }
-            return await Why.note(for: read, home: home, project: project, runner: runner)
+            return await Why.note(for: FailureEvidence(errors: read.reportedErrors, project: project, runner: runner) { buildLog })
         }()
         // Which Xcode builds, for a failed MobileBuildMCP build or test whose errors another SDK or toolchain gives: the pin's
         // note, which the mod names once a session, and the notes on CI's Xcode, a pin to suggest, and the open Xcode.
@@ -326,7 +328,7 @@ public struct Report: Sendable, Equatable {
         async let concurrency: ConcurrencySummary? = {
             // MobileBuildMCP's result lists each diagnostic once: one counting fewer than the note's count can't hold that
             // many concurrency ones, so its log isn't read.
-            guard read.server == .mobileBuildMCP, let project, (read.mobileText?.warningCount ?? warnings.count) + read.reportedErrors.count >= ConcurrencyReport.noteAt,
+            guard read.server == .mobileBuildMCP, let project, warningCount + read.reportedErrors.count >= ConcurrencyReport.noteAt,
                   let buildLog else { return nil }
             return try? await ConcurrencyReport.read(log: URL(fileURLWithPath: buildLog), project: project, machine: machine, readsChanges: false).summary
         }()
@@ -416,7 +418,7 @@ public struct Report: Sendable, Equatable {
 
         // The warnings in lines this branch changed, named: those are Claude's to fix. Nothing is said about the rest, or
         // about warnings the change causes in lines it left alone.
-        if let changedWarnings, let note = warningsNote(changedWarnings, of: warnings.count) { notes.append(note) }
+        if let changedWarnings, let note = warningsNote(changedWarnings, of: warningCount) { notes.append(note) }
 
         if let note = await coverage?.note { notes.append(note) }
 

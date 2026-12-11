@@ -79,6 +79,17 @@ import XcrewTestSupport
         #expect(await note(Self.malformed, home: home) == "xcrew: this build failed because of the Mac, not the code: a module in its DerivedData's module cache is corrupt (\"malformed or corrupted precompiled file\"). Removing the cached modules lets the next build rebuild them. That deletes part of DerivedData, so it's the person's to agree to: rm -rf '/testbed/DerivedData/ModuleCache.noindex' '/testbed/DerivedData/SDKExplicitPrecompiledModules'")
     }
 
+    /// A background build's notification, its text cut before the line naming its log: the log it was given names the
+    /// DerivedData.
+    @Test func aCutNotificationsLogNamesTheFoldersToRemove() async throws {
+        let log = FileManager.default.temporaryDirectory.appending(path: "xcrew-why-\(UUID().uuidString).log")
+        defer { try? FileManager.default.removeItem(at: log) }
+        try "/usr/bin/xcrun xcodebuild -project App.xcodeproj -scheme App -derivedDataPath /testbed/DerivedData -destination id=A build\n".write(to: log, atomically: true, encoding: .utf8)
+        let notification = "<task-notification>\n<task-id>k4q5tm9v2</task-id>\n<status>failed</status>\n<summary>MCP task k4q5tm9v2 (plugin:xcrew:MobileBuildMCP/build_sim) failed.</summary>\n<result>\n\(Self.malformed.split(separator: "\n").filter { !$0.contains("└") }.joined(separator: "\n"))\n</result>\n</task-notification>"
+        let report = await Report.make(kind: .build, notification: notification, log: log.path, server: .mobileBuildMCP, home: "/home", runner: FakeRunner.simulators(["iPhone 17"]), project: .temporary())
+        #expect(report.notes.contains { $0.hasSuffix("rm -rf '/testbed/DerivedData/ModuleCache.noindex' '/testbed/DerivedData/SDKExplicitPrecompiledModules'") }, "\(report.notes)")
+    }
+
     /// Without the log, the fix names the folders inside the DerivedData the build used.
     @Test func withoutTheLogTheFoldersAreNamedInTheBuildsDerivedData() async {
         #expect(await note(Self.malformed) == "xcrew: this build failed because of the Mac, not the code: a module in its DerivedData's module cache is corrupt (\"malformed or corrupted precompiled file\"). Removing ModuleCache.noindex and SDKExplicitPrecompiledModules from the DerivedData this build used lets the next build rebuild them. That deletes part of DerivedData, so it's the person's to agree to.")
