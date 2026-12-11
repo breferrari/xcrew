@@ -87,24 +87,24 @@ type Reach = {
   dropStored: (key: string) => Promise<void>
   /** `$.session.cwd`. */
   cwd: () => Promise<string>
-  /** `$.state.get` and `$.state.set` of `runState`. */
+  /** `$.state.get` and `$.state.set` of the band's run, its line and its ending. */
   runValue: Value<BandRun | null>
-  /** `$.state.get` and `$.state.set` of `elsewhereState`. */
+  /** `$.state.get` and `$.state.set` of the other worktrees' runs on the line. */
   elsewhereValue: Value<ElsewhereRuns | null>
-  /** `$.state.get` and `$.state.set` of `loopState`. */
+  /** `$.state.get` and `$.state.set` of the recent whole-suite runs the loop budget counts. */
   loopValue: Value<FullRuns>
-  /** `$.state.get` and `$.state.set` of `failuresState`. */
+  /** `$.state.get` and `$.state.set` of the last failing run's failures. */
   failuresValue: Value<FailureList | null>
   /** `$.state.get` and `$.state.set` of one result row's outcome, by its `requestId`. */
   rowValue: {
     get: (id: string) => Promise<{ value: ResultRow | null | undefined; version: number }>
     set: (id: string, value: ResultRow | null, options: { ifVersion: number }) => Promise<{ isSet: boolean }>
   }
-  /** `$.state.get` and `$.state.set` of `staleState`. */
+  /** `$.state.get` and `$.state.set` of the manifest edit the project hasn't been generated since. */
   staleValue: Value<StaleProject | null>
-  /** `$.state.get` and `$.state.set` of `formState`. */
+  /** `$.state.get` and `$.state.set` of the setup form's choices, picks and last write. */
   formValue: Value<SetupForm | null>
-  /** `$.state.get` and `$.state.set` of `wroteConfigState`. */
+  /** `$.state.get` and `$.state.set` of whether the form wrote a config Claude hasn't been told of yet. */
   wroteConfigValue: Value<boolean>
   /** `$.ui.ask`. */
   ask: EngineInterface['ui']['ask']
@@ -134,7 +134,7 @@ type AnswerReach = Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'buildValue'
 /** What a run's ending reaches: its row, its records, the band and its notices. */
 type EndingReach = AnswerReach & Pick<Reach, 'getStored' | 'setStored' | 'storedKeys' | 'dropStored' | 'cwd' | 'runValue' | 'loopValue' | 'failuresValue' | 'rowValue' | 'notify' | 'toast' | 'closePane'>
 
-/** What a run of the CLI reaches without the band: the run and the build it runs. */
+/** What a run of the CLI reaches: the run and the build it runs, without the band's problems. */
 type RunReach = Pick<Reach, 'spawn' | 'root' | 'now' | 'buildValue'>
 
 
