@@ -73,27 +73,24 @@ struct UIHierarchy: Sendable, Equatable {
         return nil
     }
 
-    /// The elements that name something, as lines, `most` at most, with the element `query` names marked; how many
-    /// more there are, and whether the query's element is among them all. An element that names nothing is left out,
+    /// The elements that name something, as lines, every one, with the element `query` names marked, and whether the
+    /// query's element is among them. An element that names nothing is left out,
     /// and its children move up to its place.
-    func lines(query: UIQuery?, most: Int) -> (lines: [String], more: Int, found: Bool) {
+    func lines(query: UIQuery?) -> (lines: [String], found: Bool) {
         var shown: [String] = []
-        var queried: Int?
+        var found = false
         // The depths of the named elements above the current one, as XCTest indented them.
         var named: [Int] = []
         for element in elements {
             while let last = named.last, last >= element.depth { named.removeLast() }
             guard element.namesSomething else { continue }
             let isQueried = query.map { element.type == $0.type && (element.identifier == $0.text || element.label == $0.text) } ?? false
-            if isQueried, queried == nil { queried = shown.count }
+            found = found || isQueried
             let head = element.type + (element.label.map { " \"\($0)\"" } ?? "")
             let extras = [element.identifier.map { "identifier \"\($0)\"" }, element.value.flatMap { $0 == element.label ? nil : "value \"\($0)\"" }].compactMap(\.self)
             shown.append(String(repeating: "  ", count: named.count) + ([head] + extras).joined(separator: ", ") + (isQueried ? "   ← the query" : ""))
             named.append(element.depth)
         }
-        // The queried element is shown wherever it falls, so its mark is never cut.
-        let past = queried.flatMap { $0 >= most ? [shown[$0]] : nil } ?? []
-        let lines = Array(shown.prefix(most)) + past
-        return (lines, shown.count - lines.count, queried != nil)
+        return (shown, found)
     }
 }

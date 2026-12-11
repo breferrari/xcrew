@@ -26,14 +26,6 @@ import XcrewTestSupport
         #expect(Look.elements(of: runs) == [nil, Self.elements, ["on screen: the same as under Plan B · iPhone 18, iOS 27.2"]])
     }
 
-    /// A screen past the elements listed ends with how many more there are and where its own hierarchy is: two runs
-    /// whose elements are the same say so though each names its own file.
-    @Test func elementsTheSameButForWhereTheRestAreAreSaidOnce() {
-        let more = { (path: String) in Self.elements + ["  and 12 more in \(path)"] }
-        let runs: [(String, [String]?)] = [("Plan A · iPhone 18, iOS 27.2", more("/images/run/A.txt")), ("Plan B · iPhone 18, iOS 27.2", more("/images/run/B.txt"))]
-        #expect(Look.elements(of: runs) == [more("/images/run/A.txt"), ["on screen: the same as under Plan A · iPhone 18, iOS 27.2"]])
-    }
-
     /// The line on a system alert is said under the run whose screenshot shows it, and isn't part of the elements: a
     /// configuration with a screenshot and those without, on the same screen, list the elements once, as a field report
     /// of a UI test under three configurations found they didn't.
@@ -61,6 +53,18 @@ import XcrewTestSupport
         FailureHierarchy(content: .read(try #require(UIHierarchy(text: UIHierarchyTests.captured))), path: "hierarchy.txt")
     }
     static let appsOnly = "the elements below are the app's only; a system alert, as a permission request, shows only in the screenshot"
+
+    /// Every element on the screen is listed, however many, in either shape: no size is set for them.
+    @Test func everyElementOnTheScreenIsListed() throws {
+        let rows = (1...40).map { "  Button, 0x\($0), {{0.0, 0.0}, {1.0, 1.0}}, label: 'B\($0)'" }
+        let text = (["Application, 0x0, pid: 1, label: 'App'"] + rows).joined(separator: "\n")
+        let read = Look.hierarchyLines(FailureHierarchy(content: .read(try #require(UIHierarchy(text: text))), path: "h.txt"), query: nil, screenshot: false)
+        #expect(read.count == 42, "\(read)")
+        #expect(read.last == #"    Button "B40""#, "\(read)")
+        let written = Look.hierarchyLines(FailureHierarchy(content: .asWritten(text), path: "h.txt"), query: nil, screenshot: false)
+        #expect(written.count == 42, "\(written)")
+        #expect(written.last == "    Button, 0x40, {{0.0, 0.0}, {1.0, 1.0}}, label: 'B40'", "\(written)")
+    }
 
     /// A query that found nothing, with a screenshot kept: a system alert covering the app is another process's, so the
     /// list can't show it and the screenshot can.
@@ -122,13 +126,6 @@ import XcrewTestSupport
     func theNameLookSuggestsFindsItsTest(id: String) {
         let test = TestID(xcresultID: id)
         #expect(Look.test(test.lookName, among: TestLookup(cases: [test: []])) == test)
-    }
-
-    /// The line naming the failed tests not shown names each as a `look` command takes it, one shell word, which the mod's
-    /// tool also takes, and gives the command on this bundle once.
-    @Test func theLineOnTestsNotShownNamesEachAsAShellWord() {
-        let tests = [TestID(suite: "Suite", name: "test"), TestID(xcresultID: "Outer/Inner/fails()"), TestID(xcresultID: "xctest (1) encountered an error"), TestID(xcresultID: "Suite/user's profile loads()")]
-        #expect(Look.moreLine(tests, bundle: "/runs/Run.xcresult", cli: .bare) == "and 4 more failed tests: `Suite/test`, `'Outer/Inner/fails()'`, `'xctest (1) encountered an error'` and `'Suite/user'\\''s profile loads'`; `xcrew look <test> --bundle /runs/Run.xcresult` shows one, its name as listed")
     }
 
     /// A crash's case is headed by its own name, as `look` takes it, with no `/` after it.

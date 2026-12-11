@@ -78,7 +78,7 @@ struct TestbedLookTests {
         #expect(runs.map(\.configuration) == ["Plan A", "Plan B"])
         #expect(runs.map(\.device) == ["iPhone 18 Pro Max, iOS 27.2", "iPhone 18 Pro Max, iOS 27.2"])
         let first = try #require(runs.first)
-        #expect(first.steps == [#"Open dev.xcrew.testbed.App"#, #"Tap "continue" Button"#, #"Tap "continue" Button"#, #"Find the "title" StaticText"#])
+        #expect(first.steps == ["Start Test at 2026-10-30 15:53:22.063", "Set Up", #"Open dev.xcrew.testbed.App"#, #"Tap "continue" Button"#, #"Tap "continue" Button"#, #"Find the "title" StaticText"#])
         #expect(first.failure == #"XCTAssertEqual failed: ("Done") is not equal to ("Welcome")"#)
         #expect(first.failedAt == 1793372009.75)
     }
@@ -144,34 +144,33 @@ struct TestbedLookTests {
     @Test func lookingAtATestShowsEachFailedRunsStepsFailureAndScreen() async throws {
         let (text, images) = try await Self.report(TestID(suite: "UITests", name: "testFailsAfterTaps"))
         let lines = text.components(separatedBy: "\n")
-        #expect(lines.prefix(7) == [
+        #expect(lines.prefix(9) == [
             "xcrew look: UITests/testFailsAfterTaps, in UITests.xcresult",
             "  Plan A · iPhone 18 Pro Max, iOS 27.2",
+            "    Start Test at 2026-10-30 15:53:22.063",
+            "    Set Up",
             "    Open dev.xcrew.testbed.App",
             #"    Tap "continue" Button"#,
             #"    Tap "continue" Button"#,
             #"    Find the "title" StaticText"#,
             #"    ✗ XCTAssertEqual failed: ("Done") is not equal to ("Welcome")"#,
         ], "\(text)")
-        try #require(lines.count > 9, "\(text)")
-        #expect(lines[7].hasPrefix("    screen: \(images.appending(path: "UITests/UITests/testFailsAfterTaps").path)/"), "\(text)")
-        #expect(lines[9] == "  Plan B · iPhone 18 Pro Max, iOS 27.2", "\(text)")
+        try #require(lines.count > 11, "\(text)")
+        #expect(lines[9].hasPrefix("    screen: \(images.appending(path: "UITests/UITests/testFailsAfterTaps").path)/"), "\(text)")
+        #expect(lines[11] == "  Plan B · iPhone 18 Pro Max, iOS 27.2", "\(text)")
     }
 
-    /// Without a test named, it looks at the failed tests that kept a recording, in the run's order; a passing test and
+    /// Without a test named, it looks at every failed test that kept a recording, in the run's order; a passing test and
     /// a passing run are left out.
     @Test func lookingAtARunShowsEachFailedUITest() async throws {
         let (text, _) = try await Self.report(nil)
         let heads = text.components(separatedBy: "\n").filter { !$0.hasPrefix(" ") }
-        #expect(heads.dropLast() == [
+        #expect(heads == [
             "xcrew look: UITests/testFailsAfterTaps, in UITests.xcresult",
             "xcrew look: UITests/testMissingElement, in UITests.xcresult",
             "xcrew look: UITests/testPlanA, in UITests.xcresult",
+            "xcrew look: UITests/testRenamedLabel, in UITests.xcresult",
         ], "\(text)")
-        // On this run's bundle, in a temporary folder, quoted or not as its path needs.
-        let more = try #require(heads.last)
-        let command = "and 1 more failed test: `UITests/testRenamedLabel`; `xcrew look <test> --bundle "
-        #expect((more.hasPrefix(command + "/") && more.hasSuffix("/UITests.xcresult` shows one, its name as listed")) || (more.hasPrefix(command + "'/") && more.hasSuffix("/UITests.xcresult'` shows one, its name as listed")), "\(text)")
         let planA = try #require(text.components(separatedBy: "xcrew look: ").first { $0.hasPrefix("UITests/testPlanA,") })
         #expect(!planA.contains("\n  Plan A ·"), "\(planA)")
         #expect(planA.contains("Plan B ·"), "\(planA)")

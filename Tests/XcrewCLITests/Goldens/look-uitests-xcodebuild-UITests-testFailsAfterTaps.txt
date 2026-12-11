@@ -1,5 +1,7 @@
 xcrew look: UITests/testFailsAfterTaps, in UITests.xcresult
   Plan A · iPhone 18 Pro Max, iOS 27.2
+    Start Test at 2026-10-30 15:53:22.063
+    Set Up
     Open dev.xcrew.testbed.App
     Tap "continue" Button
     Tap "continue" Button
@@ -8,6 +10,8 @@ xcrew look: UITests/testFailsAfterTaps, in UITests.xcresult
     screen: <home>/images/UITests/UITests/testFailsAfterTaps/screen at failure, iPhone 18 Pro Max, iOS 27.2, Plan A.png
     on screen: no hierarchy kept; XCTest attaches one when a query fails
   Plan B · iPhone 18 Pro Max, iOS 27.2
+    Start Test at 2026-10-30 15:54:01.306
+    Set Up
     Open dev.xcrew.testbed.App
     Tap "continue" Button
     Tap "continue" Button
