@@ -146,10 +146,13 @@ func failingRunText(passing: Int) -> String {
         #expect(ToolOutput(text: "\n" + failingRunText(passing: 40), server: .mobileBuildMCP).compactTestText?.contains("  (40 passing tests left out: the run's result bundle lists them; failing tests are listed in full above)") == true)
     }
 
-    /// Passing tests are counted whenever the count's sentence is shorter than the lines it replaces: one passing test
-    /// stays listed, five are counted.
+    /// Passing tests are counted whenever the count's sentence is shorter than the lines it replaces: two passing tests
+    /// stay listed, their 82 characters against the sentence's 105, and three, 123, are counted. The failing tests' lines
+    /// dropped beside them aren't part of the comparison.
     @Test func aListIsCountedWhenItsCountIsShorterThanItsLines() {
         #expect(ToolOutput(text: failingRunText(passing: 1), server: .mobileBuildMCP).compactTestText == nil)
+        #expect(ToolOutput(text: failingRunText(passing: 2), server: .mobileBuildMCP).compactTestText == nil)
+        #expect(ToolOutput(text: failingRunText(passing: 3), server: .mobileBuildMCP).compactTestText?.contains("Test Results:\n  (3 passing tests left out: the run's result bundle lists them; failing tests are listed in full above)\n\n") == true)
         #expect(ToolOutput(text: failingRunText(passing: 5), server: .mobileBuildMCP).compactTestText?.contains("Test Results:\n  (5 passing tests left out: the run's result bundle lists them; failing tests are listed in full above)\n\n❌ 1 test failed, 5 passed") == true)
         #expect(ToolOutput(text: failingRunText(passing: 0), server: .mobileBuildMCP).compactTestText == nil)
     }

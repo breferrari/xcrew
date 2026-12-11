@@ -378,7 +378,8 @@ public struct ToolOutput: Sendable {
         }
     }
 
-    /// A test run's text without the passing tests it lists, which it counts instead; nil when there's none to count.
+    /// A test run's text without the passing tests it lists, which it counts instead; nil when there's none to count,
+    /// or the count is no shorter than their lines.
     public var compactTestText: String? { mobileText?.compacted()?.text }
 
     static func milliseconds(_ seconds: Double) -> Int {

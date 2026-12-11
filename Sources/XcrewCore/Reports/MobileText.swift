@@ -261,10 +261,10 @@ struct MobileText: Sendable {
 
     /// With `showTestTiming` on, a test run lists every passing test under `Test Results:`. This keeps the failures, the
     /// failing and skipped tests' lines, a repeated test's line counting its runs, which nothing else says, and the
-    /// summary, and counts the other passing tests when the count's sentence is shorter than the lines it replaces, a rule
-    /// that needs no chosen size: the run's result bundle lists them all. Nil when the count is no shorter, or the
-    /// summary leaves none to count, as when the only other line is an expected failure's, which it doesn't count as
-    /// passed, or the text is another shape.
+    /// summary. It counts the other passing tests when the count's sentence is shorter than their lines, in UTF-16 units
+    /// as Claude Code measures a result: a rule that needs no chosen size, since the run's result bundle lists them all.
+    /// Nil when the count is no shorter, when the summary leaves none to count (as when the only other line is an
+    /// expected failure's, which it doesn't count as passed), or when the text is another shape.
     func compacted() -> MobileText? {
         guard header.map({ MobileBuildMCPLine.isTestHeader($0.text) }) == true, let start = testResultsStart ?? cutListStart else { return nil }
         let headingWasCut = testResultsStart == nil
@@ -298,8 +298,8 @@ struct MobileText: Sendable {
         let them = passed == 1 ? "it" : "them"
         let note = "  (\(Space.counted(passed, "passing test")) left out: the run's result bundle lists \(them)" + whereFailures
         let heading = headingWasCut ? [Line(""), Line("Test Results:")] : []
-        let length = { (lines: [Line]) in lines.reduce(0) { $0 + $1.text.count + 1 } }
-        guard length(heading + [Line(note)]) < length(Array(section)) - length(kept) else { return nil }
+        let counted = section.filter { if case .passed(countsRuns: false) = $0.kind { true } else { false } }
+        guard note.utf16.count + 1 < counted.reduce(0, { $0 + $1.text.utf16.count + 1 }) else { return nil }
         return MobileText(lines: Array(lines[...start]) + heading + [Line(note)] + kept + Array(lines[end...]))
     }
 
