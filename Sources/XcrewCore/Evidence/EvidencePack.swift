@@ -15,9 +15,6 @@ public enum EvidencePack {
     /// The block's heading, which the routing rules name.
     public static let heading = "## Evidence"
 
-    /// Tests listed in each part; the rest are counted.
-    static let mostTests = 10
-
     /// The pack for the ledger the mod holds, with each red-to-green test's images read again from its failing
     /// run's result bundle, which `open` opens. Nil when there's nothing to say.
     public static func make(_ input: EvidenceInput, project: Project, machine: Machine, open: @escaping @Sendable (String) -> ResultBundle) async -> Text? {
@@ -53,12 +50,12 @@ public enum EvidencePack {
 
         let red = input.ledger.filter { $0.green == nil }
         if !red.isEmpty {
-            let lines = red.prefix(mostTests).map { entry in
+            let lines = red.map { entry in
                 "- `\(entry.test)`: " + quoted(entry.red.message ?? "failed") + (entry.flaky.map { flaky in
                     ", flaky, failing \(flaky.failed) of \(flaky.runs) runs" + (flaky.needed.map { ", passed \(flaky.passes ?? 0) of the \($0) needed \(FlakyMark.passesCountedFrom)" } ?? "")
                 } ?? "") + (entry.unseen == nil ? "" : ", \(Self.notInNewestRun)")
             }
-            parts.append(["Still red:"] + lines + more(red.count))
+            parts.append(["Still red:"] + lines)
         }
         if input.ledger.contains(where: { $0.flaky?.needed != nil }) { parts.append([FlakyMark.neededMeaning]) }
 
@@ -164,11 +161,6 @@ public enum EvidencePack {
             groups[shared, default: []].append(item)
         }
         return order.compactMap { groups[$0] }
-    }
-
-    /// `- +3 more`, past the tests listed, and where they all are.
-    static func more(_ count: Int) -> [String] {
-        count > mostTests ? ["- +\(count - mostTests) more; `/xcrew ledger` lists them all"] : []
     }
 
     static func quoted(_ message: String) -> String {

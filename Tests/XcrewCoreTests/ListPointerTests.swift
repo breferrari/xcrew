@@ -36,10 +36,6 @@ import Testing
         #expect(Self.sixty.allSatisfy { sentence.contains("unused \($0)") } && !sentence.contains("more"), "\(sentence)")
     }
 
-    @Test func theEvidencesTestsPastTheFirstTenPointToTheLedger() {
-        #expect(EvidencePack.more(12) == ["- +2 more; `/xcrew ledger` lists them all"])
-    }
-
     /// Every changed line not run, every target not reached, and every file outside the coverage or changed after it.
     @Test func coverageListsNameEveryItem() {
         let coverage = ChangedLineCoverage(

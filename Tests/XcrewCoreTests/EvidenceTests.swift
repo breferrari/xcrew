@@ -222,6 +222,13 @@ import XcrewTestSupport
             """)
     }
 
+    /// Every test still red is listed: the block is read in a pull request, where no ledger can be opened.
+    @Test func everyStillRedTestIsListed() async throws {
+        let tests = (1...12).map { "CartTests/testRed\($0)" }
+        let text = try #require(await Self.pack(try Self.input(tests.map { Self.entry($0, green: false) })))
+        #expect(text.block == (["## Evidence", "", "Still red:"] + tests.map { "- `\($0)`: \"failed\"" }).joined(separator: "\n"))
+    }
+
     /// A scope a group shares is scrubbed as every other text in the block.
     @Test func aSharedScopeHoldingAPathIsScrubbed() async throws {
         let project = Project.temporary()
