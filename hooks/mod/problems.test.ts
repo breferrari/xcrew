@@ -7,7 +7,7 @@ import { runCommand, stubCli, submitPrompt } from './testing'
 const BAND = {
   plugin: 'xcrew',
   component: 'AbovePrompt',
-  props: { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 10 }, view: {} },
+  props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 10 }, view: {} },
 } as const
 
 const PIN: Problem = { status: 'warn', id: 'xcode/pin', message: 'The project pins Xcode 26.4, which isn\'t installed: xcodes install 26.4' }

@@ -7,7 +7,7 @@ import { callTool, stubCli, submitPrompt } from './testing'
 const BAND = {
   plugin: 'xcrew',
   component: 'AbovePrompt',
-  props: { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 10 }, view: {} },
+  props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 10 }, view: {} },
 } as const
 
 const FEATURE = { worktree: 'feature', root: '/work/trees/feature', tool: 'test_sim', phase: 'testing 120 of 959' }
