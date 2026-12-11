@@ -48,5 +48,4 @@ import XcrewTestSupport
         #expect(report.result?.contains("Errors (1):") == true, "\(report.result ?? "")")
         #expect(report.result?.contains("✗ 3 |") == false)
     }
-
 }
