@@ -122,7 +122,7 @@ export function isWholeScope(scope: string): boolean {
  * - An entry no run has written for as long as the history is kept is dropped.
  * A test the run failed twice, as its own failure and a crash, is red with the first the run lists.
  */
-export function afterTestRun(ledger: Ledger | undefined, run: TestRun, marks?: readonly FlakyMark[], keptDays?: number): Ledger {
+export function afterTestRun(ledger: Ledger | undefined, run: TestRun, marks: readonly FlakyMark[] | undefined, keptDays: number): Ledger {
   const failed = new Map<string, Failure>()
   for (const failure of run.failures) if (failure.isTest && !failed.has(failure.title)) failed.set(failure.title, failure)
   const repeated = new Map((run.repeated ?? []).map(test => [test.test, test]))
@@ -188,7 +188,7 @@ function verdictMessage(verdict: Repetition | undefined): string {
 }
 
 /** The stored ledgers no run has written for as long as the history is kept. */
-export function staleLedgers(stored: Readonly<Record<string, unknown>>, now: number, keptDays?: number): string[] {
+export function staleLedgers(stored: Readonly<Record<string, unknown>>, now: number, keptDays: number): string[] {
   return Object.entries(stored).filter(([, value]) => isStale(ledgerOf(value)?.updated, now, keptDays)).map(([key]) => key)
 }
 

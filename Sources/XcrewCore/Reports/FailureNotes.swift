@@ -151,7 +151,7 @@ public enum FailureNotes {
     }
 
     /// The failing run's text with what the result bundle adds; nil when it adds nothing. With `images`, each failed
-    /// test's images are kept in its folder, and the runs kept there longer than `FailureImages.keptDays` before its `now`
+    /// test's images are kept in its folder, and the runs kept there longer than its kept days before its `now`
     /// are removed. The skips are read from the bundle's own test list, after the failures are looked up. `bundleIDs` and
     /// `labels` are as `lookingUp` takes them.
     static func adding(to text: MobileText, from bundle: ResultBundle, keepingImagesIn images: (folder: URL, now: Date, keptDays: Int)? = nil, repetitions: [ResultBundle.Repeated] = [], bundleIDs: [TestID: TestLookup.Resolution] = [:], crashCases: [TestID: TestID] = [:], labels: [TestID: String] = [:], cli: CLICommand) async -> Added? {

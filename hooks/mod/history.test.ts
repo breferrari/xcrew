@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import type { Report } from './cli'
-import { failedKey, historyKey, scopeKey, storedScopes, testsKey, updatedKey, xcodeKey } from './timing'
+import { failedKey, historyKey, keptDaysOf, scopeKey, storedScopes, testsKey, updatedKey, xcodeKey } from './timing'
 import { callTool, mapStore, runCommand, stubCli } from './testing'
 
 const NOW = Date.UTC(2026, 9, 30, 12, 0)

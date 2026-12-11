@@ -142,6 +142,16 @@ test('red tests no run has written within the history\'s time are no longer news
   expect(await card($)).not.toContain('Old/testGone')
 })
 
+/** Claude Code keeps sessions for `cleanupPeriodDays`: a red no run has written for longer is no longer news. */
+test('red tests are no longer news after the days Claude Code keeps sessions', async ($, on) => {
+  const old = NOW - 11 * 24 * 60 * 60_000
+  const stale = { entries: [{ test: 'Old/testGone', red: { scope: 'test_sim', at: old, message: 'x' }, failing: 'test_sim', last: old }], updated: old }
+  const clock = session(on, { ...runs(SLOW), 'ledger./work/App @ feat/card': stale })
+  on('settings.read', () => ({ value: { cleanupPeriodDays: 10 } }))
+  await start($, clock)
+  expect(await card($)).not.toContain('Old/testGone')
+})
+
 test('a long red list says how many it left out', async ($, on) => {
   const reds = Array.from({ length: 12 }, (_, index) => ({ test: `Module${index}Tests/SomeVeryLongTestCaseName/test_somethingQuiteDescriptive_${index}`, failing: `test_sim · Module${index}WithAVeryLongSchemeName` }))
   const clock = session(on, ledger(reds))

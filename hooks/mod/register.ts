@@ -1387,8 +1387,8 @@ async function branchState({ spawn, root, now, after, buildValue, problemsValue,
 
 /** The card as the CLI keeps it: its folder and branch, the time of its newest data, and its text, if it has any. */
 async function cardNow({ spawn, root, now, after, buildValue, problemsValue, getStored, storedKeys, cwd }: AnswerReach & Pick<Reach, 'getStored' | 'storedKeys' | 'cwd'>): Promise<SavedCard | undefined> {
-  const { folder, now: at, head, scopes, entries, updated } = await branchState({ spawn, root, now, after, buildValue, problemsValue, getStored, storedKeys, cwd })
-  return head ? savedCard({ folder, head, now: at, scopes, entries, updated }) : undefined
+  const { folder, now: at, head, scopes, entries, updated, keptDays } = await branchState({ spawn, root, now, after, buildValue, problemsValue, getStored, storedKeys, cwd })
+  return head ? savedCard({ folder, head, now: at, scopes, entries, updated, keptDays }) : undefined
 }
 
 /** The evidence for this branch, as the CLI words it from the ledger. */

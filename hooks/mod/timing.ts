@@ -44,7 +44,7 @@ export function keptDaysOf(setting: unknown): number {
 }
 
 /** A record dated more than `days` before `now`. An undated one isn't stale: it's dated when next seen. */
-export function isStale(updated: unknown, now: number, days: number = KEPT_DAYS_DEFAULT): boolean {
+export function isStale(updated: unknown, now: number, days: number): boolean {
   return typeof updated === 'number' && now - updated > days * DAY_MS
 }
 /** The build of the Xcode a scope's last run used, which a run on another starts the scope's times afresh from. */
@@ -77,7 +77,7 @@ export function historyScopes(keys: readonly string[]): { key: string; root: str
  * Whether a scope's history is kept: this version's key, holding runs a run wrote lately. One stored before keys held
  * their root, one no run has updated for as long as the history is kept, and one with no runs, all go.
  */
-export function keepsScope(key: string, runs: unknown, failed: unknown, updated: unknown, now: number, days?: number): boolean {
+export function keepsScope(key: string, runs: unknown, failed: unknown, updated: unknown, now: number, days: number): boolean {
   const isEmpty = (!Array.isArray(runs) || runs.length === 0) && (!Array.isArray(failed) || failed.length === 0)
   return keyParts(key) !== undefined && !isEmpty && !isStale(updated, now, days)
 }

@@ -49,7 +49,7 @@ export function splitArguments(line: string): string[] {
 }
 
 /** Which history lines a look keeps: those a run updated within the kept `days`; an undated one is dated now. */
-export function keptHistory(tools: string[], updated: Readonly<Record<string, unknown>>, now: number, days?: number): { kept: string[]; stamp: string[]; gone: string[] } {
+export function keptHistory(tools: string[], updated: Readonly<Record<string, unknown>>, now: number, days: number): { kept: string[]; stamp: string[]; gone: string[] } {
   const sorted = { kept: [] as string[], stamp: [] as string[], gone: [] as string[] }
   for (const tool of tools) {
     if (typeof updated[tool] !== 'number') sorted.stamp.push(tool)

@@ -58,8 +58,9 @@ public enum ProjectCard {
             try? JSONEncoder().encode(saved).write(to: file, options: .atomic)
         }
         let others = (try? FileManager.default.contentsOfDirectory(at: Self.folder(on: machine), includingPropertiesForKeys: nil)) ?? []
+        let keptDays = KeptDays.on(machine)
         for other in others where other != file {
-            if let card = read(other), (card.version ?? version) <= version, isStale(card, now: now, keptDays: KeptDays.on(machine)) { try? FileManager.default.removeItem(at: other) }
+            if let card = read(other), (card.version ?? version) <= version, isStale(card, now: now, keptDays: keptDays) { try? FileManager.default.removeItem(at: other) }
         }
     }
 

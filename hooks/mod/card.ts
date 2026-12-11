@@ -26,7 +26,7 @@ export type ScopeHistory = { scope: string; runs: readonly number[]; tests?: num
  * What the card is made from: this folder and the checkout on it, the time now, the run scopes of its repository still
  * fresh, each with when a run last updated it, and the branch's ledger entries with when the ledger was last updated.
  */
-export type CardState = { folder: string; head: Head; now: number; scopes: readonly (ScopeHistory & { updated: unknown })[]; entries: readonly LedgerEntry[]; updated: unknown; keptDays?: number }
+export type CardState = { folder: string; head: Head; now: number; scopes: readonly (ScopeHistory & { updated: unknown })[]; entries: readonly LedgerEntry[]; updated: unknown; keptDays: number }
 
 /**
  * The card as the CLI keeps it: its folder and branch, the time of its newest data and of its oldest, and its text, if

@@ -19,7 +19,6 @@ public struct FailureImages: Sendable, Equatable {
         return "and \(count) more \(count == 1 ? "image" : "images") in \(folder)"
     }
 
-
     /// A test's images among its exported attachments, moved to `<run>/<suite>/<test>/`: each snapshot comparison's
     /// reference, failing render and difference together, a repeated run's one comparison after another, the rest in the
     /// order they were attached. Nil when it attached none.

@@ -18,7 +18,6 @@ public struct SessionStamp: Codable, Equatable, Sendable {
         machine.value("CLAUDE_CODE_SESSION_ID")
     }
 
-
     /// A session's stamp: each writer's field from its own file, else from the one file an older xcrew kept for both.
     public static func read(_ session: String, on machine: Machine) -> SessionStamp? {
         let folder = self.folder(session, on: machine)
