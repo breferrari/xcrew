@@ -41,7 +41,7 @@ struct PassingNotificationTests {
         return try #require(json["data"] as? [String: Any])
     }
 
-    /// The field's case: 168 passed tests, each listed. The counts stay, and the passed tests are counted in one line
+    /// The field's case: 168 passed tests, each listed. The counts stay, and the passed tests are left out in one line
     /// that says where each test is.
     @Test func aPassingNotificationsJSONLeavesOutItsPassedTests() async throws {
         let data = try Self.data(of: await Self.report(Self.json(Array(repeating: "passed", count: 168), counts: (168, 0, 0))))
@@ -67,6 +67,13 @@ struct PassingNotificationTests {
         let json = Self.json(["passed", "failed"], counts: (1, 1, 0)).replacingOccurrences(of: #","xcresultPath":"\#(Self.bundle)""#, with: "")
         let data = try Self.data(of: await Self.report(json))
         #expect(data["testCasesLeftOut"] as? String == "passed tests left out to keep this result short; the counts above are complete, and every test is in /home/Library/Developer/MobileBuildMCP/workspaces/app-0000/logs/test_sim.log")
+    }
+
+    /// A selection, which MobileBuildMCP names from a scan of the sources, passes through as it came (#624).
+    @Test func aRunsSelectionStaysAsItCame() async throws {
+        let json = Self.json(["passed", "failed"], counts: (1, 1, 0)).replacingOccurrences(of: #""testCases":"#, with: #""tests":{"selected":["AppTests/Global/addsNumbers","AppTests/MathTests/divides"]},"testCases":"#)
+        let data = try Self.data(of: await Self.report(json))
+        #expect(data["tests"] as? [String: [String]] == ["selected": ["AppTests/Global/addsNumbers", "AppTests/MathTests/divides"]])
     }
 
     /// No passed test listed: nothing to leave out, so the result comes back as it was.

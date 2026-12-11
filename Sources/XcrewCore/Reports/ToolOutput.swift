@@ -361,8 +361,8 @@ public struct ToolOutput: Sendable {
         return String(decoding: encoded, as: UTF8.self)
     }
 
-    /// A MobileBuildMCP JSON test result with its passed test cases counted, where `pointer`, its result bundle or its
-    /// build log, holds every test; nil for anything else, or with none passed.
+    /// A MobileBuildMCP JSON test result without its passed test cases, in one line that points to `pointer`, its result
+    /// bundle or its build log, where every test is; nil for anything else, or with none passed.
     func compactingTests(pointer: String) -> String? {
         guard case let .mobileBuildMCPJSON(result) = shape, result.schema == MobileBuildMCPResult.testResultSchema else { return nil }
         return editingData { data in
