@@ -181,6 +181,8 @@ func failingRunText(passing: Int) -> String {
         #expect(compact.contains("Test Results:\n  (40 passing tests left out: the run's result bundle lists them; failing tests are listed in full above)\n\n❌ 1 test failed, 40 passed"))
         #expect(!compact.contains("truncated"))
         #expect(!compact.contains("test_case20"))
+        let short = failingRunText(passing: 2).replacingOccurrences(of: "  ✅ FormatterTests/test_case1() (0.001s)", with: "\n... [71437 characters truncated] ...\n\nterTests/test_case38() (0.001s)").replacingOccurrences(of: "1 test failed, 2 passed", with: "1 test failed, 40 passed")
+        #expect(ToolOutput(text: short, server: .mobileBuildMCP).compactTestText?.contains("Test Results:\n  (40 passing tests left out: the run's result bundle lists them; failing tests are listed in full above)\n\n❌ 1 test failed, 40 passed") == true)
     }
 
     /// Claude Code may cut a long result where the list's heading was, along with the failures above it, which xcrew then
