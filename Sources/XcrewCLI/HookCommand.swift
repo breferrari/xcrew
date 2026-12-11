@@ -8,7 +8,7 @@ struct HookCommand: Command {
     let takesWords = true
     let usage = [
         "hook session-start   (hook) routing rules and what this project still lacks",
-        "hook session-end     forgets what the ended session reported, run directly: the plugin's hook ends a session in bin/xcrew, without the CLI",
+        "hook session-end     forgets what the ended session reported, run directly: the plugin's hook ends a session in libexec/xcrew, without the CLI",
         "hook worktree-setup  (hook, async, at startup and resume) setup's automatic worktree form, in a linked worktree: the main checkout's config, xcrew's and unedited, with simulators of its own, where the worktree has none or the launcher's copy",
     ]
 
@@ -32,7 +32,7 @@ struct HookCommand: Command {
             if let session = event.session { SessionStamp.remove(session, on: machine) }
         case .worktreeSetup:
             var said: [String] = []
-            let retry = "`\(Worktree.setupCommand)` tries again"
+            let retry = "`\(CLICommand(on: machine)(Worktree.setupArguments))` tries again"
             _ = await CLI.run(["setup", "--worktree", "--auto"], context: CheckContext(project: project, machine: machine), print: { said.append($0) }, printError: { said.append("xcrew: \($0); \(retry)") })
             if !said.isEmpty { invocation.print(HookReply(event: event, context: said.joined(separator: "\n")).json) }
         case .sessionStart:
@@ -46,7 +46,7 @@ struct HookCommand: Command {
         return 0
     }
 
-    /// Claude Code sets CLAUDE_PLUGIN_ROOT for plugin hooks; bin/xcrew sets XCREW_ROOT.
+    /// Claude Code sets CLAUDE_PLUGIN_ROOT for plugin hooks; libexec/xcrew sets XCREW_ROOT.
     static func pluginRoot(_ machine: Machine) -> URL {
         URL(fileURLWithPath: machine.value("CLAUDE_PLUGIN_ROOT") ?? machine.value("XCREW_ROOT") ?? ".")
     }

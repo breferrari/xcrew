@@ -81,7 +81,7 @@ import XcrewTestSupport
         let bundle = "/runs/test_sim_1.xcresult"
         let nodes = (1...41).map { #"{"nodeType":"Test Case","nodeIdentifier":"Suite/test_\#($0)()","name":"test_\#($0)()","result":"Failed"}"# }.joined(separator: ",")
         let runner = FakeRunner(responses: ["xcrun xcresulttool get test-results tests --path \(bundle) --compact": .init(status: 0, stdout: #"{"testNodes":[\#(nodes)]}"#)])
-        let text = await Look.report(bundle: ResultBundle(path: bundle, runner: runner), named: nil, keptIn: FileManager.default.temporaryDirectory.appending(path: "xcrew-look-\(UUID().uuidString)"), now: Date())
+        let text = await Look.report(bundle: ResultBundle(path: bundle, runner: runner), named: nil, keptIn: FileManager.default.temporaryDirectory.appending(path: "xcrew-look-\(UUID().uuidString)"), now: Date(), cli: .bare)
         #expect(text == "xcrew: no failed test in test_sim_1.xcresult kept a screen recording, as a UI test's failed run does; `xcrew look <Suite/test> --bundle /runs/test_sim_1.xcresult` shows one test's steps", "\(text)")
     }
 
@@ -127,24 +127,24 @@ import XcrewTestSupport
     /// The line naming the failed tests not shown names each as a `look` command on this bundle takes it, one shell word.
     @Test func theLineOnTestsNotShownNamesEachAsAShellWord() {
         let tests = [TestID(suite: "Suite", name: "test"), TestID(xcresultID: "Outer/Inner/fails()"), TestID(xcresultID: "xctest (1) encountered an error")]
-        #expect(Look.moreLine(tests, bundle: "/runs/Run.xcresult") == "and 3 more failed tests: `xcrew look Suite/test --bundle /runs/Run.xcresult`, `xcrew look 'Outer/Inner/fails()' --bundle /runs/Run.xcresult` and `xcrew look 'xctest (1) encountered an error' --bundle /runs/Run.xcresult`")
+        #expect(Look.moreLine(tests, bundle: "/runs/Run.xcresult", cli: .bare) == "and 3 more failed tests: `xcrew look Suite/test --bundle /runs/Run.xcresult`, `xcrew look 'Outer/Inner/fails()' --bundle /runs/Run.xcresult` and `xcrew look 'xctest (1) encountered an error' --bundle /runs/Run.xcresult`")
     }
 
     /// A crash's case is headed by its own name, as `look` takes it, with no `/` after it.
     @Test func aCrashsCaseIsHeadedByItsName() async {
-        let text = await Look.report(bundle: ResultBundle(path: "/runs/Run.xcresult", runner: FakeRunner()), test: TestID(xcresultID: "xctest (1) encountered an error"), cases: [:], failed: [], keptIn: FileManager.default.temporaryDirectory.appending(path: "xcrew-look-\(UUID().uuidString)"), now: Date())
+        let text = await Look.report(bundle: ResultBundle(path: "/runs/Run.xcresult", runner: FakeRunner()), test: TestID(xcresultID: "xctest (1) encountered an error"), cases: [:], failed: [], keptIn: FileManager.default.temporaryDirectory.appending(path: "xcrew-look-\(UUID().uuidString)"), now: Date(), cli: .bare)
         #expect(text.hasPrefix("xcrew: couldn't read xctest (1) encountered an error's steps in Run.xcresult;"), "\(text)")
     }
 
     /// The line on a test list that couldn't be read names its xcresulttool command with the bundle quoted for a shell.
     @Test func theLineOnTestsNotReadQuotesItsPath() async {
-        let text = await Look.report(bundle: ResultBundle(path: "/My Runs/Run.xcresult", runner: FakeRunner()), named: nil, keptIn: FileManager.default.temporaryDirectory.appending(path: "xcrew-look-\(UUID().uuidString)"), now: Date())
+        let text = await Look.report(bundle: ResultBundle(path: "/My Runs/Run.xcresult", runner: FakeRunner()), named: nil, keptIn: FileManager.default.temporaryDirectory.appending(path: "xcrew-look-\(UUID().uuidString)"), now: Date(), cli: .bare)
         #expect(text == "xcrew: couldn't read the tests in Run.xcresult; `xcrun xcresulttool get test-results tests --path '/My Runs/Run.xcresult'` says why", "\(text)")
     }
 
     /// The line on a test whose steps couldn't be read names its xcresulttool command with each word quoted for a shell.
     @Test func theLineOnStepsNotReadQuotesItsCommand() async {
-        let text = await Look.report(bundle: ResultBundle(path: "/My Runs/Run.xcresult", runner: FakeRunner()), test: TestID(xcresultID: "Outer/Inner/fails()"), cases: [:], failed: [], keptIn: FileManager.default.temporaryDirectory.appending(path: "xcrew-look-\(UUID().uuidString)"), now: Date())
+        let text = await Look.report(bundle: ResultBundle(path: "/My Runs/Run.xcresult", runner: FakeRunner()), test: TestID(xcresultID: "Outer/Inner/fails()"), cases: [:], failed: [], keptIn: FileManager.default.temporaryDirectory.appending(path: "xcrew-look-\(UUID().uuidString)"), now: Date(), cli: .bare)
         #expect(text.hasSuffix("`xcrun xcresulttool get test-results activities --test-id 'Outer/Inner/fails()' --path '/My Runs/Run.xcresult'` says why"), "\(text)")
     }
 }

@@ -140,8 +140,8 @@ public enum FailureNotes {
 
     /// The line sending Claude to `look` on this run's bundle, so a later run doesn't stand in for it, the test and the
     /// bundle each one word of the command.
-    static func lookLine(_ test: TestID, bundle: String) -> String {
-        "      \(lookLabel) the steps leading to the failure and the screen at it, with the `look` tool or `\(test.lookCommand(bundle: bundle))`"
+    static func lookLine(_ test: TestID, bundle: String, cli: CLICommand) -> String {
+        "      \(lookLabel) the steps leading to the failure and the screen at it, with the `look` tool or `\(test.lookCommand(bundle: bundle, cli: cli))`"
     }
 
     /// The text with its notes, and each failed test's images, for the failures pane.
@@ -154,8 +154,8 @@ public enum FailureNotes {
     /// test's images are kept in its folder, and the runs kept there longer than `FailureImages.keptDays` before its `now`
     /// are removed. The skips are read from the bundle's own test list, after the failures are looked up. `bundleIDs` and
     /// `labels` are as `lookingUp` takes them.
-    static func adding(to text: MobileText, from bundle: ResultBundle, keepingImagesIn images: (folder: URL, now: Date)? = nil, repetitions: [ResultBundle.Repeated] = [], bundleIDs: [TestID: TestLookup.Resolution] = [:], crashCases: [TestID: TestID] = [:], labels: [TestID: String] = [:]) async -> Added? {
-        guard let pending = await lookingUp(text, from: bundle, keepingImagesIn: images, repetitions: repetitions, bundleIDs: bundleIDs, crashCases: crashCases, labels: labels) else { return nil }
+    static func adding(to text: MobileText, from bundle: ResultBundle, keepingImagesIn images: (folder: URL, now: Date)? = nil, repetitions: [ResultBundle.Repeated] = [], bundleIDs: [TestID: TestLookup.Resolution] = [:], crashCases: [TestID: TestID] = [:], labels: [TestID: String] = [:], cli: CLICommand) async -> Added? {
+        guard let pending = await lookingUp(text, from: bundle, keepingImagesIn: images, repetitions: repetitions, bundleIDs: bundleIDs, crashCases: crashCases, labels: labels, cli: cli) else { return nil }
         return pending.adding(skips: pending.readsSkips ? ResultBundle.skippedTests(listing: TestList(await bundle.tests())) : [])
     }
 
@@ -205,7 +205,7 @@ public enum FailureNotes {
     /// `System Failures` case `crashCases` files it under, where the bundle keeps its log; a crash alone is looked up
     /// under its own id, as any test is. A test's `labels` entry goes under its first line's place, before its other
     /// notes.
-    static func lookingUp(_ text: MobileText, from bundle: ResultBundle, keepingImagesIn images: (folder: URL, now: Date)? = nil, repetitions repeatedTests: [ResultBundle.Repeated] = [], bundleIDs: [TestID: TestLookup.Resolution] = [:], crashCases: [TestID: TestID] = [:], labels: [TestID: String] = [:]) async -> Pending? {
+    static func lookingUp(_ text: MobileText, from bundle: ResultBundle, keepingImagesIn images: (folder: URL, now: Date)? = nil, repetitions repeatedTests: [ResultBundle.Repeated] = [], bundleIDs: [TestID: TestLookup.Resolution] = [:], crashCases: [TestID: TestID] = [:], labels: [TestID: String] = [:], cli: CLICommand) async -> Pending? {
         let imagesFolder = images?.folder
         var order: [FailedLine] = []
         var located: Set<FailedLine> = []
@@ -283,7 +283,7 @@ public enum FailureNotes {
                         (FailureImages?.none, false)
                     }
                     if let attached { added += attached.shown.map { "      \(imageLabel) \($0)" } + (attached.more.map { ["      \($0)"] } ?? []) }
-                    if recorded { added.append(lookLine(named, bundle: bundle.path)) }
+                    if recorded { added.append(lookLine(named, bundle: bundle.path, cli: cli)) }
                     return (key, id, added, attached)
                 }
             }

@@ -233,7 +233,7 @@ func failingRunText(passing: Int) -> String {
     @Test func aSkippedLineNamingNoTestReadsNoTestList() async {
         let runner = RecordingRunner(FakeRunner())
         let text = MobileText("🧪 Test\n\nTest Results:\n  ⏭️ something odd\n")
-        #expect(await FailureNotes.adding(to: text, from: ResultBundle(path: "/b.xcresult", runner: runner)) == nil)
+        #expect(await FailureNotes.adding(to: text, from: ResultBundle(path: "/b.xcresult", runner: runner), cli: .bare) == nil)
         #expect(runner.asked.isEmpty, "\(runner.asked)")
     }
 
@@ -335,7 +335,7 @@ func failingRunText(passing: Int) -> String {
         let added = await FailureNotes.addingText(to: Captured.text("mobileTestsFailedUnlocated"), from: ResultBundle(path: bundle, runner: runner))
         #expect(added.contains("failed - deliberate failure\n    /Users/dev/App/Tests/FormatterTests.swift:7"))
         // The location lands as the failure's own location line, as if the server had written it.
-        let model = await FailureNotes.adding(to: MobileText(Captured.text("mobileTestsFailedUnlocated")), from: ResultBundle(path: bundle, runner: runner))
+        let model = await FailureNotes.adding(to: MobileText(Captured.text("mobileTestsFailedUnlocated")), from: ResultBundle(path: bundle, runner: runner), cli: .bare)
         let failure = try #require(model?.text.lines.firstIndex { $0.failing?.test == TestID(suite: "FormatterTests", name: "test_symbol") })
         #expect(model?.text.location(after: failure)?.line == "7")
     }
@@ -380,7 +380,7 @@ func failingRunText(passing: Int) -> String {
         let text = "\n🧪 Test\n\nTest Failures (3):\n\n  ✗ ProbeTests / testTwice: first assertion\n    /work/App/Tests/ProbeTests.swift:10\n\n  ✗ ProbeTests / testTwice: second assertion\n    /work/App/Tests/ProbeTests.swift:14\n\n  ✗ ProbeTests / testTwice: first assertion\n    /work/App/Tests/ProbeTests.swift:10\n\n❌ 1 test failed, 0 passed, 0 skipped (⏱️ 1.0s)"
         let listing = #"{"testNodes":[{"nodeType":"Test Case","nodeIdentifier":"ProbeTests/testTwice()","result":"Failed","children":[{"nodeType":"Repetition","result":"Failed"},{"nodeType":"Repetition","result":"Failed"}]}]}"#
         let repeated = ResultBundle.repetitions(listing: TestList(listing))
-        let added = await FailureNotes.adding(to: MobileText(text), from: ResultBundle(path: "/b.xcresult", runner: FakeRunner()), repetitions: repeated)?.text.text ?? text
+        let added = await FailureNotes.adding(to: MobileText(text), from: ResultBundle(path: "/b.xcresult", runner: FakeRunner()), repetitions: repeated, cli: .bare)?.text.text ?? text
         #expect(added.contains("second assertion\n    /work/App/Tests/ProbeTests.swift:14"), "\(added)")
         #expect(added.components(separatedBy: "first assertion").count == 2, "\(added)")
         #expect(added.contains("Test Failures (2):"), "\(added)")
@@ -737,10 +737,10 @@ func failingRunText(passing: Int) -> String {
 
     /// A warning kept off the prompt, such as the pin's, is named, so "No problems." doesn't contradict the full doctor.
     @Test func doctorProblemsNamesWhatItKeepsOffThePrompt() {
-        let kept = "Kept off the prompt: xcode/pin. `xcrew doctor` shows it."
+        let kept = "Kept off the prompt: xcode/pin. `/xcrew doctor` shows it."
         #expect(Doctor.problemsText(lines: [], kept: ["xcode/pin"]) == ["No problems.", kept])
         #expect(Doctor.problemsText(lines: ["warn  a/b  c"], kept: ["xcode/pin"]) == ["warn  a/b  c", kept])
-        #expect(Doctor.problemsText(lines: [], kept: ["xcode/pin", "xcode/ci"]) == ["No problems.", "Kept off the prompt: xcode/pin and xcode/ci. `xcrew doctor` shows them."])
+        #expect(Doctor.problemsText(lines: [], kept: ["xcode/pin", "xcode/ci"]) == ["No problems.", "Kept off the prompt: xcode/pin and xcode/ci. `/xcrew doctor` shows them."])
     }
 }
 
@@ -902,7 +902,7 @@ func failingRunText(passing: Int) -> String {
 extension FailureNotes {
     /// The notes on a text as text, as the assertions above read them.
     static func addingText(to text: String, from bundle: ResultBundle, keepingImagesIn images: URL? = nil) async -> String {
-        await adding(to: MobileText(text), from: bundle, keepingImagesIn: images.map { ($0, Date()) })?.text.text ?? text
+        await adding(to: MobileText(text), from: bundle, keepingImagesIn: images.map { ($0, Date()) }, cli: .bare)?.text.text ?? text
     }
 }
 
@@ -920,14 +920,14 @@ extension FailureNotes {
     func notesWithNowhereToGoLeaveTheTextAsItWas() async throws {
         // A skipped test the text leaves out goes before the summary line; with none, nothing is added.
         let text = MobileText("🧪 Test\n\nTest Results:\n  ⏭️ OtherTests/test_other() (0.000s)\n")
-        #expect(await FailureNotes.adding(to: text, from: Self.bundle(listing: try Raw.file("timing.tests.json"))) == nil)
+        #expect(await FailureNotes.adding(to: text, from: Self.bundle(listing: try Raw.file("timing.tests.json")), cli: .bare) == nil)
     }
 
     @Test(.enabled(if: Testbed.isCheckedOut, "no test bed"))
     func aNoteOfSeveralLinesIsReadAsSeveralLines() async throws {
         let listing = try Raw.file("timing.tests.json").replacingOccurrences(of: "waits for the farewell screen", with: #"waits\nsee the ticket"#)
         let text = MobileText(try Raw.text("timing"))
-        let added = try #require(await FailureNotes.adding(to: text, from: Self.bundle(listing: listing))).text
+        let added = try #require(await FailureNotes.adding(to: text, from: Self.bundle(listing: listing), cli: .bare)).text
         #expect(added.lines.map(\.text) == MobileText(added.text).lines.map(\.text))
     }
 

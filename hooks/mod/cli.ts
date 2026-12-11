@@ -81,7 +81,20 @@ const RECHECK_MS = 30_000
 
 
 export function shimPath(pluginRoot: string): string {
-  return `${pluginRoot}/bin/xcrew`
+  return `${pluginRoot}/libexec/xcrew`
+}
+
+/** What a shell reads as part of a word, unquoted. */
+const SHELL_PLAIN = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-'
+
+/**
+ * An xcrew command as a note Claude reads names it: the launcher by its full path, since the Bash tool has no plugin
+ * folder on its `PATH`, a word as a shell reads it, quoted unless it's ASCII letters, digits and `/._-` only.
+ */
+export function cliCommand(pluginRoot: string, args: string): string {
+  const launcher = shimPath(pluginRoot)
+  const plain = [...launcher].every(character => SHELL_PLAIN.includes(character))
+  return `${plain ? launcher : `'${launcher.split("'").join("'\\''")}'`} ${args}`
 }
 
 /** A build the shim couldn't make: why, from what it wrote. */

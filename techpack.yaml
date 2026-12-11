@@ -10,17 +10,17 @@ minMCSVersion: "2026.10.30"
 # The plugin installs from this repo's marketplace as xcrew@breferrari, the id a direct install
 # uses, and updates with its releases, not with the pack's ref. The pack adds the Homebrew package
 # the plugin needs, asks which workspace to build and runs the checks, all through the checkout's
-# bin/xcrew. The simulator defaults to the newest iPhone installed; /xcrew:setup finds the schemes.
+# libexec/xcrew. The simulator defaults to the newest iPhone installed; /xcrew:setup finds the schemes.
 # Tests/ManifestTests keeps the prompts and checks in step with the Swift CLI.
 ignore:
-  # Only what the pack runs itself matters here: mcs/, bin/, Package.swift and Sources/. The plugin
+  # Only what the pack runs itself matters here: mcs/, libexec/, Package.swift and Sources/. The plugin
   # updates through its marketplace.
   - Tests/
   - docs/
   - CONTRIBUTING.md
   - SECURITY.md
   - CHANGELOG.md
-  - CLAUDE.md
+  - .claude/
   - tsconfig.json
   - scripts/
   - .claude-plugin/
@@ -28,7 +28,6 @@ ignore:
   - skills/
   - context/
   - types/
-  - libexec/
 
 prompts:
   - key: PROJECT

@@ -388,7 +388,7 @@ test('running xcrew setup reads the doctor again at once, whatever setup printed
   await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
   await clock.settle()
   problems.push(STALE)
-  await $.tool.call({ tool: 'Bash', command: '"/plugins/xcrew/bin/xcrew" setup --app-scheme App' } as never)
+  await $.tool.call({ tool: 'Bash', command: '"/plugins/xcrew/libexec/xcrew" setup --app-scheme App' } as never)
   await clock.settle()
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: /restart Claude Code to load it/ })).toBeDefined()

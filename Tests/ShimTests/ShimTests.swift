@@ -2,7 +2,7 @@ import Foundation
 import Testing
 import XcrewTestSupport
 
-/// Runs the real `bin/xcrew` against a copy of the repository's layout, with a fake `swift` that
+/// Runs the real `libexec/xcrew` against a copy of the repository's layout, with a fake `swift` that
 /// records each build and produces a stand-in binary.
 @Suite struct ShimTests {
     let root: URL
@@ -17,8 +17,8 @@ import XcrewTestSupport
         cache = base.appending(path: "cache")
         log = base.appending(path: "builds.log")
         hashLog = base.appending(path: "hashes.log")
-        try FileManager.default.createDirectory(at: root.appending(path: "bin"), withIntermediateDirectories: true)
-        try FileManager.default.copyItem(at: repository.appending(path: "bin/xcrew"), to: root.appending(path: "bin/xcrew"))
+        try FileManager.default.createDirectory(at: root.appending(path: "libexec"), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: repository.appending(path: "libexec/xcrew"), to: root.appending(path: "libexec/xcrew"))
         try write("// swift-tools-version:6.0\n", to: "Package.swift")
         try write("print(1)\n", to: "Sources/xcrew/main.swift")
 
@@ -71,7 +71,7 @@ import XcrewTestSupport
             try pipe.fileHandleForWriting.write(contentsOf: Data(input.utf8))
             try pipe.fileHandleForWriting.close()
         }
-        process.executableURL = root.appending(path: "bin/xcrew")
+        process.executableURL = root.appending(path: "libexec/xcrew")
         process.arguments = arguments
         process.environment = [
             "PATH": "\(root.appending(path: "fakebin").path):/usr/bin:/bin",
@@ -265,7 +265,7 @@ extension ShimTests {
     /// `errors` takes its standard error in place of a pipe, and `saying` is what the build prints as it ends.
     func startHeldBuild(_ hold: URL, errors stream: FileHandle? = nil, saying: String? = nil) throws -> (process: Process, output: Pipe, errors: Pipe) {
         let process = Process()
-        process.executableURL = root.appending(path: "bin/xcrew")
+        process.executableURL = root.appending(path: "libexec/xcrew")
         process.arguments = ["--binary-path"]
         process.environment = ["PATH": "\(root.appending(path: "fakebin").path):/usr/bin:/bin", "HOME": FileManager.default.temporaryDirectory.path, "XCREW_CACHE": cache.path, "HOLD_BUILD": hold.path]
             .merging(saying.map { ["BUILD_SAYS": $0] } ?? [:]) { $1 }

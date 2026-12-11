@@ -97,7 +97,7 @@ test('only tools that build the project are held back after a manifest edit', ()
 })
 
 test('a shell command that runs xcrew setup is recognised, by any path, quoted or not', () => {
-  for (const command of ['xcrew setup', '"/plugins/xcrew/bin/xcrew" setup --app-scheme App', 'cd ios && ~/xcrew/bin/xcrew setup', "'/a b/bin/xcrew' setup", '(xcrew setup)', 'xcrew setup;echo done']) expect(runsSetup(command)).toBe(true)
+  for (const command of ['xcrew setup', '"/plugins/xcrew/libexec/xcrew" setup --app-scheme App', 'cd ios && ~/xcrew/libexec/xcrew setup', "'/a b/libexec/xcrew' setup", '(xcrew setup)', 'xcrew setup;echo done']) expect(runsSetup(command)).toBe(true)
   for (const command of ['xcrew doctor', 'xcrewsetup', 'echo xcrew setups', 'myxcrew setup']) expect(runsSetup(command)).toBe(false)
 })
 

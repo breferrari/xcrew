@@ -44,10 +44,10 @@ public struct TestID: Sendable, Hashable {
     var lookName: String { name.contains("/") ? xcresultID : title }
 
     /// The `xcrew look` command on it in `bundle`, each a word a shell passes on as it is.
-    func lookCommand(bundle: String) -> String { Self.lookCommand(naming: ShellWord.word(lookName), bundle: bundle) }
+    func lookCommand(bundle: String, cli: CLICommand) -> String { Self.lookCommand(naming: ShellWord.word(lookName), bundle: bundle, cli: cli) }
 
     /// The `xcrew look` command naming a test as `test` gives it, a word or a placeholder, in `bundle`.
-    static func lookCommand(naming test: String, bundle: String) -> String { "xcrew look \(test) --bundle \(ShellWord.word(bundle))" }
+    static func lookCommand(naming test: String, bundle: String, cli: CLICommand) -> String { cli("look \(test) --bundle \(ShellWord.word(bundle))") }
 
     /// `Suite/test()`, as `xcresulttool` names one; a test with no suite by its function, and the case a crash under
     /// `System Failures` is filed as by itself.

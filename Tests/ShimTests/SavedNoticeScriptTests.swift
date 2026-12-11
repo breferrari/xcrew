@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-/// Runs the real `scripts/saved-notice.sh` against a stand-in for Claude Code's executable, with a `bin/xcrew` that
+/// Runs the real `scripts/saved-notice.sh` against a stand-in for Claude Code's executable, with a `libexec/xcrew` that
 /// keeps the notice it's handed and, for one in today's shape, answers as `xcrew report` does when it reads the saved file
 /// back. Whether the real `xcrew report` reads it is the canary's to say, against the real executable.
 @Suite struct SavedNoticeScriptTests {
@@ -14,12 +14,12 @@ import Testing
     func check(_ executable: String) async throws -> (status: Int32, errors: String, notice: String) {
         let root = FileManager.default.temporaryDirectory.appending(path: "xcrew-notice-\(UUID().uuidString)")
         // A stand-in for the test bed's capture: the stand-in xcrew never reads what was saved.
-        for folder in ["scripts", "bin", "testbed/captures/raw"] {
+        for folder in ["scripts", "libexec", "testbed/captures/raw"] {
             try FileManager.default.createDirectory(at: root.appending(path: folder), withIntermediateDirectories: true)
         }
         try FileManager.default.copyItem(at: repository.appending(path: "scripts/saved-notice.sh"), to: root.appending(path: "scripts/saved-notice.sh"))
         try #"{"structuredContent":{"schema":"mobilebuildmcp.output.test-result"}}"#.write(to: root.appending(path: "testbed/captures/raw/serial.json"), atomically: true, encoding: .utf8)
-        let xcrew = root.appending(path: "bin/xcrew")
+        let xcrew = root.appending(path: "libexec/xcrew")
         try """
         #!/bin/sh
         tee "$(dirname "$0")/../notice.txt" | perl -0777 -ne 'print "{\\"result\\":\\"the full result is in $1\\"}" if /saved to (\\S+)\\.\\n/'

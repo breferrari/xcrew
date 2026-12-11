@@ -96,7 +96,7 @@ struct ProjectCommand: Command {
             } else if let scheme = project.schemeToBuild {
                 answer.scheme = scheme
             } else {
-                answer.setup = await SessionBriefing.setupOffer(for: project, using: invocation.context.runner)
+                answer.setup = await SessionBriefing.setupOffer(for: project, using: invocation.context.runner, cli: CLICommand(on: invocation.context.machine))
             }
         }
         if invocation.arguments.has("xcode"), let read = await XcodeSelection.read(for: project, machine: invocation.context.machine) {

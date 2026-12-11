@@ -4,7 +4,7 @@ import type { Engine } from 'claude-code/testing'
 import { historyKey, scopeKey, updatedKey } from './timing'
 import { callTool, runCommand } from './testing'
 
-/** Stands for the engine: registers commands, and answers `bin/xcrew` with `outputs[subcommand]`. */
+/** Stands for the engine: registers commands, and answers `libexec/xcrew` with `outputs[subcommand]`. */
 function engine(on: On, outputs: Record<string, string> = {}) {
   const registered: string[] = []
   const runs: (readonly string[])[] = []
@@ -55,7 +55,7 @@ test('/xcrew doctor shows the doctor\'s report without a turn for Claude', async
 
   // One run of the checks gives both the report and the band's problems.
   expect(seen.runs.map(argv => argv.slice(1))).toEqual([['doctor', '--text-and-problems']])
-  expect(seen.runs[0]?.[0]).toMatch(/\/bin\/xcrew$/)
+  expect(seen.runs[0]?.[0]).toMatch(/\/libexec\/xcrew$/)
   expect(ran.text).toContain('warn  xcode/pin')
   expect(ran.context).toBeUndefined()
 })
@@ -172,6 +172,44 @@ test('/xcrew xcode shows which Xcode is which, from the CLI', async ($, on) => {
   const ran = await runCommand($, 'xcrew', 'xcode')
   expect(seen.runs.map(argv => argv.slice(1))).toEqual([['xcode']])
   expect(ran.text).toBe('selected  Xcode 27.2, at /Applications/Xcode.app')
+})
+
+test('/xcrew passes any other command to the CLI, with its arguments, and answers with what it printed', async ($, on) => {
+  mock.store(on)
+  const seen = engine(on, { affected: 'AppTests\nCoreTests\n' })
+  await start($)
+  const ran = await runCommand($, 'xcrew', 'affected --base main')
+  expect(seen.runs.map(argv => argv.slice(1))).toEqual([['affected', '--base', 'main']])
+  expect(ran.text).toBe('AppTests\nCoreTests')
+})
+
+test('/xcrew passes one of its own names to the CLI when arguments follow, as in /xcrew setup --worktree', async ($, on) => {
+  mock.store(on)
+  const seen = engine(on, { setup: 'wrote .mobilebuildmcp/config.yaml\n' })
+  await start($)
+  const ran = await runCommand($, 'xcrew', 'setup --worktree')
+  expect(seen.runs.map(argv => argv.slice(1))).toEqual([['setup', '--worktree']])
+  expect(ran.text).toBe('wrote .mobilebuildmcp/config.yaml')
+})
+
+test('/xcrew keeps a quoted argument whole, spaces included', async ($, on) => {
+  mock.store(on)
+  const seen = engine(on)
+  await start($)
+  await runCommand($, 'xcrew', 'graph --owner "Sources/App/My View.swift"')
+  await runCommand($, 'xcrew', "graph --owner 'Sources/App/Other View.swift'")
+  expect(seen.runs.map(argv => argv.slice(1))).toEqual([
+    ['graph', '--owner', 'Sources/App/My View.swift'],
+    ['graph', '--owner', 'Sources/App/Other View.swift'],
+  ])
+})
+
+test('/xcrew alone says any other xcrew command runs through it', async ($, on) => {
+  mock.store(on)
+  engine(on)
+  await start($)
+  const ran = await runCommand($, 'xcrew')
+  expect(ran.text).toContain('/xcrew affected')
 })
 
 test('/xcrew alone lists what it can do', async ($, on) => {

@@ -28,11 +28,17 @@ import XcrewTestSupport
     static let lldbNote = "xcrew: MobileBuildMCP's default debugger backend, DAP, doesn't run LLDB commands such as `expr`; its CLI backend does. `xcrew setup --debugger-backend lldb-cli` writes it into .mobilebuildmcp/config.yaml, read from the next start of Claude Code."
 
     func notes(_ text: String, server: Server = .mobileBuildMCP, isError: Bool = true) -> [String] {
-        ToolErrorNotes.notes(for: ToolOutput(text: text, server: server, isError: isError))
+        ToolErrorNotes.notes(for: ToolOutput(text: text, server: server, isError: isError), cli: .bare)
     }
 
     @Test func aScreenshotOfATwoDisplaySimulatorNamesSimctlsDisplayOption() {
         #expect(notes(Self.twoDisplays) == [Self.displayNote])
+    }
+
+    @Test func theLLDBNoteNamesTheCLIByItsFullPath() {
+        let machine = Machine(environment: ["XCREW_ROOT": "/plugins/xcrew"], home: URL(fileURLWithPath: "/nonexistent-home"), runner: FakeRunner(), files: RootedFiles(roots: []))
+        let said = ToolErrorNotes.notes(for: ToolOutput(text: Self.dap, server: .mobileBuildMCP, isError: true), cli: CLICommand(on: machine))
+        #expect(said.first?.contains("`/plugins/xcrew/libexec/xcrew setup --debugger-backend lldb-cli` writes it") == true, "\(said)")
     }
 
     @Test func anLLDBCommandUnderDAPNamesTheCLIBackend() {

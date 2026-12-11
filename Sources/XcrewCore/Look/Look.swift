@@ -11,14 +11,14 @@ public enum Look {
     /// What `look` says about one test in `bundle`, or, with none named, about its failed UI tests: those whose failed
     /// runs kept a screen recording. Screens are kept under `folder`, in a folder per run, and runs kept there too long
     /// before `now` are removed.
-    public static func report(bundle: ResultBundle, named: String?, keptIn folder: URL, now: Date) async -> String {
+    public static func report(bundle: ResultBundle, named: String?, keptIn folder: URL, now: Date, cli: CLICommand) async -> String {
         let listing = TestList(await bundle.tests())
         let failed = listing.json == nil ? nil : ResultBundle.failedTests(in: listing.nodes)
         if let named {
             let lookup = TestLookup(nodes: listing.nodes)
-            return await report(bundle: bundle, test: test(named, among: lookup), cases: lookup.cases, failed: failed, keptIn: folder, now: now)
+            return await report(bundle: bundle, test: test(named, among: lookup), cases: lookup.cases, failed: failed, keptIn: folder, now: now, cli: cli)
         }
-        return await report(bundle: bundle, test: nil, cases: ResultBundle.testCases(in: listing.nodes), failed: failed, keptIn: folder, now: now)
+        return await report(bundle: bundle, test: nil, cases: ResultBundle.testCases(in: listing.nodes), failed: failed, keptIn: folder, now: now, cli: cli)
     }
 
     /// The test a name means, among the bundle's: the name as given, `()` or not, a top-level test's by its function's
@@ -44,7 +44,7 @@ public enum Look {
     /// `failed` is the run's failed tests, nil when its test list couldn't be read. The run's size is recorded once all its
     /// tests are looked at: they're looked at side by side, and a measure taken before another's write would record too
     /// few.
-    static func report(bundle: ResultBundle, test: TestID?, cases: [TestID: [[String: Any]]], failed: [TestID]?, keptIn folder: URL, now: Date) async -> String {
+    static func report(bundle: ResultBundle, test: TestID?, cases: [TestID: [[String: Any]]], failed: [TestID]?, keptIn folder: URL, now: Date, cli: CLICommand) async -> String {
         let name = URL(fileURLWithPath: bundle.path).lastPathComponent
         let run = bundle.runFolder(in: folder)
         FailureImages.prune(in: folder, now: now)
@@ -91,23 +91,23 @@ public enum Look {
         }
         FailureImages.record(run)
         guard !shown.isEmpty else {
-            return noRecording(in: name, bundle: bundle.path)
+            return noRecording(in: name, bundle: bundle.path, cli: cli)
         }
         unshown += failed.dropFirst(next)
-        return (shown + (unshown.isEmpty ? [] : [moreLine(unshown, bundle: bundle.path)])).joined(separator: "\n")
+        return (shown + (unshown.isEmpty ? [] : [moreLine(unshown, bundle: bundle.path, cli: cli)])).joined(separator: "\n")
     }
 
     /// The backticked command listing the tests in `bundle`.
     static func testsCommand(_ bundle: String) -> String { "`xcrun xcresulttool get test-results tests --path \(ShellWord.word(bundle))`" }
 
     /// The line on a run, `name` at `bundle`, none of whose failed tests kept a screen recording.
-    static func noRecording(in name: String, bundle: String) -> String {
-        "xcrew: no failed test in \(name) kept a screen recording, as a UI test's failed run does; `\(TestID.lookCommand(naming: "<Suite/test>", bundle: bundle))` shows one test's steps"
+    static func noRecording(in name: String, bundle: String, cli: CLICommand) -> String {
+        "xcrew: no failed test in \(name) kept a screen recording, as a UI test's failed run does; `\(TestID.lookCommand(naming: "<Suite/test>", bundle: bundle, cli: cli))` shows one test's steps"
     }
 
     /// The line naming the failed tests not shown, each as a `look` command on this bundle takes it.
-    static func moreLine(_ unshown: [TestID], bundle: String) -> String {
-        "and \(unshown.count) more failed \(unshown.count == 1 ? "test" : "tests")" + ResultBundle.listed(unshown.map { "`\($0.lookCommand(bundle: bundle))`" }, rest: "\(testsCommand(bundle)) lists them all")
+    static func moreLine(_ unshown: [TestID], bundle: String, cli: CLICommand) -> String {
+        "and \(unshown.count) more failed \(unshown.count == 1 ? "test" : "tests")" + ResultBundle.listed(unshown.map { "`\($0.lookCommand(bundle: bundle, cli: cli))`" }, rest: "\(testsCommand(bundle)) lists them all")
     }
 
     /// One test's failed runs, each with its steps, failure and screen, then where it passed; nil when none failed. A

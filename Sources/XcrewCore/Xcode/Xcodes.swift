@@ -117,7 +117,7 @@ public enum Xcodes {
     }
 
     /// Where the launcher records it: xcrew's cache, below `launches` at the project's real path with a `.launch` suffix, as
-    /// `bin/xcrew` keeps its keys below `roots`, so a project inside another has a record beside the other's folder.
+    /// `libexec/xcrew` keeps its keys below `roots`, so a project inside another has a record beside the other's folder.
     static func launchRecord(of project: Project, on machine: Machine) -> URL {
         URL(fileURLWithPath: machine.cacheFolder.path + "/launches" + project.canonicalRoot + ".launch")
     }

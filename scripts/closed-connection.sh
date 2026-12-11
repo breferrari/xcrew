@@ -11,6 +11,6 @@ error=$(perl -0777 -ne '
   echo "Claude Code's executable no longer raises an MCP error \"Connection closed\" from its own template: xcrew notes a closed Xcode MCP connection by those words, so read the new error and update ClosedConnection and scripts/closed-connection.sh" >&2
   exit 1
 }
-printf '%s' "$error" | bin/xcrew note --server xcode --error | grep -qF '/mcp' && exit 0
+printf '%s' "$error" | libexec/xcrew note --server xcode --error | grep -qF '/mcp' && exit 0
 echo "xcrew didn't note an Xcode MCP call whose connection closed, which Claude Code now words \"$error\": check ClosedConnection against it" >&2
 exit 1

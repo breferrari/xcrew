@@ -62,7 +62,7 @@ jobs:
           XCREW_ASSETS: ${{ github.workspace }}/xcrew-assets
       - name: Plugin validation, mod tests and the mod's types
         run: |
-          claude plugin validate .
+          claude plugin validate --strict .
           claude plugin test .
           scripts/api-types.sh
           scripts/typecheck.sh
@@ -85,12 +85,12 @@ jobs:
       - name: xcrew still reads the coverage xccov gives
         run: scripts/coverage-shape.sh 2> "$RUNNER_TEMP/reasons" || { cat "$RUNNER_TEMP/reasons" >&2; exit 1; }
       - name: The CLI builds and checks the installed MobileBuildMCP
-        run: bin/xcrew doctor --check mobilebuildmcp/version
+        run: libexec/xcrew doctor --check mobilebuildmcp/version
       - name: MobileBuildMCP still accepts the config xcrew writes
         run: |
           project=$(mktemp -d)
           mkdir "$project/App.xcworkspace"
-          MCS_PROJECT_PATH="$project" bin/xcrew setup --test-simulator "iPhone 17"
+          MCS_PROJECT_PATH="$project" libexec/xcrew setup --test-simulator "iPhone 17"
           log=$(mktemp)
           # Through the plugin's launcher, as Claude Code starts the server. The project pins no Xcode, so the server
           # starts unchanged: nothing of the launcher's on its standard error, and no launch record.

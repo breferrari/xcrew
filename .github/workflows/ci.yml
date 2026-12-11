@@ -156,6 +156,9 @@ jobs:
       # newest, and a red canary is the cue to move this pin.
       - name: Install Claude Code
         run: npm install --global @anthropic-ai/claude-code@2.1.341
+      # Warnings fail it, as the plugin directory refuses a plugin over some of them, a file in bin/ among them.
+      - name: Validate the plugin, warnings included
+        run: claude plugin validate --strict .
       - name: Test the mod
         run: claude plugin test .
       - name: Type-check the mod against that version's API types
@@ -204,7 +207,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: ShellCheck
-        run: shellcheck bin/xcrew libexec/* mcs/*.sh mcs/checks/*.sh scripts/*.sh
+        run: shellcheck libexec/xcrew libexec/* mcs/*.sh mcs/checks/*.sh scripts/*.sh
 
   # The one check the ruleset and the release require. It needs every job above, so adding or renaming one never
   # touches either. Only the code jobs may be skipped, for a Markdown-only change, the release build, timed on pushes to main alone, and Distribution, for a change no

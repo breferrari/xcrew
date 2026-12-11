@@ -213,7 +213,7 @@ struct GoldenOutputTests {
             outputs.append(Output(name: "look-uitests-xcodebuild" + suffix) {
                 let place = try Place()
                 let bundle = try TestbedLookTests.bundle("xcodebuild", root: place.root)
-                let text = await Look.report(bundle: bundle, named: test, keptIn: place.home.appending(path: "images"), now: now)
+                let text = await Look.report(bundle: bundle, named: test, keptIn: place.home.appending(path: "images"), now: now, cli: .bare)
                 expectWithin([place.root.path], home: place.home)
                 return place.neutral(text)
             })

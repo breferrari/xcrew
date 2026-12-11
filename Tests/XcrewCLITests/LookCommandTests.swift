@@ -28,6 +28,13 @@ import XcrewTestSupport
     static func listing(_ bundle: String) -> String { "xcrun xcresulttool get test-results tests --path \(bundle) --compact" }
     static func steps(_ test: String, _ bundle: String = "/runs/Run.xcresult") -> String { "xcrun xcresulttool get test-results activities --test-id \(test)() --path \(bundle) --compact" }
 
+    /// Claude's Bash tool has no plugin folder on its `PATH`, so a look's answer names the CLI by its full path.
+    @Test func aLooksCommandsNameTheCLIByItsFullPath() async {
+        let runner = FakeRunner(responses: [Self.listing("/runs/Run.xcresult"): Self.failed(["AppUITests/testLaunch"]), Self.steps("AppUITests/testLaunch"): Self.activities(recorded: false)].mapValues { CommandResult(status: 0, stdout: $0) })
+        let run = await Run("look", "--bundle", "/runs/Run.xcresult", context: .fake(runner, environment: ["XCREW_ROOT": "/plugins/xcrew"]))
+        #expect(run.text.contains("`/plugins/xcrew/libexec/xcrew look <Suite/test> --bundle /runs/Run.xcresult`"), "\(run.text)")
+    }
+
     @Test func aBundleNamedIsRead() async {
         let run = await Run("look", "--bundle", "/runs/Run.xcresult", context: context([Self.listing("/runs/Run.xcresult"): Self.passed]))
         #expect(run.status == 0)

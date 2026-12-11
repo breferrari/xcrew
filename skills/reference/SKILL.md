@@ -6,12 +6,12 @@ description: Reference for the Xcode MCP, MobileBuildMCP and Sosumi setup xcrew 
 
 # xcrew reference
 
-The routing table reaches each session at start. This file holds what each server needs to work and what to do when it doesn't. `xcrew doctor` checks what xcrew can't run without, its installation and the toolchain, and prints the fix for anything wrong.
+The routing table reaches each session at start. This file holds what each server needs to work and what to do when it doesn't. `"${CLAUDE_PLUGIN_ROOT}/libexec/xcrew" doctor` checks what xcrew can't run without, its installation and the toolchain, and prints the fix for anything wrong.
 
 ## MobileBuildMCP
 
 - Formerly XcodeBuildMCP: version 2.7.1 renamed the binary, the `MOBILEBUILDMCP_*` environment variables and the config folder, with no fallback to the old ones.
-- Config: `.mobilebuildmcp/config.yaml`, read from the project root at server start. `xcrew setup` (or `/xcrew:setup`) writes it and marks it with `.mobilebuildmcp/.xcrew-managed`; a later setup rewrites a marked config and leaves an unmarked one alone. Delete the marker to keep hand edits.
+- Config: `.mobilebuildmcp/config.yaml`, read from the project root at server start. `"${CLAUDE_PLUGIN_ROOT}/libexec/xcrew" setup` (or `/xcrew:setup`) writes it and marks it with `.mobilebuildmcp/.xcrew-managed`; a later setup rewrites a marked config and leaves an unmarked one alone. Delete the marker to keep hand edits.
 - Enabled tool groups: `simulator`, `sim-env` (custom: erase, appearance, location, status bar, keyboard toggles), `ui-automation`, `debugging`. The session tools (`session_use_defaults_profile` and the like) are always there. Xcode MCP tools go through the `xcode` server, never MobileBuildMCP's `xcode-ide`, which is off. A tool that "doesn't exist" usually means its group is off; groups load at server start, so restart Claude Code after changing them.
 - Profiles: `unit` (the scheme that runs unit tests), `app` (app scheme and bundle ID) and `ui` (UI-test scheme); the session briefing names the ones this project has. Setup gives `unit` the scheme that runs the most unit-test targets; when several tie, it lists them, the person picks one and it becomes `unit`. Switch with `session_use_defaults_profile`; for another module's tests, set its scheme with `session_set_defaults`. Saving defaults with `persist: true` also makes that profile active — set `activeSessionDefaultsProfile` back afterwards.
 - Tests: `test_sim` takes no scheme argument; set it in the session defaults, then pass `-only-testing:<Target>/<Class>` through `extraArgs`.
@@ -38,7 +38,7 @@ Often a macro plugin (for example a mocking library's `…Macros` binary) was ki
 
 ## When a build fails with errors that don't point at the code
 
-After a failed build or test run, xcrew adds a note when the cause is this Mac (a corrupt module cache, a simulator that's gone) and names the fix; it never runs the fix. For an earlier failure, run `xcrew why`, which reads MobileBuildMCP's newest build log, or `xcrew why --log <file>`. When it says nothing on the Mac explains the failure, the errors are the code's.
+After a failed build or test run, xcrew adds a note when the cause is this Mac (a corrupt module cache, a simulator that's gone) and names the fix; it never runs the fix. For an earlier failure, run `"${CLAUDE_PLUGIN_ROOT}/libexec/xcrew" why`, which reads MobileBuildMCP's newest build log, or `"${CLAUDE_PLUGIN_ROOT}/libexec/xcrew" why --log <file>`. When it says nothing on the Mac explains the failure, the errors are the code's.
 
 ## SourceKit `No such module` errors
 

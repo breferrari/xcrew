@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-/// Runs the real `scripts/closed-connection.sh` against a stand-in for Claude Code's executable, with a `bin/xcrew` that
+/// Runs the real `scripts/closed-connection.sh` against a stand-in for Claude Code's executable, with a `libexec/xcrew` that
 /// keeps what it's handed and answers as `xcrew note` does for a closed connection. Whether the real `xcrew note` reads
 /// it is the canary's to say, against the real executable.
 @Suite struct ClosedConnectionScriptTests {
@@ -13,9 +13,9 @@ import Testing
     func check(_ executable: String, xcrewNotes: Bool = true) async throws -> (status: Int32, errors: String, handed: String) {
         let root = FileManager.default.temporaryDirectory.appending(path: "xcrew-closed-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
-        for folder in ["scripts", "bin"] { try FileManager.default.createDirectory(at: root.appending(path: folder), withIntermediateDirectories: true) }
+        for folder in ["scripts", "libexec"] { try FileManager.default.createDirectory(at: root.appending(path: folder), withIntermediateDirectories: true) }
         try FileManager.default.copyItem(at: repository.appending(path: "scripts/closed-connection.sh"), to: root.appending(path: "scripts/closed-connection.sh"))
-        let xcrew = root.appending(path: "bin/xcrew")
+        let xcrew = root.appending(path: "libexec/xcrew")
         try """
         #!/bin/sh
         tee "$(dirname "$0")/../handed.txt" | perl -0777 -ne 'print "{\\"notes\\":[\\"/mcp\\"]}" if /Connection closed/ && \(xcrewNotes ? 1 : 0)'

@@ -8,6 +8,9 @@ import XcrewTestSupport
 /// checks, prompts. These tests keep them in step, so a change in one place can't leave another
 /// install path silently stale.
 @Suite struct ManifestTests {
+    /// The CLI as the skills run it: by the path Claude Code fills in, since the Bash tool has no plugin folder on its `PATH`.
+    static let launcher = #""${CLAUDE_PLUGIN_ROOT}/libexec/xcrew""#
+
     static let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
     func text(_ path: String) throws -> String {
@@ -84,9 +87,9 @@ import XcrewTestSupport
     @Test func sessionStartBriefsThroughTheCLIOrLateAndSetsUpAWorktreeAtStartup() async throws {
         let start = try groups("SessionStart")
         #expect(start.map(\.matcher) == [nil, "startup|resume"])
-        #expect(start.first?.commands == [#""${CLAUDE_PLUGIN_ROOT}/bin/xcrew" hook session-start"#, #""${CLAUDE_PLUGIN_ROOT}/bin/xcrew" hook session-start --late"#])
+        #expect(start.first?.commands == [#""${CLAUDE_PLUGIN_ROOT}/libexec/xcrew" hook session-start"#, #""${CLAUDE_PLUGIN_ROOT}/libexec/xcrew" hook session-start --late"#])
         #expect(start.first?.async == [nil, true])
-        #expect(start.last?.commands == [#""${CLAUDE_PLUGIN_ROOT}/bin/xcrew" hook worktree-setup"#])
+        #expect(start.last?.commands == [#""${CLAUDE_PLUGIN_ROOT}/libexec/xcrew" hook worktree-setup"#])
         #expect(start.last?.async == [true])
     }
 
@@ -102,7 +105,7 @@ import XcrewTestSupport
     @Test func theCommandHooksAreSessionStartAndSessionEnd() async throws {
         let hooks = try #require(try json("hooks/hooks.json")["hooks"] as? [String: Any])
         #expect(Set(hooks.keys) == ["SessionStart", "SessionEnd"])
-        #expect(try hook("SessionEnd").command == #""${CLAUDE_PLUGIN_ROOT}/bin/xcrew" hook session-end"#)
+        #expect(try hook("SessionEnd").command == #""${CLAUDE_PLUGIN_ROOT}/libexec/xcrew" hook session-end"#)
     }
 
     /// No hook carries a time of xcrew's: Claude Code's own limits govern (docs/findings.md, *The session hooks*).
@@ -117,7 +120,7 @@ import XcrewTestSupport
 
     /// The shim's session end names a stamp's folder as SessionStamp does: by the id's letters, digits, `-` and `_`.
     @Test func theShimNamesASessionsStampAsTheCLIDoes() throws {
-        let shim = try text("bin/xcrew")
+        let shim = try text("libexec/xcrew")
         #expect(shim.contains("tr -cd 'A-Za-z0-9_-'"))
         #expect(shim.contains(#"mv "$cache/sessions/$session" "$aside""#))
         let stamp = try text("Sources/XcrewCore/Hooks/SessionStamp.swift")
@@ -168,7 +171,7 @@ import XcrewTestSupport
     /// The failover note names only Xcode MCP tools the mod classifies, with the kind the note gives them.
     @Test(arguments: [("BuildProject", "build"), ("RunAllTests", "test")])
     func theFailoverNoteNamesToolsTheModKnows(tool: String, kind: String) throws {
-        #expect(SessionBriefing.failoverNote(reason: "").contains("`\(tool)`"))
+        #expect(SessionBriefing.failoverNote(reason: "", cli: .bare).contains("`\(tool)`"))
         #expect(try text("hooks/mod/tools.test.ts").contains("['mcp__xcode__\(tool)', '\(kind)']"))
     }
 
@@ -349,7 +352,7 @@ import XcrewTestSupport
     func toldWhole() throws -> [String] {
         let loop = try #require(try text("hooks/mod/loop.ts").firstMatch(of: /export function loopNote[\s\S]*?\n}/)).output
         let setupFact = try #require(try text("hooks/mod/form.ts").firstMatch(of: /export const SETUP_FACT = '([^']*)'/)?.1)
-        let concurrencyNote = try #require(ConcurrencyReport(count: 12, modules: [.init(name: "Kit", count: 8), .init(name: "Feature", count: 4)]).summary?.note)
+        let concurrencyNote = try #require(ConcurrencyReport(count: 12, modules: [.init(name: "Kit", count: 8), .init(name: "Feature", count: 4)]).summary(.bare)?.note)
         let appScheme = AppScheme(name: "App", resetsOnRegenerate: true)
         // Built in typed parts: one literal of every note overruns the oldest toolchain's type-checker.
         let briefing: [String] = [
@@ -358,14 +361,14 @@ import XcrewTestSupport
             try text("context/routing.md"),
             SessionBriefing.setupOffer,
             SessionBriefing.deviceHubNote("Xcode 27.2"),
-            SessionBriefing.failoverNote(reason: "it isn't installed"),
+            SessionBriefing.failoverNote(reason: "it isn't installed", cli: .bare),
             String(loop),
             appScheme.briefingNote,
         ]
         let runNotes: [String] = [
             Report.noTestsNote,
             Report.noTestsInBundleNote,
-            Report.selectedNoneNote(discovered: 2, plan: nil),
+            Report.selectedNoneNote(discovered: 2, plan: nil, cli: .bare),
             Report.listedOtherwise("passed"),
             FailureNotes.severalByThatName([TestID(xcresultID: "A/Inner/test()"), TestID(xcresultID: "B/Inner/test()")]),
             Report.reported(TestID(suite: "Inner", name: "test"), matching: [TestID(xcresultID: "A/Inner/test()"), TestID(xcresultID: "B/Inner/test()")]),
@@ -373,7 +376,7 @@ import XcrewTestSupport
             FlakyMark.neededMeaning,
             FailureNotes.noCrashLog,
             FailureNotes.noCrashLogAlone,
-            FailureNotes.lookLine(TestID(suite: "Suite", name: "test"), bundle: "/b.xcresult"),
+            FailureNotes.lookLine(TestID(suite: "Suite", name: "test"), bundle: "/b.xcresult", cli: .bare),
             Look.appsOnly,
             OutsideScheme.note(targets: ["CoreTests"], scheme: "Feature", other: "Core"),
             OutsideScheme.note(targets: ["CoreTests", "KitTests"], scheme: nil, other: nil),
@@ -493,9 +496,9 @@ import XcrewTestSupport
     /// A worktree is set up with one command, in the briefing, the setup skill and the line above the prompt alike.
     @Test func aWorktreeIsSetUpWithOneCommandEverywhere() throws {
         let worktreeLine = try #require(try text("context/routing.md").split(separator: "\n").first { $0.contains("claude --worktree") })
-        #expect(worktreeLine.contains("`\(Worktree.setupCommand)`"), "\(worktreeLine)")
+        #expect(worktreeLine.contains("`\(CLICommand.token) \(Worktree.setupArguments)`"), "\(worktreeLine)")
         #expect(!worktreeLine.contains("/xcrew:setup"), "\(worktreeLine)")
-        #expect(try text("skills/setup/SKILL.md").contains("`\(Worktree.setupCommand)`"))
+        #expect(try text("skills/setup/SKILL.md").contains("`\(Self.launcher) \(Worktree.setupArguments)`"))
     }
 
     /// The routing rules send Claude to the affected tool before a full test run, by its name, with the guarantee it
@@ -513,7 +516,7 @@ import XcrewTestSupport
     @Test func theRoutingRulesSendAnotherCheckoutToItsOwnSessionAndNameTheCLI() throws {
         let routing = try text("context/routing.md")
         let checkout = try #require(routing.split(separator: "\n").first { $0.contains("claude --worktree <name>") }, "no line names a worktree's own session")
-        #expect(checkout.contains("`\(Worktree.setupCommand)`"), "\(checkout)")
+        #expect(checkout.contains("`\(CLICommand.token) \(Worktree.setupArguments)`"), "\(checkout)")
         let bash = try #require(routing.split(separator: "\n").first { $0.contains("through Bash") })
         #expect(bash.contains("`mobilebuildmcp`"), "\(bash)")
         #expect(bash.contains("no timing, ledger or line above the prompt"), "\(bash)")
@@ -545,9 +548,9 @@ import XcrewTestSupport
 
     /// What the briefing and the doctor offer a worktree is a form of setup that exists.
     @Test func aWorktreeIsOfferedTheSetupThatExists() {
-        #expect(Worktree.setupCommand == "xcrew \(SetupCommand().name) --worktree")
+        #expect(Worktree.setupArguments == "\(SetupCommand().name) --worktree")
         #expect(SetupCommand().flags.contains("worktree"))
-        #expect(Worktree.setupOffer.contains("`\(Worktree.setupCommand)`"))
+        #expect(Worktree.setupOffer(.bare).contains("`xcrew \(Worktree.setupArguments)`"))
     }
 
     /// The failure notes' pointer to `look` names the tool the mod registers and the CLI's command, and the result bundle's
@@ -555,16 +558,16 @@ import XcrewTestSupport
     @Test func theFailureNotesPointToLookByItsNames() throws {
         let tool = try text("hooks/mod/look.ts")
         let name = try #require(tool.firstMatch(of: /export const LOOK_TOOL = \{\n  name: '(\w+)'/)?.1)
-        let line = FailureNotes.lookLine(TestID(suite: "Suite", name: "test"), bundle: "/runs/Run.xcresult")
+        let line = FailureNotes.lookLine(TestID(suite: "Suite", name: "test"), bundle: "/runs/Run.xcresult", cli: .bare)
         #expect(line.contains("`\(name)` tool"))
         #expect(line.contains("`xcrew \(LookCommand().name) Suite/test --bundle /runs/Run.xcresult`"))
         // The look tool's description names a nested suite's test as look's own lines do.
         #expect(tool.contains("names it, \(TestID(xcresultID: "Outer/Inner/test()").lookName).\""))
-        #expect(Look.noRecording(in: "Run.xcresult", bundle: "/runs/Run.xcresult").contains("`xcrew \(LookCommand().name) <Suite/test> --bundle /runs/Run.xcresult`"))
-        #expect(FailureNotes.lookLine(TestID(xcresultID: "Outer/Inner/testX()"), bundle: "/b.xcresult").contains("`xcrew look 'Outer/Inner/testX()' --bundle /b.xcresult`"))
-        #expect(FailureNotes.lookLine(TestID(xcresultID: "Outer/Inner/sizes(value:)"), bundle: "/b.xcresult").contains("`xcrew look 'Outer/Inner/sizes(value:)' --bundle /b.xcresult`"))
-        #expect(FailureNotes.lookLine(TestID(suite: "Suite", name: "it's red"), bundle: "/b.xcresult").contains("`xcrew look 'Suite/it'\\''s red' --bundle /b.xcresult`"))
-        #expect(FailureNotes.lookLine(TestID(suite: "Suite", name: "test"), bundle: "/My App/Run.xcresult").contains("`xcrew look Suite/test --bundle '/My App/Run.xcresult'`"))
+        #expect(Look.noRecording(in: "Run.xcresult", bundle: "/runs/Run.xcresult", cli: .bare).contains("`xcrew \(LookCommand().name) <Suite/test> --bundle /runs/Run.xcresult`"))
+        #expect(FailureNotes.lookLine(TestID(xcresultID: "Outer/Inner/testX()"), bundle: "/b.xcresult", cli: .bare).contains("`xcrew look 'Outer/Inner/testX()' --bundle /b.xcresult`"))
+        #expect(FailureNotes.lookLine(TestID(xcresultID: "Outer/Inner/sizes(value:)"), bundle: "/b.xcresult", cli: .bare).contains("`xcrew look 'Outer/Inner/sizes(value:)' --bundle /b.xcresult`"))
+        #expect(FailureNotes.lookLine(TestID(suite: "Suite", name: "it's red"), bundle: "/b.xcresult", cli: .bare).contains("`xcrew look 'Suite/it'\\''s red' --bundle /b.xcresult`"))
+        #expect(FailureNotes.lookLine(TestID(suite: "Suite", name: "test"), bundle: "/My App/Run.xcresult", cli: .bare).contains("`xcrew look Suite/test --bundle '/My App/Run.xcresult'`"))
     }
 
     /// The routing rules tell Claude how to repeat a test, with the flag the mod recognises a repeated run by, and none
@@ -591,8 +594,8 @@ import XcrewTestSupport
     /// The MobileBuildMCP launcher reads the exit statuses the CLI's `xcode --developer-dir` and the shim's `--if-built`
     /// give, and waits for the answer however long it takes.
     @Test func theLauncherReadsTheCLIsAndTheShimsStatuses() throws {
-        let launcher = try text("libexec/mobilebuildmcp-server"), shim = try text("bin/xcrew")
-        #expect(launcher.contains("\"$plugin/bin/xcrew\" --if-built xcode --developer-dir"))
+        let launcher = try text("libexec/mobilebuildmcp-server"), shim = try text("libexec/xcrew")
+        #expect(launcher.contains("\"$plugin/libexec/xcrew\" --if-built xcode --developer-dir"))
         #expect(launcher.contains("\n        \(XcodeCommand.noPin)) outcome= ;;"))
         #expect(launcher.contains("\n        \(XcodeCommand.noMatch)) outcome=\"no match\" ;;"))
         #expect(shim.contains("[ -x \"$binary\" ] || exit 75") && launcher.contains("\n        75) outcome=\"not built\" ;;"))
@@ -609,7 +612,7 @@ import XcrewTestSupport
         func relative(_ url: URL) -> String { String(url.path.dropFirst("/p/".count)) }
         #expect(launcher.contains("[ ! -e \(relative(project.mobileBuildMCPConfig)) ]"))
         #expect(launcher.contains("\"${common%/*}/${prefix}\(relative(project.managedMarker))\""))
-        let call = try #require(launcher.firstMatch(of: #/"\$plugin/bin/xcrew" --if-built setup ([^<]+) </#)?.1)
+        let call = try #require(launcher.firstMatch(of: #/"\$plugin/libexec/xcrew" --if-built setup ([^<]+) </#)?.1)
         let flags = call.split(separator: " ").map { String($0.dropFirst(2)) }
         #expect(flags.contains("worktree") && flags.contains("auto"), "\(flags)")
         #expect(Set(flags).isSubset(of: SetupCommand.autoTakes.union(["worktree", "auto"])), "\(flags)")
@@ -618,7 +621,7 @@ import XcrewTestSupport
     /// The launcher writes its record where the doctor reads it, in the words it parses: xcrew's cache, as the shim and
     /// `Machine` name it, below `launches` at the project's real path.
     @Test func theLauncherRecordsWhatTheDoctorReads() throws {
-        let launcher = try text("libexec/mobilebuildmcp-server"), shim = try text("bin/xcrew")
+        let launcher = try text("libexec/mobilebuildmcp-server"), shim = try text("libexec/xcrew")
         let cache = #"${XCREW_CACHE:-"$HOME/Library/Caches/xcrew"}"#
         #expect(shim.contains("cache=\(cache)\n") && launcher.contains("record=\"\(cache)/launches$(pwd -P).launch\""))
         let home = URL(fileURLWithPath: "/Users/someone")
@@ -950,7 +953,7 @@ import XcrewTestSupport
         #expect(runner(job) != nil && runner(job) == runner(swift))
         #expect(job.contains("GITHUB_STEP_SUMMARY"))
         // The shim's build, its folders aside: the package is the checkout, and the scratch folder only moves `.build`.
-        let shim = try #require(try text("bin/xcrew").firstMatch(of: /swift build ([^\n]*?) --package-path/)).output.1
+        let shim = try #require(try text("libexec/xcrew").firstMatch(of: /swift build ([^\n]*?) --package-path/)).output.1
         let built = try #require(job.firstMatch(of: /swift build ([^\n]*)/)).output.1
         #expect(shim == built, "the shim builds with \(shim), CI with \(built)")
     }
@@ -1222,7 +1225,7 @@ import XcrewTestSupport
         let step = try #require(try text("skills/setup/SKILL.md").split(separator: "\n").first { $0.contains("**Simulators:**") })
         #expect(step.contains("`list_sims`"))
         #expect(step.contains("`xcrun simctl create"))
-        #expect(step.contains("Pass only simulators that exist to `xcrew setup`"))
+        #expect(step.contains("Pass only simulators that exist to setup"))
     }
 
     /// The doctor flags a config that reaches the `xcode-ide` bridge by every bridge tool name the mod reads.
@@ -1290,9 +1293,9 @@ import XcrewTestSupport
     /// The shim's cleanup tells a build by its folder's name, the key it hashes to: the pattern names as many hex
     /// characters as the key keeps, or a build would never match and none would go.
     @Test func theShimsCleanupMatchesTheKeysLength() throws {
-        let shim = try text("bin/xcrew")
-        let kept = try #require(shim.firstMatch(of: /\| shasum \| cut -c1-(\d+)\)/)?.1, "bin/xcrew no longer cuts its key from shasum")
-        let pattern = try #require(shim.firstMatch(of: /(?m)^ *keyform="([^"]*)"$/)?.1, "bin/xcrew names no build pattern")
+        let shim = try text("libexec/xcrew")
+        let kept = try #require(shim.firstMatch(of: /\| shasum \| cut -c1-(\d+)\)/)?.1, "libexec/xcrew no longer cuts its key from shasum")
+        let pattern = try #require(shim.firstMatch(of: /(?m)^ *keyform="([^"]*)"$/)?.1, "libexec/xcrew names no build pattern")
         #expect(pattern.matches(of: /\$hex/).count == Int(kept), "the build pattern names \(pattern.matches(of: /\$hex/).count) characters, the key keeps \(kept)")
     }
 
@@ -1311,8 +1314,8 @@ import XcrewTestSupport
     /// mod's history, a failed test's images, the card, and a session's stamp no session end removed. Each prunes its own;
     /// the age is one choice.
     @Test func everythingUnusedIsKeptForOneAge() throws {
-        let shim = try text("bin/xcrew").matches(of: /-mtime \+(\d+)/).map { Int($0.output.1) }
-        #expect(!shim.isEmpty, "bin/xcrew prunes nothing by -mtime any more, so this test holds no age of its")
+        let shim = try text("libexec/xcrew").matches(of: /-mtime \+(\d+)/).map { Int($0.output.1) }
+        #expect(!shim.isEmpty, "libexec/xcrew prunes nothing by -mtime any more, so this test holds no age of its")
         let history = try #require(try text("hooks/mod/timing.ts").firstMatch(of: /HISTORY_KEPT_MS = (\d+) \* 24 \* 60 \* 60_000/)?.1, "timing.ts no longer says HISTORY_KEPT_MS in days")
         let ages = shim + [Int(history), FailureImages.keptDays, ProjectCard.keptDays, SessionStamp.keptDays]
         #expect(Set(ages).count == 1, "the shim's -mtime, HISTORY_KEPT_MS and the keptDays of FailureImages, ProjectCard and SessionStamp differ: \(ages)")
@@ -1388,7 +1391,7 @@ import XcrewTestSupport
         let skill = try text("skills/setup/SKILL.md")
         let answer = ProjectCommand.Answer(isGenerated: false, container: "A.xcworkspace", containerProblem: "why")
         let keys = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(answer)) as? [String: Any]).keys
-        #expect(skill.contains("`xcrew project --setup`"))
+        #expect(skill.contains("`\(Self.launcher) project --setup`"))
         for key in keys where key != "isGenerated" {
             #expect(skill.contains("`\(key)`"), "the skill doesn't name `\(key)`")
         }
@@ -1396,7 +1399,7 @@ import XcrewTestSupport
 
     /// The setup skill hands Claude a command line; an option `xcrew setup` doesn't declare would be refused.
     @Test func theSetupSkillPassesOnlyOptionsSetupDeclares() throws {
-        let line = try #require(try text("skills/setup/SKILL.md").firstMatch(of: /`xcrew setup [^`]*`/)?.0)
+        let line = try #require(try text("skills/setup/SKILL.md").firstMatch(of: /`"\$\{CLAUDE_PLUGIN_ROOT\}\/libexec\/xcrew" setup [^`]*`/)?.0)
         let options = Set(line.matches(of: /--([\w-]+)/).map { String($0.1) })
         #expect(!options.isEmpty)
         #expect(options.isSubset(of: SetupCommand().valuedOptions.union(SetupCommand().flags)), "\(options.subtracting(SetupCommand().valuedOptions).sorted())")
@@ -1553,7 +1556,7 @@ import XcrewTestSupport
             named += text.matches(of: /DeadlineRunner|XCREW_WITHIN_MS/).map { _ in "Sources/\(file): a deadline" }
             named += text.matches(of: /static let (\w+)(?:: Duration)? = (?:Duration)?\.(?:seconds|milliseconds)\(/).map { String($0.1) }.filter { !kept.contains($0) }.map { "Sources/\(file): \($0)" }
         }
-        for file in ["bin/xcrew", "libexec/mobilebuildmcp-server", "hooks/hooks.json"] where try text(file).contains("XCREW_WITHIN_MS") {
+        for file in ["libexec/xcrew", "libexec/mobilebuildmcp-server", "hooks/hooks.json"] where try text(file).contains("XCREW_WITHIN_MS") {
             named.append("\(file): a deadline")
         }
         #expect(named.isEmpty, "\(named)")
@@ -1617,7 +1620,7 @@ import XcrewTestSupport
     @Test func techpackConfiguresThroughTheCLI() async throws {
         let techpack = try text("techpack.yaml")
         #expect(techpack.contains("script: mcs/configure.sh"))
-        #expect(try text("mcs/configure.sh").contains("bin/xcrew\" setup"))
+        #expect(try text("mcs/configure.sh").contains("libexec/xcrew\" setup"))
         #expect(techpack.contains("brew: getsentry/xcodebuildmcp/mobilebuildmcp"))
     }
 
@@ -1649,7 +1652,7 @@ import XcrewTestSupport
 
     /// The shim states the first build's time; the measurements behind it are in docs/findings.md, *Toolchains*.
     @Test func listingAgreesWithTheShimOnTheFirstBuildTime() throws {
-        let range = try #require(try text("bin/xcrew").firstMatch(of: /building the CLI for this version \(once, (.+) s\)/)?.1)
+        let range = try #require(try text("libexec/xcrew").firstMatch(of: /building the CLI for this version \(once, (.+) s\)/)?.1)
         #expect(try text("README.md").contains("builds Xcrew's small Swift CLI, \(range) seconds, once per version"))
     }
 
@@ -1676,11 +1679,69 @@ import XcrewTestSupport
         let plugin = Set([".claude-plugin/", "hooks/", "skills/", "context/", "\(types)/"] + launched)
         let scripts = techpack.matches(of: /(?:script|command): ([\w.\/-]+\.sh)/).map { String($0.1) }
         let invoked = try scripts.map(text).joined().matches(of: /\.\.\/(?:\.\.\/)*([\w.-]+\/)/).map { String($0.1) }
-        // What bin/xcrew builds from.
+        // What libexec/xcrew builds from.
         let pack = Set(scripts.compactMap { $0.split(separator: "/").first.map { "\($0)/" } } + invoked + ["Package.swift", "Sources/"])
-        #expect(pack.isSuperset(of: ["mcs/", "bin/"]) && plugin.isSuperset(of: ["bin/", "libexec/", "types/"]))
+        #expect(pack.isSuperset(of: ["mcs/", "libexec/"]) && plugin.isSuperset(of: ["libexec/", "types/"]))
         for path in pack { #expect(!isIgnored(path), "\(path)") }
         for path in plugin.subtracting(pack) { #expect(isIgnored(path), "\(path)") }
+    }
+
+    /// The plugin directory refuses a plugin with files in its `bin/` folder, so the launcher lives in `libexec/` and is
+    /// run by its path (docs/findings.md, *The launcher's folder*).
+    /// The CLI's notes and the mod's answers name one launcher, the one the plugin's hooks run.
+    @Test func theSwiftAndTheModNameOneLauncher() throws {
+        let machine = Machine(environment: ["XCREW_ROOT": "/plugins/xcrew"], home: URL(fileURLWithPath: "/nonexistent-home"), runner: FakeRunner(), files: RootedFiles(roots: []))
+        #expect(CLICommand(on: machine)("doctor") == "/plugins/xcrew/libexec/xcrew doctor")
+        #expect(try text("hooks/mod/cli.ts").contains("return `${pluginRoot}/libexec/xcrew`"))
+        #expect(Self.launcher == #""${CLAUDE_PLUGIN_ROOT}/libexec/xcrew""#)
+    }
+
+    @Test func nothingShipsInBin() {
+        #expect(!FileManager.default.fileExists(atPath: Self.repository.appending(path: "bin").path))
+        #expect(FileManager.default.isExecutableFile(atPath: Self.repository.appending(path: "libexec/xcrew").path))
+    }
+
+    /// A note names the CLI by its full path from `CLAUDE_PLUGIN_ROOT` or `XCREW_ROOT`, and by its bare name, which no
+    /// `PATH` has, only without either: every way the plugin starts the CLI sets one.
+    @Test func everyWayThePluginStartsTheCLISetsItsRoot() throws {
+        // Claude Code sets CLAUDE_PLUGIN_ROOT for a plugin hook, and each of the plugin's hooks starts the launcher.
+        let hooks = try text("hooks/hooks.json").matches(of: /"command": "([^"\\]*(?:\\.[^"\\]*)*)"/).map { String($0.1) }
+        #expect(!hooks.isEmpty)
+        for command in hooks { #expect(command.hasPrefix(#"\"${CLAUDE_PLUGIN_ROOT}/libexec/xcrew\" "#), "\(command)") }
+        // The launcher hands the built CLI its root, on each of its ways to start it.
+        let shim = try text("libexec/xcrew")
+        let starts = shim.matches(of: /exec "\$binary"/).count
+        #expect(starts > 0 && shim.matches(of: /XCREW_ROOT=\$root exec "\$binary"/).count == starts)
+        // The mod starts the built CLI, or the launcher, in one place, with its root.
+        let mod = try FileManager.default.contentsOfDirectory(atPath: Self.repository.appending(path: "hooks/mod").path).filter { $0.hasSuffix(".ts") && !$0.hasSuffix(".test.ts") }
+        let spawns = try mod.flatMap { try text("hooks/mod/\($0)").matches(of: /spawn\(\{[^\n]*/).map { String($0.0) } }
+        #expect(!spawns.isEmpty)
+        for spawn in spawns { #expect(spawn.contains("env: { XCREW_ROOT: root }"), "\(spawn)") }
+        // A skill runs the launcher by the path Claude Code fills in; the launcher sets the root itself.
+        for skill in ["skills/setup/SKILL.md", "skills/reference/SKILL.md"] {
+            #expect(try text(skill).contains("`\(Self.launcher) "), "\(skill)")
+        }
+    }
+
+    /// Claude's Bash tool has no plugin folder on its `PATH`, so what Claude reads never names a bare `xcrew <command>`.
+    @Test func whatClaudeReadsNamesNoBareCLI() throws {
+        let commands = Set(CLI.commands.map(\.name))
+        for file in ["skills/setup/SKILL.md", "skills/reference/SKILL.md", "context/routing.md"] {
+            let bare = try text(file).matches(of: /`xcrew ([a-z-]+)/).map { String($0.1) }.filter(commands.contains)
+            #expect(bare.isEmpty, "\(file) names `xcrew \(bare.joined(separator: ", "))`")
+        }
+        // The CLI's notes and the mod's answers: code in a string, outside comments.
+        let sources = ["Sources", "hooks/mod"].flatMap { folder in
+            (FileManager.default.enumerator(atPath: Self.repository.appending(path: folder).path)?.allObjects as? [String] ?? [])
+                .filter { ($0.hasSuffix(".swift") || $0.hasSuffix(".ts")) && !$0.hasSuffix(".test.ts") }.map { "\(folder)/\($0)" }
+        }
+        #expect(sources.count > 10)
+        for file in sources {
+            for line in try text(file).split(separator: "\n") where !["/", "*"].contains(where: line.trimmingCharacters(in: .whitespaces).hasPrefix) {
+                let bare = line.matches(of: try Regex(#"["'][^"']*`xcrew ([a-z-]+)"#)).compactMap { $0.output[1].substring.map(String.init) }.filter(commands.contains)
+                #expect(bare.isEmpty, "\(file): \(line)")
+            }
+        }
     }
 
     /// The branch the marketplace installs, which releases move.

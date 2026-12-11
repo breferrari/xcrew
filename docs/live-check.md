@@ -27,15 +27,15 @@ B. A compile error. Add `let x: Int = "a"` to `test_fails` and build for testing
 
 C. A clean run. Delete the probe file and run the target again. It passes, and the per-test list is left out with a note.
 
-D. Doctor. Find the plugin's `bin/xcrew` (under ~/.claude/plugins/cache) and run:
+D. Doctor. Find the plugin's `libexec/xcrew` (under ~/.claude/plugins/cache) and run:
    1. `xcrew doctor`: every check, quickly, with no network request.
    2. `xcrew doctor --problems`: only failures and warnings, or `No problems.`, then a `Kept off the prompt:` line naming any warning it leaves off the prompt (such as `xcode/pin`).
    3. Run through Claude's Bash in the session, `xcrew/briefing-current` and `xcrew/mod-loaded` are `ok`; run from a terminal of your own, both skip, since no session is named.
 
-E. The CLI's shim, with the same `bin/xcrew`:
-   1. `bin/xcrew --binary-path` prints the path of a built `xcrew`, and that path's `--version` is the version under test.
-   2. Run `bin/xcrew --version` twice and note the second's time, for the record: the shim keeps its key and doesn't hash the sources again, so it's much quicker than the first.
-   3. `bin/xcrew report --server other --kind build </dev/null` exits 64, and its message names `MobileBuildMCP or xcode`.
+E. The CLI's shim, with the same `libexec/xcrew`:
+   1. `libexec/xcrew --binary-path` prints the path of a built `xcrew`, and that path's `--version` is the version under test.
+   2. Run `libexec/xcrew --version` twice and note the second's time, for the record: the shim keeps its key and doesn't hash the sources again, so it's much quicker than the first.
+   3. `libexec/xcrew report --server other --kind build </dev/null` exits 64, and its message names `MobileBuildMCP or xcode`.
 
 F. Profiles. Switch MobileBuildMCP's session profile with its `session_` tools, to another scheme or simulator and back, and report each answer.
 

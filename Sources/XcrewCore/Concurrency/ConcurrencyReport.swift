@@ -43,9 +43,9 @@ public struct ConcurrencyReport: Sendable, Equatable, Codable {
     public static let noteAt = 10
 
     /// The note after a build with `noteAt` or more: the counts, as facts, and the command that lists them.
-    public var summary: ConcurrencySummary? {
+    public func summary(_ cli: CLICommand) -> ConcurrencySummary? {
         guard count >= Self.noteAt else { return nil }
-        let note = "xcrew: this build's log has \(Space.counted(count, "Swift concurrency diagnostic")) in \(Space.counted(modules.count, "module")); `xcrew concurrency` lists them by compiler group and module."
+        let note = "xcrew: this build's log has \(Space.counted(count, "Swift concurrency diagnostic")) in \(Space.counted(modules.count, "module")); `\(cli("concurrency"))` lists them by compiler group and module."
         return ConcurrencySummary(count: count, note: note)
     }
 

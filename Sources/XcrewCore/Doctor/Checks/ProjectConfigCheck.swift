@@ -19,15 +19,15 @@ struct ProjectConfigCheck: Check {
             // Setup alone leaves nothing to build where the project isn't generated yet: the generate is said with it.
             let generate = layout.ungenerated.map { "; the project isn't generated in this checkout yet either: run `\($0.firstGenerateCommand)` from the project's root" } ?? ""
             if await Worktree.takesMainConfig(project, using: context.runner) {
-                return .fail("no .mobilebuildmcp/config.yaml in this worktree: \(Worktree.setupCommand) writes it from the main checkout's" + generate)
+                return .fail("no .mobilebuildmcp/config.yaml in this worktree: /xcrew \(Worktree.setupArguments) writes it from the main checkout's" + generate)
             }
             return .fail("no .mobilebuildmcp/config.yaml: run /xcrew:setup" + (project.isConfiguredByMCS ? " (or, with the mcs CLI, mcs sync)" : "") + generate)
         }
         let lists = ConfigRenderer.lists(in: yaml)
         let kept = ConfigWriter.keeping(project)
         let force = switch kept {
-        case .keptUnmanaged: " (xcrew setup --force replaces a config xcrew didn't write)"
-        case .keptEdited: " (xcrew setup --force replaces it, as it changed after Xcrew wrote it)"
+        case .keptUnmanaged: " (/xcrew setup --force replaces a config xcrew didn't write)"
+        case .keptEdited: " (/xcrew setup --force replaces it, as it changed after Xcrew wrote it)"
         case .written, nil: ""
         }
         // Said first: the warnings below can stay for good, and this one hides runs from the mod.
@@ -46,11 +46,11 @@ struct ProjectConfigCheck: Check {
             if let manifests = project.layout(.anywhereButHome).generator, missing.allSatisfy({ path in roots.contains { path.hasPrefix($0) } }) {
                 return .warn("the config points at \(names), which isn't generated in this checkout yet: run `\(manifests.firstGenerateCommand)` from the project's root")
             }
-            return .warn("the config points at \(names), which no longer exists (the project moved or was renamed): xcrew setup")
+            return .warn("the config points at \(names), which no longer exists (the project moved or was renamed): /xcrew setup")
         }
         let profiles = ConfigRenderer.profiles(in: yaml)
         if let active = profiles.active, !profiles.withScheme.contains(active) {
-            return .warn("the active profile, \(active), has no scheme, so a build or test has nothing to run: rerun /xcrew:setup (xcrew setup --force replaces a config xcrew didn't write)")
+            return .warn("the active profile, \(active), has no scheme, so a build or test has nothing to run: rerun /xcrew:setup (/xcrew setup --force replaces a config xcrew didn't write)")
         }
         if profiles.withScheme.isEmpty {
             return .warn("no profile has a scheme yet, so a build or test needs one each time: /xcrew:setup adds them from your schemes")

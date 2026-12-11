@@ -1,10 +1,13 @@
 import Foundation
 import Testing
+import XcrewTestSupport
 @testable import XcrewCore
 
 /// A list that names a few and counts the rest says where they all are, so nothing reads as whole when it isn't; a list
 /// kept nowhere else names every item.
 @Suite struct ListPointerTests {
+    /// The CLI where no root is set, as the bare name.
+
     static let seven = (1...7).map { "T\($0)" }
 
     @Test func aCountedListSaysWhereTheRestIs() {
@@ -54,7 +57,7 @@ import Testing
     /// that lists every one: a hook's context has a cap, and a large app's schemes would pass it.
     @Test func theSchemesSharingAPlanPointToTheCommandListingThem() {
         let plan = TestPlans.Configured(plan: "App", file: "/p/App.xctestplan", schemes: Self.sixty, configurations: ["A", "B"])
-        #expect(plan.sentence.contains("schemes `T001`, `T002`, `T003`, `T004`, `T005` and 55 more (`xcrew plans` lists them all), runs"), "\(plan.sentence)")
+        #expect(plan.sentence(.bare).contains("schemes `T001`, `T002`, `T003`, `T004`, `T005` and 55 more (`xcrew plans` lists them all), runs"), "\(plan.sentence(.bare))")
     }
 
     @Test func theRunsFinishTimesAreEachNamed() {
@@ -65,6 +68,6 @@ import Testing
 
     @Test func aPlansConfigurationsPastTheFirstFewPointToItsFile() {
         let plan = TestPlans.Configured(plan: "App", file: "/p/App.xctestplan", schemes: ["App"], configurations: Self.seven)
-        #expect(plan.sentence.contains("and 2 more (`/p/App.xctestplan` lists them all)"), "\(plan.sentence)")
+        #expect(plan.sentence(.bare).contains("and 2 more (`/p/App.xctestplan` lists them all)"), "\(plan.sentence(.bare))")
     }
 }

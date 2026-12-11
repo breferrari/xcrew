@@ -5,7 +5,7 @@ import Foundation
 /// by walking the whole tree.
 public enum TestPlans {
     /// Where every plan of several configurations, with every scheme that runs it by default or names it, is listed.
-    static let listedBy = "`xcrew plans` lists them all"
+    static func listedBy(_ cli: CLICommand) -> String { "`\(cli("plans"))` lists them all" }
 
     struct Configured: Sendable, Equatable {
         let plan: String
@@ -19,7 +19,7 @@ public enum TestPlans {
 
         /// The plan, the schemes that run it by default and those that only name it, a few of each and the rest counted
         /// with where they're listed, and its configurations, in a sentence: what a hook's context, which has a cap, and a test result say.
-        var sentence: String { sentence(schemesRest: TestPlans.listedBy) }
+        func sentence(_ cli: CLICommand) -> String { sentence(schemesRest: TestPlans.listedBy(cli)) }
 
         /// The sentence with every scheme that runs it by default or names it, as `xcrew plans` gives it; a few of each and
         /// the rest counted with `schemesRest` when one is given.

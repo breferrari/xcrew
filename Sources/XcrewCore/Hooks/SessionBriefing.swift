@@ -16,20 +16,21 @@ public struct SessionBriefing: Sendable {
     }
 
     public func text(routing: String) async -> String? {
+        let cli = CLICommand(on: machine)
         let layout = project.layout(.repository)
         guard layout.isApplePlatform else { return nil }
         let containers = layout.containers.map { project.root.appending(path: $0) }
-        async let plans = Self.testPlans(in: containers)
-        async let offer = project.hasSchemeToBuild ? nil : Self.setupOffer(for: project, using: machine.runner)
+        async let plans = Self.testPlans(in: containers, cli: cli)
+        async let offer = project.hasSchemeToBuild ? nil : Self.setupOffer(for: project, using: machine.runner, cli: cli)
         async let status = MobileBuildMCPStatus.assess(machine)
         async let bootedNow = booted()
         async let head = GitHead.of(project, using: machine.runner)
         async let simulatorApp = simulatorApp()
         async let appScheme = AppScheme.of(project, layout: layout)
         let mobileBuildMCP = await status
-        let failover = mobileBuildMCP.failsOver ? mobileBuildMCP.problem.map { Self.failoverNote(reason: "\($0.reason): ask the person to run `\($0.fix)`, then restart Claude Code") } : nil
-        let notes = [failover, failover == nil ? profiles() : nil, await appScheme?.briefingNote, pinnedXcode(), await simulatorApp, bootedNote(await bootedNow), await offer].compactMap { $0 }
-        let lines = [routing.trimmingCharacters(in: .whitespacesAndNewlines)] + notes.map { "- **xcrew:** \($0)" }
+        let failover = mobileBuildMCP.failsOver ? mobileBuildMCP.problem.map { Self.failoverNote(reason: "\($0.reason): ask the person to run `\($0.fix)`, then restart Claude Code", cli: cli) } : nil
+        let notes = [failover, failover == nil ? profiles() : nil, await appScheme?.briefingNote, pinnedXcode(cli), await simulatorApp, bootedNote(await bootedNow), await offer].compactMap { $0 }
+        let lines = [cli.filling(routing).trimmingCharacters(in: .whitespacesAndNewlines)] + notes.map { "- **xcrew:** \($0)" }
         let card = ProjectCard.text(folder: project.canonicalRoot, branch: ProjectCard.branchKey(await head), on: machine)
         let planned = (await plans).map { "- **xcrew:** \($0)" }
         return lines.joined(separator: "\n") + (card.map { "\n\n" + $0 } ?? "") + (planned.isEmpty ? "" : "\n\nTest plans here:\n" + planned.joined(separator: "\n"))
@@ -37,8 +38,8 @@ public struct SessionBriefing: Sendable {
 
     /// The Xcode the project pins, read from its file alone: whether the server started with it is the doctor's to say,
     /// so this claims no more than that it starts with it when it can.
-    func pinnedXcode() -> String? {
-        project.xcodePin.map { "This project pins Xcode \($0.version) (`\($0.file)`). MobileBuildMCP starts with it when it's installed and xcrew's CLI is ready, and `xcrew doctor` says when it didn't. The Xcode MCP works through whichever Xcode is open." }
+    func pinnedXcode(_ cli: CLICommand) -> String? {
+        project.xcodePin.map { "This project pins Xcode \($0.version) (`\($0.file)`). MobileBuildMCP starts with it when it's installed and xcrew's CLI is ready, and `\(cli("doctor"))` says when it didn't. The Xcode MCP works through whichever Xcode is open." }
     }
 
     /// The selected Xcode's simulator app when it's DeviceHub, as from Xcode 27, and no Xcode in the applications folder
@@ -57,14 +58,14 @@ public struct SessionBriefing: Sendable {
     /// Each test plan the schemes run by default that tests under several configurations, so Claude knows a test can fail
     /// under one and pass under another, and that `look` says which; a few at most, the rest counted. Read beside the
     /// other checks, since a large workspace has many schemes to read.
-    static func testPlans(in containers: [URL]) async -> [String] {
+    static func testPlans(in containers: [URL], cli: CLICommand) async -> [String] {
         let plans = TestPlans.configured(containers: containers)
         let named = plans.prefix(ResultBundle.mostNamed).map { found in
-            "\(found.sentence) A test can fail under one and pass under another; `look` names which."
+            "\(found.sentence(cli)) A test can fail under one and pass under another; `look` names which."
         }
         let more = plans.count - named.count
         if more == 0 { return named }
-        return named + ["and \(more) more test \(more == 1 ? "plan runs" : "plans run") each test under several configurations (\(TestPlans.listedBy))."]
+        return named + ["and \(more) more test \(more == 1 ? "plan runs" : "plans run") each test under several configurations (\(TestPlans.listedBy(cli)))."]
     }
 
     /// Said at the start, and by the mod with the session's first MobileBuildMCP build or test, while MobileBuildMCP has
@@ -96,14 +97,14 @@ public struct SessionBriefing: Sendable {
 
     /// What Claude does while MobileBuildMCP can't serve: the Xcode MCP's build and test tools, what they lose, and the
     /// one change to the person's own Xcode, its active scheme, that waits for their word.
-    static func failoverNote(reason: String) -> String {
-        "MobileBuildMCP isn't usable here (\(reason)), so its build and test tools aren't either. Until it is, the routing rules' MobileBuildMCP rows don't apply: build with the Xcode MCP's `BuildProject` and test with `RunAllTests`. They work through Xcode itself, on the open project, its active scheme and destination, in Xcode's own DerivedData. Lost meanwhile: coverage reports, simulator control, UI automation and LLDB. Tell the person once that MobileBuildMCP is unavailable and what that loses, then carry on. If a build or test needs a scheme other than Xcode's active one, ask before switching it: that changes their open Xcode. If the Xcode MCP's tools refuse too, run `xcrew doctor`."
+    static func failoverNote(reason: String, cli: CLICommand) -> String {
+        "MobileBuildMCP isn't usable here (\(reason)), so its build and test tools aren't either. Until it is, the routing rules' MobileBuildMCP rows don't apply: build with the Xcode MCP's `BuildProject` and test with `RunAllTests`. They work through Xcode itself, on the open project, its active scheme and destination, in Xcode's own DerivedData. Lost meanwhile: coverage reports, simulator control, UI automation and LLDB. Tell the person once that MobileBuildMCP is unavailable and what that loses, then carry on. If a build or test needs a scheme other than Xcode's active one, ask before switching it: that changes their open Xcode. If the Xcode MCP's tools refuse too, run `\(cli("doctor"))`."
     }
 
     /// The setup to offer a project with no scheme to build: in a worktree whose main checkout has a config, the one
     /// that copies it, unless the session's start is copying it already.
-    public static func setupOffer(for project: Project, using runner: any CommandRunning) async -> String {
+    public static func setupOffer(for project: Project, using runner: any CommandRunning, cli: CLICommand) async -> String {
         guard let main = await Worktree.mainConfigTaken(by: project, using: runner) else { return setupOffer }
-        return WorktreeAutoSetup.step(worktree: project, main: main) == .copy ? Worktree.settingUp : Worktree.setupOffer
+        return WorktreeAutoSetup.step(worktree: project, main: main) == .copy ? Worktree.settingUp : Worktree.setupOffer(cli)
     }
 }

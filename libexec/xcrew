@@ -143,7 +143,7 @@ if [ "${1:-}" = hook ] && [ "${2:-}" = worktree-setup ]; then
 $(git rev-parse --path-format=absolute --git-dir --git-common-dir 2> /dev/null)
 GIT
     [ -n "${own:-}" ] && [ "$own" != "${common:-}" ] || exit 0
-    binary=$("$root/bin/xcrew" --binary-path < /dev/null) || exit 0
+    binary=$("$root/libexec/xcrew" --binary-path < /dev/null) || exit 0
 fi
 
 # A session's start never waits on a build, as Claude's first answer waits on it. With a build there, it briefs at
@@ -158,7 +158,7 @@ if [ "${1:-}" = hook ] && [ "${2:-}" = session-start ]; then
         # Built in a shim of its own, so a failed build is said rather than ending this one.
         # A failed build is said whether or not the start has left its briefing due yet: no start briefed without a build.
         # An async hook's words reach Claude as its JSON's additionalContext.
-        if ! binary=$("$root/bin/xcrew" --binary-path); then
+        if ! binary=$("$root/libexec/xcrew" --binary-path); then
             take_own_due "$session" || true
             printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"xcrew: its CLI couldn'"'"'t be built for this version, so the briefing on this project and its tools isn'"'"'t given; /xcrew doctor says why."}}'
             exit 0
@@ -201,7 +201,7 @@ if [ ! -x "$binary" ]; then
     lockf -k -s -t 0 "$lock" true || echo "xcrew: waiting for the CLI's build another run started…" >&2 || true
     # A caller that goes, as a session that ends or a terminal that closes, hangs up and stops reading: the build, and
     # the lock it holds, carry on to the end without it.
-    (trap '' HUP PIPE; exec lockf -k "$lock" "$root/bin/xcrew" --build-under-lock "$key" "$seen")
+    (trap '' HUP PIPE; exec lockf -k "$lock" "$root/libexec/xcrew" --build-under-lock "$key" "$seen")
 fi
 # Marks this build as in use, for the cleanup above.
 touch "$cache/$key"

@@ -20,21 +20,21 @@ struct SimulatorsCheck: Check {
             let installed = catalog.iPhoneNames.isEmpty ? "none" : catalog.iPhoneNames.joined(separator: ", ")
             let unitSimulator = CarriedDefaults(yaml).simulatorName(of: "unit")
             return .warn(missing.map { name in
-                let replace = "use an installed one with xcrew setup --\(name == unitSimulator ? "test-simulator" : "app-simulator") <name> (installed iPhones: \(installed))"
+                let replace = "use an installed one with /xcrew setup --\(name == unitSimulator ? "test-simulator" : "app-simulator") <name> (installed iPhones: \(installed))"
                 return SimulatorCatalog.createCommand(for: name, runtimes: runtimes).map { "missing: \(name): create it with \($0), or \(replace)" }
                     ?? "missing: \(name): no installed runtime supports it, so \(replace)"
             }.joined(separator: "; "))
         }
         let twoDisplays = wanted.filter { name in catalog.devices.contains { $0.name == name && catalog.hasTwoDisplays($0) } }
         if let name = twoDisplays.first {
-            return .warn("\(name) has two displays, and MobileBuildMCP's screenshot fails on it: xcrew setup --test-simulator <name> picks another")
+            return .warn("\(name) has two displays, and MobileBuildMCP's screenshot fails on it: /xcrew setup --test-simulator <name> picks another")
         }
         // MobileBuildMCP uses a profile's ID as it is, and tools like `screenshot` fail on one that's gone.
         let gone = ids.filter { id in !catalog.devices.contains { $0.udid == id } }
         guard gone.isEmpty else {
             // With no name beside it, nothing else picks a simulator: the run has none.
-            if wanted.isEmpty { return .fail("a simulator the profiles name by ID alone is gone (\(gone.joined(separator: ", "))), so MobileBuildMCP has none to run on: xcrew setup --worktree makes the worktree's own again") }
-            return .warn("a simulator the profiles name by ID is gone (\(gone.joined(separator: ", "))): xcrew setup writes the current ones")
+            if wanted.isEmpty { return .fail("a simulator the profiles name by ID alone is gone (\(gone.joined(separator: ", "))), so MobileBuildMCP has none to run on: /xcrew setup --worktree makes the worktree's own again") }
+            return .warn("a simulator the profiles name by ID is gone (\(gone.joined(separator: ", "))): /xcrew setup writes the current ones")
         }
         guard wanted.isEmpty else { return .pass(wanted.joined(separator: ", ")) }
         return .pass(ids.compactMap { id in catalog.devices.first { $0.udid == id }.map { "\($0.name) (\(id))" } }.joined(separator: ", "))

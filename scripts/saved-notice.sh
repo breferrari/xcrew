@@ -24,6 +24,6 @@ case $status in
   2) echo "Claude Code's executable has the words 'Output has been saved to' but no template with them as text, so this check can't read the notice: rework scripts/saved-notice.sh" >&2; exit 1 ;;
   *) echo "Claude Code's executable has no 'Output has been saved to \${…}' notice: xcrew finds the saved file by its path, so check that the new notice still names it, then update the words scripts/saved-notice.sh looks for" >&2; exit 1 ;;
 esac
-printf '%s' "$notice" | bin/xcrew report --server MobileBuildMCP --kind test | grep -qF "the full result is in $saved" && exit 0
+printf '%s' "$notice" | libexec/xcrew report --server MobileBuildMCP --kind test | grep -qF "the full result is in $saved" && exit 0
 echo "xcrew didn't read back a result saved under Claude Code's notice, which now reads \"$notice\": xcrew finds the saved file by an existing path in a tool-results folder, so check that the notice still names one" >&2
 exit 1
