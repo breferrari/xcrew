@@ -39,12 +39,9 @@ public struct ConcurrencyReport: Sendable, Equatable, Codable {
     /// Why the project couldn't be read, so modules come from the log's task headers alone.
     public var projectUnread: String?
 
-    /// How many concurrency diagnostics a build's log holds before the note after it gives them.
-    public static let noteAt = 10
-
-    /// The note after a build with `noteAt` or more: the counts, as facts, and the command that lists them.
+    /// The note after a build with any: the counts, as facts, and the command that lists them.
     public func summary(_ cli: CLICommand) -> ConcurrencySummary? {
-        guard count >= Self.noteAt else { return nil }
+        guard count > 0 else { return nil }
         let note = "xcrew: this build's log has \(Space.counted(count, "Swift concurrency diagnostic")) in \(Space.counted(modules.count, "module")); `\(cli("concurrency"))` lists them by compiler group and module."
         return ConcurrencySummary(count: count, note: note)
     }
