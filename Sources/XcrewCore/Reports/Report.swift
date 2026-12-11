@@ -275,6 +275,7 @@ public struct Report: Sendable, Equatable {
     /// else `logged`, the one its log names, for a text that names none, as one cut before it; the run's build log is the
     /// one its text names, else `log`.
     public static func make(kind: Kind, output: ToolOutput, repeated: Bool = false, listsPassed: Bool = false, project: Project? = nil, machine: Machine, bundle logged: String? = nil, log: String? = nil) async -> Report {
+        let cli = CLICommand(on: machine)
         let (home, runner) = (machine.home.path, machine.runner)
         let saved = savedPath(output.text)
         let read = saved.flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }.map { ToolOutput(text: $0, server: output.server, isError: output.isError) } ?? output
@@ -331,7 +332,7 @@ public struct Report: Sendable, Equatable {
             // many concurrency ones, so its log isn't read.
             guard read.server == .mobileBuildMCP, let project, warningCount + read.reportedErrors.count >= ConcurrencyReport.noteAt,
                   let buildLog else { return nil }
-            return try? await ConcurrencyReport.read(log: URL(fileURLWithPath: buildLog), project: project, machine: machine, readsChanges: false).summary(CLICommand(on: machine))
+            return try? await ConcurrencyReport.read(log: URL(fileURLWithPath: buildLog), project: project, machine: machine, readsChanges: false).summary(cli)
         }()
         var final = read
         var edited = false
@@ -381,7 +382,7 @@ public struct Report: Sendable, Equatable {
             if bundle != nil, text.isTestRun, !final.summary.ok {
                 if let placed = await failingRun().placing(in: text) { (text, changed) = (placed, true) }
             }
-            if let bundle, text.isTestRun, let pending = await FailureNotes.lookingUp(text, from: bundle, keepingImagesIn: (machine.cacheFolder.appending(path: "images"), machine.now()), repetitions: repetitions, bundleIDs: failing?.resolutions ?? [:], crashCases: failing?.lookup.crashCases ?? [:], labels: failing?.labels ?? [:], cli: CLICommand(on: machine)),
+            if let bundle, text.isTestRun, let pending = await FailureNotes.lookingUp(text, from: bundle, keepingImagesIn: (machine.cacheFolder.appending(path: "images"), machine.now()), repetitions: repetitions, bundleIDs: failing?.resolutions ?? [:], crashCases: failing?.lookup.crashCases ?? [:], labels: failing?.labels ?? [:], cli: cli),
                let annotated = pending.adding(skips: pending.readsSkips ? ResultBundle.skippedTests(listing: await testList()) : []) {
                 (final, edited, images) = (ToolOutput(annotated.text, isError: output.isError), true, annotated.images)
             } else if changed {
@@ -390,7 +391,7 @@ public struct Report: Sendable, Equatable {
         }
         var summary = bundleCounts.map { $0.summary(succeeded: final.summary.ok) } ?? final.summary
 
-        var notes = ToolErrorNotes.notes(for: output, cli: CLICommand(on: machine))
+        var notes = ToolErrorNotes.notes(for: output, cli: cli)
         let runScheme = { buildLog.flatMap { RunLog.scheme(ofLogAt: URL(fileURLWithPath: $0)) } }
         // Xcode refused the run's filter: that, not an empty filter or plan, is why none ran.
         let refused = isTest && read.server == .mobileBuildMCP ? OutsideScheme.targets(in: read.text) : []
@@ -400,7 +401,7 @@ public struct Report: Sendable, Equatable {
             if let discovered = read.discovered, discovered > 0 {
                 // The filter matched: none ran is what happened, not that no test was there to run.
                 summary = ToolOutput.Summary(ok: false, detail: "\(discovered) selected, none ran")
-                notes.append(selectedNoneNote(discovered: discovered, plan: project.flatMap { project in runScheme().flatMap { TestPlans.configured(forScheme: $0, in: project) } }, cli: CLICommand(on: machine)))
+                notes.append(selectedNoneNote(discovered: discovered, plan: project.flatMap { project in runScheme().flatMap { TestPlans.configured(forScheme: $0, in: project) } }, cli: cli))
             } else {
                 notes.append(bundleCounts == nil ? noTestsNote : noTestsInBundleNote)
             }

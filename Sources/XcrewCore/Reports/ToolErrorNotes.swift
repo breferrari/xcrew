@@ -18,6 +18,6 @@ public enum ToolErrorNotes {
         guard output.isError else { return [] }
         // An error's words past its first line are its detail: simctl's reason for a screenshot is on its third.
         let errors = output.server == .mobileBuildMCP ? output.reportedErrors.map { ([$0.message] + $0.detail).joined(separator: "\n") } : []
-        return ClosedConnection.notes(for: output) + known.filter { known in errors.contains { $0.hasPrefix(known.start) && (known.says.isEmpty || $0.contains(known.says)) } }.map { $0.note.replacingOccurrences(of: SessionBriefing.launcherToken, with: cli.word) }
+        return ClosedConnection.notes(for: output) + known.filter { known in errors.contains { $0.hasPrefix(known.start) && (known.says.isEmpty || $0.contains(known.says)) } }.map { cli.filling($0.note) }
     }
 }

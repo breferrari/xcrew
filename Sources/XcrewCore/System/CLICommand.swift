@@ -21,6 +21,12 @@ public struct CLICommand: Sendable {
     /// The launcher, written as a shell reads it.
     public var word: String { ShellWord.word(launcher) }
 
+    /// Where a fixed text, such as `context/routing.md`, names the launcher.
+    public static let token = "{xcrew}"
+
+    /// `text` with each `token` naming this launcher.
+    public func filling(_ text: String) -> String { text.replacingOccurrences(of: Self.token, with: word) }
+
     /// The command line that runs xcrew with `arguments`, written as a shell reads them.
     public func callAsFunction(_ arguments: String) -> String {
         "\(word) \(arguments)"

@@ -257,7 +257,8 @@ struct SetupCommand: Command {
         }
         let main = checkout.main.appending(path: checkout.prefix)
         guard let yaml = try? String(contentsOf: Project(root: main).mobileBuildMCPConfig, encoding: .utf8) else {
-            invocation.print("xcrew: the main checkout (\(main.path)) has no .mobilebuildmcp/config.yaml; xcrew setup there, or plain xcrew setup here, writes one")
+            let setup = CLICommand(on: invocation.context.machine)("setup")
+            invocation.print("xcrew: the main checkout (\(main.path)) has no .mobilebuildmcp/config.yaml; `\(setup)` there, or plain `\(setup)` here, writes one")
             return 1
         }
         var (config, leftOut) = Worktree.config(from: yaml, main: main)

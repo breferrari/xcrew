@@ -390,7 +390,7 @@ struct BundleFailuresTests {
         let attaches = TestID(xcresultID: "Outer/Inner/attaches()")
         let bundle = ResultBundle(path: path, runner: Self.NestedExport(), exportFolder: { root.appending(path: "export-\(UUID().uuidString)") })
         let added = await FailureNotes.adding(to: MobileText(try Raw.text("nested")), from: bundle, keepingImagesIn: (root.appending(path: "images"), Date()),
-                                              bundleIDs: [TestID(suite: "Inner", name: "attaches"): .found(attaches)])
+                                              bundleIDs: [TestID(suite: "Inner", name: "attaches"): .found(attaches)], cli: .bare)
         #expect(added?.images[attaches]?.paths.count == 1)
         #expect(added?.text.text.contains("✗ Inner / attaches(): Expectation failed: Kit.name == \"Other\"") == true)
         #expect(added?.text.text.contains("image: ") == true)
@@ -446,7 +446,7 @@ struct BundleFailuresTests {
         let text = MobileText("\n🧪 Test\n\nTest Failures (1):\n\n  ✗ Suite / test(): it failed\n    /work/Tests/Suite.swift:4\n\n❌ 1 test failed, 0 passed, 0 skipped (⏱️ 1.0s)")
         let repeated = [ResultBundle.Repeated(test: "Suite/test", failed: 2, passed: 1, runs: 3, verdict: .flaky)]
         let added = await FailureNotes.adding(to: text, from: ResultBundle(path: "/b.xcresult", runner: FakeRunner()), repetitions: repeated,
-                                              labels: [TestID(suite: "Suite", name: "test"): "the result bundle's; MobileBuildMCP's text lists it as passed"])
+                                              labels: [TestID(suite: "Suite", name: "test"): "the result bundle's; MobileBuildMCP's text lists it as passed"], cli: .bare)
         #expect(added?.text.text.contains("  ✗ Suite / test(): it failed\n    /work/Tests/Suite.swift:4\n      the result bundle's; MobileBuildMCP's text lists it as passed\n      failed 2 of 3 runs\n") == true, "\(added?.text.text ?? "")")
     }
 
@@ -561,7 +561,7 @@ struct BundleFailuresTests {
     @Test func anAmbiguousCrashedTestKeepsTheRuntimeError() async throws {
         let ambiguous = TestLookup.Resolution.ambiguous([TestID(xcresultID: "A/CrashTests/testOutOfRange()"), TestID(xcresultID: "B/CrashTests/testOutOfRange()")])
         let added = await FailureNotes.adding(to: MobileText(try Raw.text("timing")), from: ResultBundle(path: try Raw.bundle("timing"), runner: FakeRunner()),
-                                              bundleIDs: [TestID(suite: "CrashTests", name: "testOutOfRange"): ambiguous])
+                                              bundleIDs: [TestID(suite: "CrashTests", name: "testOutOfRange"): ambiguous], cli: .bare)
         #expect(added?.text.text.contains("Fatal error: Index out of range") == true, "\(added?.text.text ?? "")")
     }
 
@@ -761,7 +761,7 @@ struct BundleFailuresTests {
         let ambiguous = TestLookup.Resolution.ambiguous([TestID(xcresultID: "A/Inner/fails()"), TestID(xcresultID: "B/Inner/fails()")])
         let added = await FailureNotes.adding(to: MobileText(try Raw.text("nested")), from: ResultBundle(path: try Raw.bundle("nested"), runner: runner),
                                               keepingImagesIn: (FileManager.default.temporaryDirectory.appending(path: "xcrew-tests-\(UUID().uuidString)"), Date()),
-                                              bundleIDs: [TestID(suite: "Inner", name: "fails"): ambiguous])
+                                              bundleIDs: [TestID(suite: "Inner", name: "fails"): ambiguous], cli: .bare)
         #expect(added?.text.text.contains("""
               ✗ Inner / fails(): Expectation failed: Kit.name == "Other"
                   the result bundle has more than one test by that name: A/Inner/fails and B/Inner/fails

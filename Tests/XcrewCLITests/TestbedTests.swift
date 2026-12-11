@@ -466,7 +466,7 @@ struct TestbedSnapshotTests {
         let (bundle, root) = Self.bundle("mobilebuildmcp")
         defer { try? FileManager.default.removeItem(at: root) }
         let text = try String(contentsOf: Self.captures.appending(path: "test_sim.txt"), encoding: .utf8)
-        let added = try #require(await FailureNotes.adding(to: MobileText(text), from: bundle, keepingImagesIn: (root.appending(path: "images"), Date()))).text.text
+        let added = try #require(await FailureNotes.adding(to: MobileText(text), from: bundle, keepingImagesIn: (root.appending(path: "images"), Date()), cli: .bare)).text.text
         let listed = added.components(separatedBy: "\n").filter { $0.hasPrefix("      image: ") }.map { URL(fileURLWithPath: String($0.dropFirst("      image: ".count))).lastPathComponent }
         #expect(listed == [
             "reference_0_00000000-0000-0000-0000-000000000016.png", "failure_0_00000000-0000-0000-0000-000000000008.png", "difference_0_00000000-0000-0000-0000-000000000014.png",
@@ -695,7 +695,7 @@ struct TestbedFieldTests {
         try FileManager.default.createDirectory(at: export, withIntermediateDirectories: true)
         try Self.captured("crash.ips").write(to: export.appending(path: "crash.ips"), atomically: true, encoding: .utf8)
         let runner = try Self.runner("crash", bundle: bundle)
-        let added = try #require(await FailureNotes.adding(to: MobileText(text), from: ResultBundle(path: bundle, runner: runner, exportFolder: { export })))
+        let added = try #require(await FailureNotes.adding(to: MobileText(text), from: ResultBundle(path: bundle, runner: runner, exportFolder: { export }), cli: .bare))
         let lines = added.text.text.components(separatedBy: "\n")
         let crash = try #require(lines.firstIndex { $0.contains("✗ CrashTests / testOutOfRange(): Crash:") })
         #expect(Array(lines[(crash + 1)...].prefix(3)) == [

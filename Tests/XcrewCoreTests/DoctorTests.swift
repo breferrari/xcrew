@@ -171,7 +171,7 @@ import XcrewTestSupport
     @Test func aWorkspaceGoneFromAPlainProjectWasMoved() async {
         let project = Project.temporary(containing: ["Other.xcodeproj"])
         project.write(ConfigRenderer.render(.init(container: "App.xcworkspace", testSimulator: "iPhone 17", testScheme: "App"), root: project.root), to: ".mobilebuildmcp/config.yaml")
-        #expect(await ProjectConfigCheck().run(.fake(project: project)) == .warn("the config points at App.xcworkspace, which no longer exists (the project moved or was renamed): xcrew setup"))
+        #expect(await ProjectConfigCheck().run(.fake(project: project)) == .warn("the config points at App.xcworkspace, which no longer exists (the project moved or was renamed): /xcrew setup"))
     }
 
     /// The tool groups as Xcrew 0.9.0 wrote them, with `xcode-ide` and without the status bar.
@@ -197,7 +197,7 @@ import XcrewTestSupport
         let xcrews = "the config enables xcode-ide, MobileBuildMCP's second route to the Xcode MCP, whose answers Xcrew can't read: /xcrew:setup rewrites it"
         #expect(await ProjectConfigCheck().run(.fake(project: project)) == .warn(xcrews))
         try? FileManager.default.removeItem(at: project.managedMarker)
-        #expect(await ProjectConfigCheck().run(.fake(project: project)) == .warn(xcrews + " (xcrew setup --force replaces a config xcrew didn't write)"))
+        #expect(await ProjectConfigCheck().run(.fake(project: project)) == .warn(xcrews + " (/xcrew setup --force replaces a config xcrew didn't write)"))
     }
 
     /// Session defaults saved since xcrew wrote the config leave setup free to write it, so the fix names no `--force`.
@@ -214,7 +214,7 @@ import XcrewTestSupport
         let project = Project.temporary(containing: ["A.xcworkspace"])
         project.write(Self.config(groups: Self.groupsOf090, in: project), to: ".mobilebuildmcp/config.yaml")
         project.write("0000", to: ".mobilebuildmcp/.xcrew-managed")
-        #expect(await ProjectConfigCheck().run(.fake(project: project)) == .warn("the config enables xcode-ide, MobileBuildMCP's second route to the Xcode MCP, whose answers Xcrew can't read: /xcrew:setup rewrites it (xcrew setup --force replaces it, as it changed after Xcrew wrote it)"))
+        #expect(await ProjectConfigCheck().run(.fake(project: project)) == .warn("the config enables xcode-ide, MobileBuildMCP's second route to the Xcode MCP, whose answers Xcrew can't read: /xcrew:setup rewrites it (/xcrew setup --force replaces it, as it changed after Xcrew wrote it)"))
     }
 
     /// YAML says a list several ways, and the guard is skipped whichever one names `xcode-ide`; it's said first, since the
@@ -262,7 +262,7 @@ import XcrewTestSupport
     @Test func anActiveProfileWithoutASchemeWarns() async {
         let project = Project.temporary(containing: ["A.xcworkspace"])
         project.write("schemaVersion: 1\nenabledWorkflows:\n  - simulator\nsessionDefaultsProfiles:\n  unit:\n    workspacePath: '\(project.root.path)/A.xcworkspace'\n    simulatorName: 'iPhone 17'\nactiveSessionDefaultsProfile: unit\n", to: ".mobilebuildmcp/config.yaml")
-        #expect(await ProjectConfigCheck().run(.fake(project: project)) == .warn("the active profile, unit, has no scheme, so a build or test has nothing to run: rerun /xcrew:setup (xcrew setup --force replaces a config xcrew didn't write)"))
+        #expect(await ProjectConfigCheck().run(.fake(project: project)) == .warn("the active profile, unit, has no scheme, so a build or test has nothing to run: rerun /xcrew:setup (/xcrew setup --force replaces a config xcrew didn't write)"))
     }
 
     @Test func aConfigWithoutProfilesWarns() async {
@@ -288,12 +288,12 @@ import XcrewTestSupport
     /// one with the option for the profile that names it; never a bare rerun, which drops the name the person chose.
     @Test func aMissingSimulatorNamesItsCreateCommandAndTheInstalledOnes() async {
         let (project, runner) = Self.missingSimulator("iPhone 16", in: "app")
-        #expect(await SimulatorsCheck().run(.fake(runner, project: project)) == .warn("missing: iPhone 16: create it with xcrun simctl create \"iPhone 16\" com.apple.CoreSimulator.SimDeviceType.iPhone-16 com.apple.CoreSimulator.SimRuntime.iOS-27-1, or use an installed one with xcrew setup --app-simulator <name> (installed iPhones: iPhone 18)"))
+        #expect(await SimulatorsCheck().run(.fake(runner, project: project)) == .warn("missing: iPhone 16: create it with xcrun simctl create \"iPhone 16\" com.apple.CoreSimulator.SimDeviceType.iPhone-16 com.apple.CoreSimulator.SimRuntime.iOS-27-1, or use an installed one with /xcrew setup --app-simulator <name> (installed iPhones: iPhone 18)"))
     }
 
     @Test func aMissingSimulatorNoRuntimeSupportsIsOnlyReplaced() async {
         let (project, runner) = Self.missingSimulator("iPhone 9", in: "unit")
-        #expect(await SimulatorsCheck().run(.fake(runner, project: project)) == .warn("missing: iPhone 9: no installed runtime supports it, so use an installed one with xcrew setup --test-simulator <name> (installed iPhones: iPhone 18)"))
+        #expect(await SimulatorsCheck().run(.fake(runner, project: project)) == .warn("missing: iPhone 9: no installed runtime supports it, so use an installed one with /xcrew setup --test-simulator <name> (installed iPhones: iPhone 18)"))
     }
 
     @Test func aSimulatorIDThatIsGoneWarns() async {
@@ -301,7 +301,7 @@ import XcrewTestSupport
         project.write(ConfigRenderer.render(.init(container: "A.xcworkspace", testSimulator: "iPhone 17", testScheme: "A"), root: project.root, simulatorIDs: ["iPhone 17": "GONE"]), to: ".mobilebuildmcp/config.yaml")
         let json = #"{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-27-0":[{"name":"iPhone 17","udid":"NEW","isAvailable":true}]}}"#
         let runner = FakeRunner(responses: ["xcrun simctl list devices available --json": .init(status: 0, stdout: json)])
-        #expect(await SimulatorsCheck().run(.fake(runner, project: project)) == .warn("a simulator the profiles name by ID is gone (GONE): xcrew setup writes the current ones"))
+        #expect(await SimulatorsCheck().run(.fake(runner, project: project)) == .warn("a simulator the profiles name by ID is gone (GONE): /xcrew setup writes the current ones"))
     }
 
     /// `xcrew setup --worktree` names a worktree's own simulators by ID alone: the check resolves each, as it does a name,
@@ -321,7 +321,7 @@ import XcrewTestSupport
         project.write(Self.idOnly, to: ".mobilebuildmcp/config.yaml")
         let json = #"{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-27-2":[{"name":"iPhone 18 Pro","udid":"OTHER","isAvailable":true}]}}"#
         let runner = FakeRunner(responses: ["xcrun simctl list devices available --json": .init(status: 0, stdout: json)])
-        #expect(await SimulatorsCheck().run(.fake(runner, project: project)) == .fail("a simulator the profiles name by ID alone is gone (CLONE-1), so MobileBuildMCP has none to run on: xcrew setup --worktree makes the worktree's own again"))
+        #expect(await SimulatorsCheck().run(.fake(runner, project: project)) == .fail("a simulator the profiles name by ID alone is gone (CLONE-1), so MobileBuildMCP has none to run on: /xcrew setup --worktree makes the worktree's own again"))
     }
 
     @Test func simulatorsCheckNamesWhatIsMissing() async {
@@ -345,7 +345,7 @@ import XcrewTestSupport
             "xcrun simctl list devicetypes --json": .init(status: 0, stdout: #"{"devicetypes":[{"identifier":"duo","bundlePath":"/Profiles/Duo.simdevicetype"}]}"#),
             "plutil -extract capabilities.displays json -o - /Profiles/Duo.simdevicetype/Contents/Resources/capabilities.plist": .init(status: 0, stdout: #"[{"powerState":1},{"powerState":1}]"#),
         ])
-        #expect(await SimulatorsCheck().run(.fake(runner, project: project)) == .warn("iPhone Duo has two displays, and MobileBuildMCP's screenshot fails on it: xcrew setup --test-simulator <name> picks another"))
+        #expect(await SimulatorsCheck().run(.fake(runner, project: project)) == .warn("iPhone Duo has two displays, and MobileBuildMCP's screenshot fails on it: /xcrew setup --test-simulator <name> picks another"))
     }
 
     /// Two sessions on one project: Claude Code 100 with its server 200 and this doctor, 300; Claude Code 400 with its server 500.

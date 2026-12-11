@@ -15,9 +15,6 @@ public struct SessionBriefing: Sendable {
         self.machine = machine
     }
 
-    /// Where the routing rules name the CLI, which the briefing writes as its full path.
-    public static let launcherToken = "{xcrew}"
-
     public func text(routing: String) async -> String? {
         let cli = CLICommand(on: machine)
         let layout = project.layout(.repository)
@@ -33,7 +30,7 @@ public struct SessionBriefing: Sendable {
         let mobileBuildMCP = await status
         let failover = mobileBuildMCP.failsOver ? mobileBuildMCP.problem.map { Self.failoverNote(reason: "\($0.reason): ask the person to run `\($0.fix)`, then restart Claude Code", cli: cli) } : nil
         let notes = [failover, failover == nil ? profiles() : nil, await appScheme?.briefingNote, pinnedXcode(cli), await simulatorApp, bootedNote(await bootedNow), await offer].compactMap { $0 }
-        let lines = [routing.replacingOccurrences(of: Self.launcherToken, with: cli.word).trimmingCharacters(in: .whitespacesAndNewlines)] + notes.map { "- **xcrew:** \($0)" }
+        let lines = [cli.filling(routing).trimmingCharacters(in: .whitespacesAndNewlines)] + notes.map { "- **xcrew:** \($0)" }
         let card = ProjectCard.text(folder: project.canonicalRoot, branch: ProjectCard.branchKey(await head), on: machine)
         let planned = (await plans).map { "- **xcrew:** \($0)" }
         return lines.joined(separator: "\n") + (card.map { "\n\n" + $0 } ?? "") + (planned.isEmpty ? "" : "\n\nTest plans here:\n" + planned.joined(separator: "\n"))

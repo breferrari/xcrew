@@ -262,7 +262,7 @@ import XcrewTestSupport
     /// The failures pane shows the same paths under the test.
     @Test func theFailureCarriesItsImagesForThePane() async throws {
         let (cache, bundle, images) = try Self.export((1...4).map { Attachment(suggested: "Screenshot \($0).png", exported: "\($0)", bytes: Self.png) })
-        let added = try #require(await FailureNotes.adding(to: MobileText(Self.failed), from: bundle, keepingImagesIn: (images, Date())))
+        let added = try #require(await FailureNotes.adding(to: MobileText(Self.failed), from: bundle, keepingImagesIn: (images, Date()), cli: .bare))
         let failures = Report.attaching(added.images, to: ToolOutput(added.text, isError: false).failures)
         let withImages = try #require(failures.first)
         #expect(withImages.images == (1...3).map { Self.kept(cache, "Screenshot \($0).png") })

@@ -7,7 +7,6 @@ import XcrewTestSupport
 /// kept nowhere else names every item.
 @Suite struct ListPointerTests {
     /// The CLI where no root is set, as the bare name.
-    static let bareCLI = CLICommand(on: Machine(environment: [:], home: URL(fileURLWithPath: "/nonexistent-home"), runner: FakeRunner(), files: RootedFiles(roots: [])))
 
     static let seven = (1...7).map { "T\($0)" }
 
@@ -58,7 +57,7 @@ import XcrewTestSupport
     /// that lists every one: a hook's context has a cap, and a large app's schemes would pass it.
     @Test func theSchemesSharingAPlanPointToTheCommandListingThem() {
         let plan = TestPlans.Configured(plan: "App", file: "/p/App.xctestplan", schemes: Self.sixty, configurations: ["A", "B"])
-        #expect(plan.sentence(Self.bareCLI).contains("schemes `T001`, `T002`, `T003`, `T004`, `T005` and 55 more (`xcrew plans` lists them all), runs"), "\(plan.sentence(Self.bareCLI))")
+        #expect(plan.sentence(.bare).contains("schemes `T001`, `T002`, `T003`, `T004`, `T005` and 55 more (`xcrew plans` lists them all), runs"), "\(plan.sentence(.bare))")
     }
 
     @Test func theRunsFinishTimesAreEachNamed() {
@@ -69,6 +68,6 @@ import XcrewTestSupport
 
     @Test func aPlansConfigurationsPastTheFirstFewPointToItsFile() {
         let plan = TestPlans.Configured(plan: "App", file: "/p/App.xctestplan", schemes: ["App"], configurations: Self.seven)
-        #expect(plan.sentence(Self.bareCLI).contains("and 2 more (`/p/App.xctestplan` lists them all)"), "\(plan.sentence(Self.bareCLI))")
+        #expect(plan.sentence(.bare).contains("and 2 more (`/p/App.xctestplan` lists them all)"), "\(plan.sentence(.bare))")
     }
 }

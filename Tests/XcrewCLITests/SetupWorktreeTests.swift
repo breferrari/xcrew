@@ -20,13 +20,13 @@ import XcrewTestSupport
         """
 
     /// A worktree whose git says its main checkout is `main`, or a main checkout when `main` is nil.
-    static func worktree(main: Project?) -> (Project, CheckContext) {
+    static func worktree(main: Project?, environment: [String: String] = [:]) -> (Project, CheckContext) {
         let worktree = Project.temporary(containing: ["App.xcodeproj"])
         var runner = FakeRunner()
         if let main { runner.linkWorktree(worktree, to: main) } else {
             runner.responses["git -C \(worktree.root.path) rev-parse --path-format=absolute --git-dir --git-common-dir --show-prefix"] = CommandResult(status: 0, stdout: "\(worktree.root.path)/.git\n\(worktree.root.path)/.git\n\n")
         }
-        return (worktree, .fake(runner, project: worktree))
+        return (worktree, .fake(runner, project: worktree, environment: environment))
     }
 
     static func config(_ project: Project) -> String? {
@@ -100,10 +100,11 @@ import XcrewTestSupport
 
     @Test func theMainCheckoutWithoutAConfigIsSaidSo() async {
         let main = Project.temporary(containing: ["App.xcodeproj"])
-        let (_, context) = Self.worktree(main: main)
+        // Claude runs it, so the answer names the launcher by its full path.
+        let (_, context) = Self.worktree(main: main, environment: ["XCREW_ROOT": "/plugins/xcrew"])
         let run = await Run("setup", "--worktree", context: context)
         #expect(run.status == 1)
-        #expect(run.output == ["xcrew: the main checkout (\(main.root.path)) has no .mobilebuildmcp/config.yaml; xcrew setup there, or plain xcrew setup here, writes one"])
+        #expect(run.output == ["xcrew: the main checkout (\(main.root.path)) has no .mobilebuildmcp/config.yaml; `/plugins/xcrew/libexec/xcrew setup` there, or plain `/plugins/xcrew/libexec/xcrew setup` here, writes one"])
     }
 
     /// Its config is the main checkout's, so the options that answer setup's questions have no place beside it.

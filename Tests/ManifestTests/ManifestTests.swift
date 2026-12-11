@@ -12,7 +12,6 @@ import XcrewTestSupport
     static let launcher = #""${CLAUDE_PLUGIN_ROOT}/libexec/xcrew""#
 
     /// The CLI where no root is set, as the bare name: the texts read the same as before the launcher moved.
-    static let bareCLI = CLICommand(on: Machine(environment: [:], home: URL(fileURLWithPath: "/nonexistent-home"), runner: FakeRunner(), files: RootedFiles(roots: [])))
 
     static let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
@@ -174,7 +173,7 @@ import XcrewTestSupport
     /// The failover note names only Xcode MCP tools the mod classifies, with the kind the note gives them.
     @Test(arguments: [("BuildProject", "build"), ("RunAllTests", "test")])
     func theFailoverNoteNamesToolsTheModKnows(tool: String, kind: String) throws {
-        #expect(SessionBriefing.failoverNote(reason: "", cli: Self.bareCLI).contains("`\(tool)`"))
+        #expect(SessionBriefing.failoverNote(reason: "", cli: .bare).contains("`\(tool)`"))
         #expect(try text("hooks/mod/tools.test.ts").contains("['mcp__xcode__\(tool)', '\(kind)']"))
     }
 
@@ -364,14 +363,14 @@ import XcrewTestSupport
             try text("context/routing.md"),
             SessionBriefing.setupOffer,
             SessionBriefing.deviceHubNote("Xcode 27.2"),
-            SessionBriefing.failoverNote(reason: "it isn't installed", cli: Self.bareCLI),
+            SessionBriefing.failoverNote(reason: "it isn't installed", cli: .bare),
             String(loop),
             appScheme.briefingNote,
         ]
         let runNotes: [String] = [
             Report.noTestsNote,
             Report.noTestsInBundleNote,
-            Report.selectedNoneNote(discovered: 2, plan: nil, cli: Self.bareCLI),
+            Report.selectedNoneNote(discovered: 2, plan: nil, cli: .bare),
             Report.listedOtherwise("passed"),
             FailureNotes.severalByThatName([TestID(xcresultID: "A/Inner/test()"), TestID(xcresultID: "B/Inner/test()")]),
             Report.reported(TestID(suite: "Inner", name: "test"), matching: [TestID(xcresultID: "A/Inner/test()"), TestID(xcresultID: "B/Inner/test()")]),
@@ -499,7 +498,7 @@ import XcrewTestSupport
     /// A worktree is set up with one command, in the briefing, the setup skill and the line above the prompt alike.
     @Test func aWorktreeIsSetUpWithOneCommandEverywhere() throws {
         let worktreeLine = try #require(try text("context/routing.md").split(separator: "\n").first { $0.contains("claude --worktree") })
-        #expect(worktreeLine.contains("`\(SessionBriefing.launcherToken) \(Worktree.setupArguments)`"), "\(worktreeLine)")
+        #expect(worktreeLine.contains("`\(CLICommand.token) \(Worktree.setupArguments)`"), "\(worktreeLine)")
         #expect(!worktreeLine.contains("/xcrew:setup"), "\(worktreeLine)")
         #expect(try text("skills/setup/SKILL.md").contains("`\(Self.launcher) \(Worktree.setupArguments)`"))
     }
@@ -519,7 +518,7 @@ import XcrewTestSupport
     @Test func theRoutingRulesSendAnotherCheckoutToItsOwnSessionAndNameTheCLI() throws {
         let routing = try text("context/routing.md")
         let checkout = try #require(routing.split(separator: "\n").first { $0.contains("claude --worktree <name>") }, "no line names a worktree's own session")
-        #expect(checkout.contains("`\(SessionBriefing.launcherToken) \(Worktree.setupArguments)`"), "\(checkout)")
+        #expect(checkout.contains("`\(CLICommand.token) \(Worktree.setupArguments)`"), "\(checkout)")
         let bash = try #require(routing.split(separator: "\n").first { $0.contains("through Bash") })
         #expect(bash.contains("`mobilebuildmcp`"), "\(bash)")
         #expect(bash.contains("no timing, ledger or line above the prompt"), "\(bash)")
@@ -553,7 +552,7 @@ import XcrewTestSupport
     @Test func aWorktreeIsOfferedTheSetupThatExists() {
         #expect(Worktree.setupArguments == "\(SetupCommand().name) --worktree")
         #expect(SetupCommand().flags.contains("worktree"))
-        #expect(Worktree.setupOffer(Self.bareCLI).contains("`xcrew \(Worktree.setupArguments)`"))
+        #expect(Worktree.setupOffer(.bare).contains("`xcrew \(Worktree.setupArguments)`"))
     }
 
     /// The failure notes' pointer to `look` names the tool the mod registers and the CLI's command, and the result bundle's
