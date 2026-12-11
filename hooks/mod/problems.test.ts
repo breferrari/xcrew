@@ -289,7 +289,7 @@ test('a compaction that was skipped leaves the briefing as it was, so the next p
   await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'before', toolUses: [] }] })
   await submitPrompt($, 'after')
   await clock.settle()
-  expect(calls.filter(call => call.args[0] === 'doctor' && call.args.includes('--problems')).length).toBe(1)
+  expect(calls.filter(call => call.args[0] === 'doctor').length).toBe(1)
 })
 
 test('a session that ends another way reads nothing again', async ($, on) => {
