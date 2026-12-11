@@ -215,7 +215,7 @@ struct TestbedLookTests {
         #expect(lines.dropFirst(screen + 1).first == "    on screen: no hierarchy kept; XCTest attaches one when a query fails", "\(text)")
     }
 
-    /// A run's screens are kept where Claude can Read them, and its hierarchy is listed, with no file of its own.
+    /// A run's screens are kept where Claude can Read them, and its hierarchy gets no file of its own.
     @Test func aLookKeepsScreensAndNoHierarchyFile() async throws {
         let kept = try await Self.inFolder { root in
             let images = root.appending(path: "images")
