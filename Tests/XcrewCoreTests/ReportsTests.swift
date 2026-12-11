@@ -146,17 +146,18 @@ func failingRunText(passing: Int) -> String {
         #expect(ToolOutput(text: "\n" + failingRunText(passing: 40), server: .mobileBuildMCP).compactTestText?.contains("  (40 passing tests left out: the run's result bundle lists them; failing tests are listed in full above)") == true)
     }
 
-    /// However short the list, its passing tests are counted: the run's result bundle lists them all.
-    @Test func aShortListIsCountedToo() {
+    /// Passing tests are counted whenever the count's sentence is shorter than the lines it replaces: one passing test
+    /// stays listed, five are counted.
+    @Test func aListIsCountedWhenItsCountIsShorterThanItsLines() {
+        #expect(ToolOutput(text: failingRunText(passing: 1), server: .mobileBuildMCP).compactTestText == nil)
         #expect(ToolOutput(text: failingRunText(passing: 5), server: .mobileBuildMCP).compactTestText?.contains("Test Results:\n  (5 passing tests left out: the run's result bundle lists them; failing tests are listed in full above)\n\n❌ 1 test failed, 5 passed") == true)
-        #expect(ToolOutput(text: failingRunText(passing: 1), server: .mobileBuildMCP).compactTestText?.contains("Test Results:\n  (1 passing test left out: the run's result bundle lists it; failing tests are listed in full above)\n\n❌ 1 test failed, 1 passed") == true)
         #expect(ToolOutput(text: failingRunText(passing: 0), server: .mobileBuildMCP).compactTestText == nil)
     }
 
     /// A repeated run's passing test keeps the line that counts its runs; the other passing tests are counted.
     @Test func aRepeatedTestKeepsTheLineCountingItsRuns() {
-        let text = failingRunText(passing: 2).replacingOccurrences(of: "  ✅ FormatterTests/test_case0() (0.001s)", with: "  ✅ FormatterTests/test_case0(): passed 5 of 5 runs")
-        #expect(ToolOutput(text: text, server: .mobileBuildMCP).compactTestText?.contains("Test Results:\n  (1 passing test left out: the run's result bundle lists it; failing tests are listed in full above)\n  ✅ FormatterTests/test_case0(): passed 5 of 5 runs\n\n❌ 1 test failed, 2 passed") == true)
+        let text = failingRunText(passing: 6).replacingOccurrences(of: "  ✅ FormatterTests/test_case0() (0.001s)", with: "  ✅ FormatterTests/test_case0(): passed 5 of 5 runs")
+        #expect(ToolOutput(text: text, server: .mobileBuildMCP).compactTestText?.contains("Test Results:\n  (5 passing tests left out: the run's result bundle lists them; failing tests are listed in full above)\n  ✅ FormatterTests/test_case0(): passed 5 of 5 runs\n\n❌ 1 test failed, 6 passed") == true)
         let onlyRepeated = failingRunText(passing: 1).replacingOccurrences(of: "  ✅ FormatterTests/test_case0() (0.001s)", with: "  ✅ FormatterTests/test_case0(): passed 5 of 5 runs")
         #expect(ToolOutput(text: onlyRepeated, server: .mobileBuildMCP).compactTestText == nil)
         #expect(MobileBuildMCPLine.countsRuns("  ✅ FormatterTests/test_case0(): " + MobileBuildMCPLine.passedRuns(5, of: 5)))
