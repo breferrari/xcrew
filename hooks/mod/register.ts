@@ -1309,12 +1309,12 @@ async function pruneHistory({ now, getStored, storedKeys, dropStored }: Pick<Rea
 async function pruneGone({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, storedKeys, dropStored }: AnswerReach & Pick<Reach, 'storedKeys' | 'dropStored'>): Promise<void> {
   const keys = await storedKeys()
   const scopes = [...storedScopes(keys)].flatMap(key => {
-    const root = keyParts(key)?.root
-    return root ? [{ key, root }] : []
+    const folder = keyParts(key)?.root
+    return folder ? [{ key, root: folder }] : []
   })
   const ledgers = keys.flatMap(key => {
-    const root = ledgerRoot(key)
-    return root ? [{ key, root }] : []
+    const folder = ledgerRoot(key)
+    return folder ? [{ key, root: folder }] : []
   })
   const roots = [...new Set([...scopes, ...ledgers].map(entry => entry.root))]
   if (roots.length === 0) return
