@@ -29,6 +29,11 @@ import { buildsProject, FILE_EDITOR, forwardedTool, generatedPart, isYaml, kindO
 
 // The mod's state, which the loader reads only from atoms declared in the hooks module itself.
 const RUN = { plugin: 'xcrew', key: 'run' } as const
+/**
+ * The band's run. Each hook's setter keeps a finished run with the conversation, so a resume brings it back and the band
+ * draws it for what's left of its time; any other write, a run going or none, stops it coming back. `lasts` is a literal
+ * at each call, as the API asks, and the plugin directory refuses a helper that takes `$`.
+ */
 const runState = atom(RUN, null as BandRun | null)
 const ELSEWHERE = { plugin: 'xcrew', key: 'elsewhere' } as const
 const elsewhereState = atom(ELSEWHERE, null as ElsewhereRuns | null)
@@ -330,7 +335,7 @@ export const register: Register = on => {
       storedKeys: () => $.store.keys(),
       dropStored: key => $.store.delete(key),
       cwd: () => $.session.cwd(),
-      runValue: runValueOf($),
+      runValue: { get: () => $.state.get(RUN), set: (value, options) => (value?.ended ? $.state.set(RUN, value, { ...options, lasts: 'transcript' }) : $.state.set(RUN, value, options)) },
       elsewhereValue: { get: () => $.state.get(ELSEWHERE), set: (value, options) => $.state.set(ELSEWHERE, value, options) },
       loopValue: { get: () => $.state.get(LOOP), set: (value, options) => $.state.set(LOOP, value, options) },
       failuresValue: { get: () => $.state.get(FAILURES), set: (value, options) => $.state.set(FAILURES, value, options) },
@@ -551,7 +556,7 @@ export const register: Register = on => {
       storedKeys: () => $.store.keys(),
       dropStored: key => $.store.delete(key),
       cwd: () => $.session.cwd(),
-      runValue: runValueOf($),
+      runValue: { get: () => $.state.get(RUN), set: (value, options) => (value?.ended ? $.state.set(RUN, value, { ...options, lasts: 'transcript' }) : $.state.set(RUN, value, options)) },
       loopValue: { get: () => $.state.get(LOOP), set: (value, options) => $.state.set(LOOP, value, options) },
       failuresValue: { get: () => $.state.get(FAILURES), set: (value, options) => $.state.set(FAILURES, value, options) },
       rowValue: {
@@ -579,7 +584,7 @@ export const register: Register = on => {
   on('ui.render', { component: 'UserMessage', props: { origin: { kind: 'task-notification' } } }, async ($, e, next) => {
     const reach = {
       after: (ms, fn) => $.clock.after(ms, fn),
-      runValue: runValueOf($),
+      runValue: { get: () => $.state.get(RUN), set: (value, options) => (value?.ended ? $.state.set(RUN, value, { ...options, lasts: 'transcript' }) : $.state.set(RUN, value, options)) },
       toast: text => $.ui.toast(text),
     } satisfies Partial<Reach>
     const task = (e.props as { task?: { id?: string; status?: string; durationMs?: number } }).task
@@ -606,7 +611,7 @@ export const register: Register = on => {
     const reach = {
       elsewhereValue: { get: () => $.state.get(ELSEWHERE), set: (value, options) => $.state.set(ELSEWHERE, value, options) },
       problemsValue: { get: () => $.state.get(PROBLEMS), set: (value, options) => $.state.set(PROBLEMS, value, options) },
-      runValue: runValueOf($),
+      runValue: { get: () => $.state.get(RUN), set: (value, options) => (value?.ended ? $.state.set(RUN, value, { ...options, lasts: 'transcript' }) : $.state.set(RUN, value, options)) },
       failuresValue: { get: () => $.state.get(FAILURES), set: (value, options) => $.state.set(FAILURES, value, options) },
     } satisfies Partial<Reach>
     const elements = $.ui.resolve(e)
@@ -702,7 +707,7 @@ export const register: Register = on => {
       storedKeys: () => $.store.keys(),
       dropStored: key => $.store.delete(key),
       cwd: () => $.session.cwd(),
-      runValue: runValueOf($),
+      runValue: { get: () => $.state.get(RUN), set: (value, options) => (value?.ended ? $.state.set(RUN, value, { ...options, lasts: 'transcript' }) : $.state.set(RUN, value, options)) },
       failuresValue: { get: () => $.state.get(FAILURES), set: (value, options) => $.state.set(FAILURES, value, options) },
       formValue: { get: () => $.state.get(FORM), set: (value, options) => $.state.set(FORM, value, options) },
       openPane: pane => $.ui.open(pane),
@@ -830,7 +835,7 @@ export const register: Register = on => {
       after: (ms, fn) => $.clock.after(ms, fn),
       buildValue: { get: () => $.state.get(BUILD), set: (value, options) => $.state.set(BUILD, value, options) },
       problemsValue: { get: () => $.state.get(PROBLEMS), set: (value, options) => $.state.set(PROBLEMS, value, options) },
-      runValue: runValueOf($),
+      runValue: { get: () => $.state.get(RUN), set: (value, options) => (value?.ended ? $.state.set(RUN, value, { ...options, lasts: 'transcript' }) : $.state.set(RUN, value, options)) },
       elsewhereValue: { get: () => $.state.get(ELSEWHERE), set: (value, options) => $.state.set(ELSEWHERE, value, options) },
       invalidate: event => $.ui.invalidate(event),
       sessionId: () => $.session.id(),
@@ -1549,17 +1554,6 @@ const ran = new Set<string>()
 /** Whether the call ran, taken out of `ran`. */
 function takeRan(id: string | undefined): boolean {
   return id !== undefined && ran.delete(id)
-}
-
-/**
- * The band's run as a hook reaches it. A finished run is kept with the conversation, so a resume brings it back and the
- * band draws it for what's left of its time; any other write, a run going or none, stops it coming back.
- */
-function runValueOf($: EngineInterface): Value<BandRun | null> {
-  return {
-    get: () => $.state.get(RUN),
-    set: (value, options) => (value?.ended ? $.state.set(RUN, value, { ...options, lasts: 'transcript' }) : $.state.set(RUN, value, options)),
-  }
 }
 
 /**

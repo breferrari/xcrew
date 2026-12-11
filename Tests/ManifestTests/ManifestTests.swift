@@ -2053,15 +2053,19 @@ import XcrewTestSupport
 
     /// A hook's pair for a value reaches that value and no other: `xValue`'s `get` and `set` both name the const `X`
     /// refers to, `wroteConfigValue` `WROTE_CONFIG`. A member's pair spells its address whole, with the key its const names.
+    /// A setter that keeps some values with the conversation writes those with `lasts` at a call of its own, to the same
+    /// address.
     @Test func eachStatePairReachesItsOwnValue() throws {
         let register = try #require(try Self.sources().first { $0.name == "register.ts" }).text
         let closures = DirectoryRule.blanked(register).matches(of: /\$\.state\.\w+\s*\(/).count
-        let pairs = register.matches(of: /(\w+)Value: \{\s*get: [^\n]*?\$\.state\.get\(([^\n]*?)\),\s*set: [^\n]*?\$\.state\.set\(([^\n]*?), value, options\),?\s*\}/)
-        #expect(!pairs.isEmpty && pairs.count * 2 == closures)
+        let pairs = register.matches(of: /(\w+)Value: \{\s*get: [^\n]*?\$\.state\.get\(([^\n]*?)\),\s*set: [^\n]*?(?:\$\.state\.set\(([^\n]*?), value, \{ \.\.\.options, lasts: 'transcript' \}\) : )?\$\.state\.set\(([^\n]*?), value, options\)\)?,?\s*\}/)
+        let kept = pairs.filter { $0.3 != nil }.count
+        #expect(!pairs.isEmpty && pairs.count * 2 + kept == closures)
         for pair in pairs {
             let constant = String(pair.1).map { $0.isUppercase ? "_\($0)" : "\($0)" }.joined().uppercased()
             let address = String(pair.2)
-            #expect(String(pair.3) == address, "\(pair.output.0)")
+            #expect(String(pair.4) == address, "\(pair.output.0)")
+            if let keptAddress = pair.3 { #expect(String(keptAddress) == address, "\(pair.output.0)") }
             guard address.hasPrefix("{") else {
                 #expect(address == constant, "\(pair.output.0)")
                 continue
