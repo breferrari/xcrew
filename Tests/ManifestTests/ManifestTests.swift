@@ -866,6 +866,9 @@ import XcrewTestSupport
         let script = try text("scripts/distribution.sh")
         #expect(script.contains("export XCREW_VALIDATE_REPORT"))
         #expect(script.contains("claude plugin validate --json . >| \"$XCREW_VALIDATE_REPORT\""))
+        // And the step runs when the hooks module changes.
+        let filter = try #require(try text(".github/workflows/ci.yml").firstMatch(of: /(?m)^\s*(\.claude-plugin\/\*[^\n]*)\) distribution=true/)).1
+        #expect(filter.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }.contains("hooks/mod/register.ts"))
     }
 
     /// A release is proposed only after every channel passes, as CI checks its pull request: release.sh names each.

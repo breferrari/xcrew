@@ -18,7 +18,7 @@ import { drawsForm, type FormElements, formTree, formWithChoices, formWithPick, 
 import { afterFullRun, type Crossing, loopNote } from './loop'
 import { FailedReads } from './failedreads'
 import { average } from './format'
-import { changed, type GetState, type SetState, valueOf } from './state'
+import { type GetState, readValue, type SetState, updateValue } from './state'
 import { decided, describedForGenerated, editQuestion, editRefusal, type Question, XCODE_WRITE_QUESTION, xcodeWriteRefusal } from './guard'
 import { mostSerious, noticed, visible, WARNING_FOR_MS } from './problems'
 import { afterGenerate, editedNote, isGeneratedSince, isUndone, isUndoneAfterRefusal, letThroughNote, type Mark, marked, marksOf, refusal, refusalAfterUndo, refused, sameMark, UNDONE_NOTE, withoutMarks } from './regenerate'
@@ -856,7 +856,7 @@ type WaitsOn = (line: string) => Promise<unknown>
  */
 async function build({ spawn, root, now, getBuild, setBuild }: RunReach): Promise<string | FailedBuild | undefined> {
   const at = await now()
-  const known = knownBuild(await valueOf(getBuild, buildState.initial), at)
+  const known = knownBuild(await readValue(getBuild, buildState.initial), at)
   if (known !== 'ask') return known
   return askForBuild({ spawn, root, now, getBuild, setBuild }, at)
 }
@@ -870,7 +870,7 @@ async function askForBuild({ spawn, root, now, getBuild, setBuild }: RunReach, a
   const when = at ?? (await now())
   const named = namedBuild(ran.stdout)
   const shimSaid = named ?? ((ran.exitCode ?? 0) === 0 ? undefined : { failed: buildFailure(ran) })
-  await changed(getBuild, setBuild, buildState.initial, () => (typeof shimSaid === 'object' ? { path: null, at: when, failed: shimSaid.failed } : { path: shimSaid ?? null, at: when }))
+  await updateValue(getBuild, setBuild, buildState.initial, () => (typeof shimSaid === 'object' ? { path: null, at: when, failed: shimSaid.failed } : { path: shimSaid ?? null, at: when }))
   return shimSaid
 }
 
@@ -894,7 +894,7 @@ async function xcrew({ spawn, root, now, getBuild, setBuild }: RunReach, args: s
     try {
       return await start({ spawn, root }, binary, args, stdin, waitsOn)
     } catch {
-      await quietly(() => changed(getBuild, setBuild, buildState.initial, () => null))
+      await quietly(() => updateValue(getBuild, setBuild, buildState.initial, () => null))
     }
   }
   return start({ spawn, root }, shimPath(root), args, stdin, waitsOn)
@@ -1422,7 +1422,7 @@ async function showVisibleProblems({ now, getProblems, setProblems }: Pick<Reach
   const at = await now()
   // A failed read shows as a warning does, for its first few minutes, and goes once it answers.
   failedReads.expire(at)
-  await changed(getProblems, setProblems, problemsState.initial, () => mostSerious([...visible(found, seenAt, at), ...failedReads.shown(at)]))
+  await updateValue(getProblems, setProblems, problemsState.initial, () => mostSerious([...visible(found, seenAt, at), ...failedReads.shown(at)]))
 }
 
 /** Looking at the failures, or closing them, takes the failed run off the band. */
