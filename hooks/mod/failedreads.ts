@@ -1,5 +1,4 @@
 import { readKey, type Problem } from './cli'
-import { visible, WARNING_FOR_MS } from './problems'
 import { withContext } from './timing'
 
 /** How a read went changed what the band shows: it answered after failing, or it failed for the first time. */
@@ -8,7 +7,7 @@ export type ReadChange = 'answered' | 'new'
 /**
  * The CLI reads that failed, as Claude is told them and the band shows them. A failure of a read a call waits on is said
  * each time, as that call goes without its fact; one nobody waits on, as the band's, is said once until it answers.
- * Either shows on the band as a warning does, from when it first failed; an answer takes it back from both.
+ * Either shows on the band until the person sends a prompt, as it names no fix of theirs; an answer takes it back from both.
  */
 export class FailedReads {
   /** The reads whose last try failed and no result has said yet, by `readKey`: each said once. */
@@ -19,53 +18,39 @@ export class FailedReads {
    * its read answers.
    */
   private readonly said = new Set<string>()
-  /**
-   * The reads whose last try failed, by `readKey`, as the band shows them; when each first failed, by its id; and when it
-   * last did. One that hasn't failed again for a warning's time is dropped.
-   */
+  /** The reads whose last try failed, by `readKey`, as the band shows them, and those of them a prompt has since seen. */
   private readonly failing = new Map<string, Problem>()
-  private failedAt: Record<string, number> = {}
-  private readonly lastFailedAt = new Map<string, number>()
+  private readonly seen = new Set<string>()
 
-  /** Records how a read of `question` went at `at`: what that changes on the band, if anything. */
-  went(question: string, failed: string | undefined, at: number | undefined, waited: boolean): ReadChange | undefined {
+  /** Records how a read of `question` went: what that changes on the band, if anything. */
+  went(question: string, failed: string | undefined, waited: boolean): ReadChange | undefined {
     const read = readKey(question)
     const id = `xcrew/read ${read}`
     if (failed === undefined) {
       this.unsaid.delete(read)
       for (const said of [...this.said]) if (said.startsWith(`${read}\n`)) this.said.delete(said)
-      delete this.failedAt[id]
-      this.lastFailedAt.delete(read)
+      this.seen.delete(read)
       return this.failing.delete(read) ? 'answered' : undefined
     }
     const isNew = !this.failing.has(read)
     this.failing.set(read, { status: 'warn', id, message: failed })
-    if (at !== undefined) this.lastFailedAt.set(read, at)
     const said = saidName(question, failed)
     if (waited || !this.said.has(said)) this.unsaid.set(read, failed)
     if (!waited) this.said.add(said)
-    if (!isNew) return undefined
-    // Without the time, its time on the band is taken as over.
-    this.failedAt[id] = at ?? Number.NEGATIVE_INFINITY
-    return 'new'
+    return isNew ? 'new' : undefined
   }
 
   /**
-   * Drops the failed reads that haven't failed again for a warning's time before `now`, as a read whose arguments name a
-   * moment or a file may never be asked again. One kept failing stays recorded, hidden, so it isn't new again.
+   * A prompt the person sent had the band in front of them: the failed reads it showed leave it. One that keeps failing
+   * stays recorded, hidden, so it isn't new again; only an answer, then a failure, shows it again.
    */
-  expire(now: number): void {
-    for (const [read, problem] of this.failing) {
-      if (now - (this.lastFailedAt.get(read) ?? Number.NEGATIVE_INFINITY) < WARNING_FOR_MS) continue
-      this.failing.delete(read)
-      this.lastFailedAt.delete(read)
-      delete this.failedAt[problem.id]
-    }
+  seenAtPrompt(): void {
+    for (const read of this.failing.keys()) this.seen.add(read)
   }
 
-  /** The failed reads the band shows at `now`, as a warning shows, for its first few minutes; it changes nothing. */
-  shown(now: number): Problem[] {
-    return visible([...this.failing.values()], this.failedAt, now)
+  /** The failed reads the band shows: those no prompt has seen yet. */
+  shown(): Problem[] {
+    return [...this.failing].filter(([read]) => !this.seen.has(read)).map(([, problem]) => problem)
   }
 
   /** The failed reads no result has said yet, taken to be said now. */
@@ -91,8 +76,7 @@ export class FailedReads {
     this.unsaid.clear()
     this.said.clear()
     this.failing.clear()
-    this.failedAt = {}
-    this.lastFailedAt.clear()
+    this.seen.clear()
   }
 }
 
