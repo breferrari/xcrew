@@ -523,3 +523,16 @@ test('a finished run shows by the clock alone, so one a resume brings back late 
   expect(showsRun(passed, at + 2 * 60_000)).toBe(true)
   expect(showsRun(passed, at + 4 * 60_000)).toBe(false)
 })
+
+/**
+ * A failed run a resume brings back has no failures list beside it, as only the run is kept with the conversation: the
+ * band draws no pointer at a pane that would open empty. Here the list's write never lands, as in a new process.
+ */
+test('a failed run with no failures list in state draws no pointer at the pane', async ($, on) => {
+  on('state.set', ($, e, next) => (e.plugin === 'xcrew' && e.key === 'failures' ? { value: { isSet: true as const, version: 0 } } : next(e)))
+  await longFailingRun($, on, 'terminal')
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /test_sim/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /\/xcrew failures/ })).toBeUndefined()
+  await ui.unmount()
+})

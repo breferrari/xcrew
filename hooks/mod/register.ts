@@ -607,6 +607,7 @@ export const register: Register = on => {
       elsewhereValue: { get: () => $.state.get(ELSEWHERE), set: (value, options) => $.state.set(ELSEWHERE, value, options) },
       problemsValue: { get: () => $.state.get(PROBLEMS), set: (value, options) => $.state.set(PROBLEMS, value, options) },
       runValue: runValueOf($),
+      failuresValue: { get: () => $.state.get(FAILURES), set: (value, options) => $.state.set(FAILURES, value, options) },
     } satisfies Partial<Reach>
     const elements = $.ui.resolve(e)
     const elsewhere = await quietly(() => readValue(reach.elsewhereValue, elsewhereState.initial))
@@ -619,7 +620,7 @@ export const register: Register = on => {
     if (run && !run.ended) return withElsewhere(runTree(elements, run, now))
     const problems = await readValue(reach.problemsValue, problemsState.initial)
     if (problems?.isRestart) return withElsewhere(problemsTree(elements, problems))
-    if (showsRun(run, now)) return withElsewhere(runTree(elements, run, now))
+    if (showsRun(run, now)) return withElsewhere(runTree(elements, await withListedFailures(reach, run), now))
     if (problems) return withElsewhere(problemsTree(elements, problems))
     return elsewhere ? elsewhereTree(elements, elsewhere.runs) : next(e)
   })
@@ -1559,6 +1560,16 @@ function runValueOf($: EngineInterface): Value<BandRun | null> {
     get: () => $.state.get(RUN),
     set: (value, options) => (value?.ended ? $.state.set(RUN, value, { ...options, lasts: 'transcript' }) : $.state.set(RUN, value, options)),
   }
+}
+
+/**
+ * A finished run as the band draws it: its pointer at the failures pane only while the pane has a list to show. A run a
+ * resume brings back comes without one, as only the run is kept with the conversation.
+ */
+async function withListedFailures({ failuresValue }: Pick<Reach, 'failuresValue'>, run: BandRun): Promise<BandRun> {
+  if (!run.ended?.hasFailures) return run
+  const list = await quietly(() => readValue(failuresValue, failuresState.initial))
+  return list ? run : { ...run, ended: { ...run.ended, hasFailures: false } }
 }
 
 /** Drops a call's verdict, as when the call ended without its hooks reading it. */
