@@ -13,8 +13,9 @@ rm -rf "$types"
 config=$(mktemp -d)
 session=
 # `script` starts claude as a process group's leader, and claude starts the plugin's MCP servers in that group, so the
-# whole group is stopped and waited for, even after claude itself has ended. Its id is the one claude's shell wrote. The shell reports each job it stops as Terminated, which is this script
-# working, not a failure: those notices are dropped, and nothing else.
+# whole group is stopped and waited for, even after claude itself has ended; its id is the one claude's shell wrote.
+# The shell reports each job stopped here as Terminated, which is this script working, not a failure, so this block's
+# messages are dropped: what it stops has already done its part.
 stop() {
   if [ -n "$session" ]; then
     {
