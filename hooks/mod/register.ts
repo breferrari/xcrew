@@ -812,10 +812,12 @@ export const register: Register = on => {
   // reads the doctor, so a warning the new briefing settles, as an earlier xcrew's rules, leaves the band.
   on('session.compact', async ($, e, next) => {
     const compacted = await next(e)
-    if (!('skip' in compacted)) doctorOnNextPrompt = true
+    // Only the main conversation's compaction briefs it again; a subagent's or a fork's, or one computed ahead of time,
+    // installs nothing there. Its read gets a try of its own when it fails, since what it may clear stays until done.
+    if (!('skip' in compacted) && e.agentId === undefined && e.trigger !== 'precompute') (doctorOnNextPrompt = true), (retriedRead = false)
     return compacted
   })
-  // The one unmatched prompt hook. The doctor is read here only on the first prompt after a `/clear` or `/resume`: what
+  // The one unmatched prompt hook. The doctor is read here only on the first prompt after a `/clear`, `/resume` or compaction: what
   // it checks, what xcrew needs to run, a prompt doesn't change, so it runs at session start, after setup, and when asked.
   on('prompt.submit', async ($, e, next) => {
     const reach = {
@@ -1568,7 +1570,7 @@ async function keepWait({ now, getStored, setStored }: Pick<Reach, 'now' | 'getS
   await quietly(() => setStored(TIMINGS_KEY, kept))
 }
 
-/** Whether the next prompt is still to read the doctor: the first after a `/clear` or a `/resume`, or after a failed read. */
+/** Whether the next prompt is still to read the doctor: the first after a `/clear`, a `/resume` or a compaction, or after a failed read. */
 let doctorOnNextPrompt = false
 /** Whether a failed doctor read has had its one retry in this session. */
 let retriedRead = false

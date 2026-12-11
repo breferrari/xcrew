@@ -6,7 +6,7 @@ import type { Problem } from './cli'
  * nothing. The doctor lists them worst first, and reports nothing outside an Apple-platform project.
  */
 export function mostSerious(found: Problem[]): BandProblems | null {
-  const first = found.find(asksForRestart) ?? found[0]
+  const first = found.find(asksForRestart) ?? found.find(staysUntilDone) ?? found[0]
   if (!first) return null
   return { isFailure: first.status === 'fail', message: first.message, more: found.length - 1, ...(asksForRestart(first) ? { isRestart: true } : {}) }
 }
@@ -17,9 +17,16 @@ export const RESTART_CHECK = 'mobilebuildmcp/config-loaded'
 /** The doctor's check that Claude has the running xcrew's rules (`BriefingCurrentCheck`; ManifestTests pairs them). */
 export const BRIEFING_CHECK = 'xcrew/briefing-current'
 
-/** A restart is the one step left, and fixes most of what else shows, so it comes first and stays until done. */
+/** A restart for MobileBuildMCP's config is the one step left, and fixes most of what else shows, a finished run's outcome
+ * included, so it comes first. */
 function asksForRestart(problem: Problem): boolean {
-  return problem.id === RESTART_CHECK || problem.id === BRIEFING_CHECK
+  return problem.id === RESTART_CHECK
+}
+
+/** A restart asked for stays until done. One for an earlier xcrew's rules leads the problems, but not a finished run's
+ * outcome, which those rules don't change. */
+function staysUntilDone(problem: Problem): boolean {
+  return asksForRestart(problem) || problem.id === BRIEFING_CHECK
 }
 
 /** A warning shows on the band this long after it's first found; it asks for nothing urgent. */
@@ -32,5 +39,5 @@ export function noticed(found: Problem[], seenAt: Readonly<Record<string, number
 
 /** What the band shows: every failure and a pending restart until done, and each other warning for its first few minutes. */
 export function visible(found: Problem[], seenAt: Readonly<Record<string, number>>, now: number): Problem[] {
-  return found.filter(problem => problem.status === 'fail' || asksForRestart(problem) || now - (seenAt[problem.id] ?? now) < WARNING_FOR_MS)
+  return found.filter(problem => problem.status === 'fail' || staysUntilDone(problem) || now - (seenAt[problem.id] ?? now) < WARNING_FOR_MS)
 }
