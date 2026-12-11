@@ -62,6 +62,18 @@ import XcrewTestSupport
         #expect(run.output.contains("CI: Xcode 26.4 (.github/workflows/ci.yml:4)"), "\(run.output)")
     }
 
+    /// The test bed's field fixture, shaped like a field report's project: its CI workflow selects Xcode from the pin
+    /// file and names no version itself, so CI's Xcode is the pinned one, at the line that reads the file.
+    @Test(.enabled(if: Testbed.isCheckedOut, "no test bed"))
+    func theFieldFixturesWorkflowUsesThePin() async throws {
+        let field = Testbed.root.appending(path: "field")
+        let pin = try String(contentsOf: field.appending(path: ".xcode-version"), encoding: .utf8)
+        let (context, _) = context(pin: pin)
+        context.project.write(try String(contentsOf: field.appending(path: ".github/workflows/ci.yml"), encoding: .utf8), to: ".github/workflows/ci.yml")
+        let run = await Run("xcode", context: context)
+        #expect(run.output.contains("CI: Xcode \(pin.trimmingCharacters(in: .whitespacesAndNewlines)) (.github/workflows/ci.yml:9)"), "\(run.output)")
+    }
+
     @Test func withoutAnOptionItSaysWhichXcodeIsWhich() async {
         let (context, apps) = context(pin: "26.4\n")
         let run = await Run("xcode", context: context)
