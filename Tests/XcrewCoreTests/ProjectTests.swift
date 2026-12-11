@@ -4,14 +4,21 @@ import Testing
 import XcrewTestSupport
 
 @Suite struct ProjectTests {
-    func machine(_ environment: [String: String]) -> Machine {
-        Machine(environment: environment, home: Project.temporary().root, runner: FakeRunner(), files: RootedFiles(roots: []))
+    func machine(_ environment: [String: String], workingDirectory: URL = Project.temporary().root) -> Machine {
+        Machine(environment: environment, home: Project.temporary().root, runner: FakeRunner(), files: RootedFiles(roots: []), workingDirectory: workingDirectory)
     }
 
     @Test func mcsProjectWinsOverClaudeProjectDir() {
         #expect(Project.current(machine: machine(["MCS_PROJECT_PATH": "/a", "CLAUDE_PROJECT_DIR": "/b"])).root.path == "/a")
         #expect(Project.current(machine: machine(["CLAUDE_PROJECT_DIR": "/b"])).root.path == "/b")
-        #expect(Project.current(machine: machine(["MCS_PROJECT_PATH": ""])).root.path == FileManager.default.currentDirectoryPath)
+    }
+
+    /// With neither variable set the project is the machine's working directory, never the test process's own. The
+    /// folder is `Project`'s root, so it's already in the standardized form `Project` stores (no leading `/private`), and
+    /// its path is the expected value as set.
+    @Test func withNeitherVariableTheWorkingDirectoryIsTheProject() {
+        let folder = Project.temporary().root
+        #expect(Project.current(machine: machine(["MCS_PROJECT_PATH": ""], workingDirectory: folder)).root.path == folder.path)
     }
 
     @Test func workspacesComeBeforeProjects() {

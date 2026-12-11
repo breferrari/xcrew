@@ -14,8 +14,10 @@ public struct Machine: Sendable {
     public let now: @Sendable () -> Date
     /// How its own files are read: the disk, or a test's folders.
     public let files: any FileReading
+    /// The folder xcrew runs in: this process's, or a test's own.
+    public let workingDirectory: URL
 
-    public init(environment: [String: String], home: URL, runner: any CommandRunning, processID: Int32 = ProcessInfo.processInfo.processIdentifier, applications: URL = URL(fileURLWithPath: "/Applications"), now: @escaping @Sendable () -> Date = { Date() }, files: any FileReading) {
+    public init(environment: [String: String], home: URL, runner: any CommandRunning, processID: Int32 = ProcessInfo.processInfo.processIdentifier, applications: URL = URL(fileURLWithPath: "/Applications"), now: @escaping @Sendable () -> Date = { Date() }, files: any FileReading, workingDirectory: URL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)) {
         self.environment = environment
         self.home = home
         self.runner = runner
@@ -23,6 +25,7 @@ public struct Machine: Sendable {
         self.applications = applications
         self.now = now
         self.files = files
+        self.workingDirectory = workingDirectory
         files.admit(self)
     }
 
@@ -51,12 +54,12 @@ public struct Machine: Sendable {
 
     /// This machine with `name` set to `value` in its environment.
     public func setting(_ name: String, to value: String) -> Machine {
-        Machine(environment: environment.merging([name: value]) { $1 }, home: home, runner: runner, processID: processID, applications: applications, now: now, files: files)
+        Machine(environment: environment.merging([name: value]) { $1 }, home: home, runner: runner, processID: processID, applications: applications, now: now, files: files, workingDirectory: workingDirectory)
     }
 
     /// This machine with its commands run by `runner`.
     public func running(_ runner: any CommandRunning) -> Machine {
-        Machine(environment: environment, home: home, runner: runner, processID: processID, applications: applications, now: now, files: files)
+        Machine(environment: environment, home: home, runner: runner, processID: processID, applications: applications, now: now, files: files, workingDirectory: workingDirectory)
     }
 
     /// A variable's value, treating an empty one as unset.
