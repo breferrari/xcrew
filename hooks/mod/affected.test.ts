@@ -25,11 +25,14 @@ function session(on: On, answer: unknown) {
   return { registered, calls }
 }
 
-const ask = async (tool: Engine, input: Record<string, unknown> = {}) => String((await callTool(tool, TOOL, input)).result ?? '')
+const ask = async (tool: Engine, input: Record<string, unknown> = {}) => String((await callTool(tool, TOOL, input)).result ?? '').replaceAll(LAUNCHER, '`<launcher> ')
 
 /** `count` targets named `prefix` and a number, in order: `U01`, `U02`, … */
 const named = (prefix: string, count: number) => Array.from({ length: count }, (_, index) => `${prefix}${String(index + 1).padStart(2, '0')}`)
-const ALL = 'all of them: `xcrew affected` in Bash, or `!xcrew affected` at the prompt'
+/** Where the whole list is: the CLI by its full path in Bash, since the Bash tool has no plugin folder on its PATH, or `/xcrew` at the prompt. */
+const ALL = 'all of them: `<launcher> affected` in Bash, or `/xcrew affected` at the prompt'
+/** The launcher's full path, the plugin's folder on this machine, as `<launcher>`. */
+const LAUNCHER = /`\/[^`\s]*\/libexec\/xcrew /g
 
 test('Claude finds the affected tool behind ToolSearch, registered beside the ledger', async ($, on) => {
   const seen = session(on, {})

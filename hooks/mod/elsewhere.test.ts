@@ -82,7 +82,7 @@ test('past two runs, the line counts the rest', async ($, on) => {
   await start($, clock)
   await submitPrompt($, 'go on')
   await clock.settle()
-  expect((await bandLines($)).find(line => line.startsWith('elsewhere: '))).toBe('elsewhere: feature · test_sim · testing 120 of 959; spike · build_sim · compiling; +1 more; `xcrew runs` lists them all')
+  expect((await bandLines($)).find(line => line.startsWith('elsewhere: '))).toBe('elsewhere: feature · test_sim · testing 120 of 959; spike · build_sim · compiling; +1 more; `/xcrew runs` lists them all')
 })
 
 test('the line sits below a problem the band ranks first', async ($, on) => {

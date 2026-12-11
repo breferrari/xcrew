@@ -1,3 +1,4 @@
+import { cliCommand } from './cli'
 import { joined } from './format'
 
 /**
@@ -35,8 +36,10 @@ export function affectedArgs(input: Record<string, unknown>): string[] {
 export const ARGUMENTS_UP_TO = 20
 /** How many targets of a kind, or of a scheme, are named before the rest are counted. */
 export const NAMED_UP_TO = 10
-/** Where the whole list is, in a long selection: the CLI's answer, which Claude's Bash and a `!` command both reach. */
-const WHOLE_LIST = 'all of them: `xcrew affected` in Bash, or `!xcrew affected` at the prompt'
+/** Where the whole list is, in a long selection: the CLI's answer, by its full path in Bash, or `/xcrew` at the prompt. */
+function wholeList(pluginRoot: string): string {
+  return `all of them: \`${cliCommand(pluginRoot, 'affected')}\` in Bash, or \`/xcrew affected\` at the prompt`
+}
 
 /** Targets named, as `named` lists them, while they're up to `NAMED_UP_TO`; else counted as `many` words them. */
 function namedOrCounted(targets: readonly string[], many: (count: number) => string, named: (targets: readonly string[]) => string = joined): string {
@@ -50,8 +53,8 @@ function besides(reach: Reach): string {
 }
 
 /** One kind's targets, with the arguments that run them while they're few enough to use, else a few named and where the rest are. */
-function group(targets: readonly string[]): string {
-  if (targets.length > ARGUMENTS_UP_TO) return `${targets.slice(0, NAMED_UP_TO).join(', ')} and ${targets.length - NAMED_UP_TO} more; ${WHOLE_LIST}`
+function group(targets: readonly string[], whole: string): string {
+  if (targets.length > ARGUMENTS_UP_TO) return `${targets.slice(0, NAMED_UP_TO).join(', ')} and ${targets.length - NAMED_UP_TO} more; ${whole}`
   return `${targets.join(', ')} (${targets.map(target => `-only-testing:${target}`).join(' ')})`
 }
 
@@ -60,17 +63,17 @@ function group(targets: readonly string[]): string {
  * selected targets, each with its own, the first named and the rest counted, then for each selected target none of
  * them tests, the scheme that tests it with the fewest more, and the targets no shared scheme tests.
  */
-function schemesText(affected: Affected, selections: readonly string[]): string {
+function schemesText(affected: Affected, selections: readonly string[], whole: string): string {
   if (affected.whole) return ` The changes reach most of the suite: ${schemeName(affected.whole, [])} tests every selected target${besides(affected.whole)}.`
   const schemes = Array.isArray(affected.schemes) ? affected.schemes : []
   const nearest = Array.isArray(affected.nearest) ? affected.nearest : []
   if (schemes.length === 0 && nearest.length === 0) return ''
-  const named = schemes.slice(0, NAMED_UP_TO).map(scheme => `${schemeName(scheme, schemes)} (${namedOrCounted(scheme.targets, count => `${count} targets; ${WHOLE_LIST}`, targets => targets.join(', '))})`)
-  const list = schemes.length > NAMED_UP_TO ? `${named.join(', ')} and ${schemes.length - NAMED_UP_TO} more; ${WHOLE_LIST}` : joined(named)
+  const named = schemes.slice(0, NAMED_UP_TO).map(scheme => `${schemeName(scheme, schemes)} (${namedOrCounted(scheme.targets, count => `${count} targets; ${whole}`, targets => targets.join(', '))})`)
+  const list = schemes.length > NAMED_UP_TO ? `${named.join(', ')} and ${schemes.length - NAMED_UP_TO} more; ${whole}` : joined(named)
   const tested = new Set([...schemes.flatMap(scheme => scheme.targets), ...nearest.flatMap(reach => reach.tests)])
   const untested = selections.filter(target => !tested.has(target))
   const near = nearest.map(reach => `${schemeName(reach, nearest)} tests ${joined(reach.tests)}${besides(reach)}.`)
-  const cover = untested.length > 0 ? [`No shared scheme tests ${namedOrCounted(untested, count => `${count} of the selected targets; ${WHOLE_LIST}`)}.`] : near.length === 0 ? ['Between them they test every selected target.'] : []
+  const cover = untested.length > 0 ? [`No shared scheme tests ${namedOrCounted(untested, count => `${count} of the selected targets; ${whole}`)}.`] : near.length === 0 ? ['Between them they test every selected target.'] : []
   return [...(schemes.length > 0 ? [` Schemes that test only selected targets: ${list}.`] : ['']), ...near, ...cover].join(' ')
 }
 
@@ -84,7 +87,7 @@ function schemeName(scheme: { name: string; container: string }, beside: readonl
  * The answer as Claude reads it, the count first; without one from the CLI, the whole suite, or with `unanswered`, why
  * there's none yet.
  */
-export function affectedText(answer: unknown, unanswered?: string): string {
+export function affectedText(answer: unknown, pluginRoot: string, unanswered?: string): string {
   if (unanswered !== undefined) return `xcrew couldn't say yet which tests the changes can break: ${unanswered}.`
   const affected = (answer ?? {}) as Affected
   const since = affected.base ? ` Compared with ${affected.base}.` : ''
@@ -98,13 +101,14 @@ export function affectedText(answer: unknown, unanswered?: string): string {
   }
   const ui = new Set(Array.isArray(affected.uiSelections) ? affected.uiSelections : [])
   const uiTargets = selections.filter(target => ui.has(target))
+  const whole = wholeList(pluginRoot)
   const unit = selections.filter(target => !ui.has(target))
   const count = `The changes can break ${selections.length} test ${selections.length === 1 ? 'target' : 'targets'}`
   const listed = unit.length > 0 && uiTargets.length > 0
-    ? `${count}, ${unit.length} unit and ${uiTargets.length} UI. Unit: ${group(unit)}. UI: ${group(uiTargets)}.`
-    : `${count}${uiTargets.length > 0 ? ', all UI' : ''}: ${group(selections)}.`
+    ? `${count}, ${unit.length} unit and ${uiTargets.length} UI. Unit: ${group(unit, whole)}. UI: ${group(uiTargets, whole)}.`
+    : `${count}${uiTargets.length > 0 ? ', all UI' : ''}: ${group(selections, whole)}.`
   return (
     `${listed} They cover the targets that own or depend on the ${changed} changed ${changed === 1 ? 'file' : 'files'}, as the project declares them.${since}` +
-    schemesText(affected, selections)
+    schemesText(affected, selections, whole)
   )
 }
