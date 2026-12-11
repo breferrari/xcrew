@@ -177,10 +177,17 @@ struct MobileText: Sendable {
         return workspaceFolder.map { $0 + log }
     }
 
+    /// Whether it lists an error besides the compiler's excerpt lines, which are then part of a diagnostic and no error
+    /// of their own. A run that lists nothing else keeps them: they're all it says of why it failed.
+    var excerptsAreParts: Bool {
+        lines.contains { line in line.entry.map { !$0.isExcerpt } == true && !line.isCoverageRuntime }
+    }
+
     /// Each error, with the file it names and the lines that go on from it. A failing test's starts with its name.
     var reportedErrors: [ReportedError] {
-        lines.indices.compactMap { index in
-            guard let entry = lines[index].entry, !entry.isExcerpt else { return nil }
+        let excerptsAreParts = excerptsAreParts
+        return lines.indices.compactMap { index in
+            guard let entry = lines[index].entry, !(entry.isExcerpt && excerptsAreParts) else { return nil }
             let location = location(after: index)
             var detail: [String] = []
             var next = index + (location == nil ? 1 : 2)
@@ -238,8 +245,9 @@ struct MobileText: Sendable {
         var failures: [ToolOutput.Failure] = []
         var seen: Set<TestID> = []
         let crashedTestsError = crashedTestsError
+        let excerptsAreParts = excerptsAreParts
         for (index, line) in lines.enumerated() {
-            guard let entry = line.entry, !entry.isExcerpt else { continue }
+            guard let entry = line.entry, !(entry.isExcerpt && excerptsAreParts) else { continue }
             if let crashedTestsError, entry.failing == nil, MobileBuildMCPLine.placedRuntimeError(entry.text) == crashedTestsError { continue }
             let location = location(after: index).map { "\(ToolOutput.basename($0.path)):\($0.line)" }
             if let failing = entry.failing {
@@ -478,13 +486,15 @@ struct MobileText: Sendable {
         return MobileText(lines: Array(lines[...start]) + kept + Array(lines[end...]))
     }
 
-    /// MobileBuildMCP lists a compile error twice: the message, and the compiler's caret line
-    /// (`✗ |   \`- error: …`) as an error of its own. This drops the caret line and corrects the count.
+    /// MobileBuildMCP lists lines of the compiler's excerpts as errors of their own, and the coverage runtime's error
+    /// that isn't the run's. This drops them and corrects the count, but keeps excerpt lines when the run lists no other
+    /// error.
     func withoutExcerpts() -> MobileText? {
         var kept: [Line] = []
         var dropped = 0
+        let excerptsAreParts = excerptsAreParts
         for line in lines {
-            if line.entry?.isExcerpt == true || line.isCoverageRuntime {
+            if line.entry?.isExcerpt == true && excerptsAreParts || line.isCoverageRuntime {
                 dropped += 1
                 if kept.last?.isBlank == true { kept.removeLast() }
                 continue
