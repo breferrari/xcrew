@@ -170,8 +170,8 @@ struct TestbedLookTests {
         ], "\(text)")
         // On this run's bundle, in a temporary folder, quoted or not as its path needs.
         let more = try #require(heads.last)
-        let command = "and 1 more failed test: `UITests/testRenamedLabel`; `xcrew look <Suite/test> --bundle "
-        #expect((more.hasPrefix(command + "/") && more.hasSuffix("/UITests.xcresult` shows one")) || (more.hasPrefix(command + "'/") && more.hasSuffix("/UITests.xcresult'` shows one")), "\(text)")
+        let command = "and 1 more failed test: `UITests/testRenamedLabel`; `xcrew look '<test>' --bundle "
+        #expect((more.hasPrefix(command + "/") && more.hasSuffix("/UITests.xcresult` shows one, its name as listed")) || (more.hasPrefix(command + "'/") && more.hasSuffix("/UITests.xcresult'` shows one, its name as listed")), "\(text)")
         let planA = try #require(text.components(separatedBy: "xcrew look: ").first { $0.hasPrefix("UITests/testPlanA,") })
         #expect(!planA.contains("\n  Plan A ·"), "\(planA)")
         #expect(planA.contains("Plan B ·"), "\(planA)")

@@ -33,7 +33,7 @@ public struct SessionBriefing: Sendable {
         let lines = [cli.filling(routing).trimmingCharacters(in: .whitespacesAndNewlines)] + notes.map { "- **xcrew:** \($0)" }
         let card = ProjectCard.text(folder: project.canonicalRoot, branch: ProjectCard.branchKey(await head), on: machine)
         let planned = (await plans).map { "- **xcrew:** \($0)" }
-        return lines.joined(separator: "\n") + (card.map { "\n\n" + $0 } ?? "") + (planned.isEmpty ? "" : "\n\nTest plans here:\n" + planned.joined(separator: "\n") + "\n`\(cli("plans"))` names each plan's schemes.")
+        return lines.joined(separator: "\n") + (card.map { "\n\n" + $0 } ?? "") + (planned.isEmpty ? "" : "\n\nTest plans here:\n" + planned.joined(separator: "\n") + "\n- **xcrew:** `\(cli("plans"))` names each plan's schemes.")
     }
 
     /// The Xcode the project pins, read from its file alone: whether the server started with it is the doctor's to say,

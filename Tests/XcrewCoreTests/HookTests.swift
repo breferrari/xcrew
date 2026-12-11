@@ -320,7 +320,7 @@ import XcrewTestSupport
         project.write(#"{"configurations":[{"id":"1","name":"Light","options":{}},{"id":"2","name":"Dark","options":{}}],"defaultOptions":{},"testTargets":[],"version":1}"#, to: "P1.xctestplan")
         let machine = Self.machine(project, version: "2.7.1").setting("CLAUDE_PLUGIN_ROOT", to: "/plugins/xcrew")
         let text = await SessionBriefing(project: project, machine: machine).text(routing: "rules\n") ?? ""
-        #expect(text.hasSuffix("- **xcrew:** Test plan `P1`, the default of 1 scheme, runs each test under each of its configurations: Light and Dark. A test can fail under one and pass under another; `look` names which.\n`/plugins/xcrew/libexec/xcrew plans` names each plan's schemes."), "\(text)")
+        #expect(text.hasSuffix("- **xcrew:** Test plan `P1`, the default of 1 scheme, runs each test under each of its configurations: Light and Dark. A test can fail under one and pass under another; `look` names which.\n- **xcrew:** `/plugins/xcrew/libexec/xcrew plans` names each plan's schemes."), "\(text)")
     }
 
     @Test func generatedProjectsCountBeforeTheirWorkspaceExists() async {
