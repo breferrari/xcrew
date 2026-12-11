@@ -874,7 +874,6 @@ export const register: Register = on => {
     } satisfies Partial<Reach>
     const result = await next(e)
     if (e.tool !== 'Bash') return result
-    headRead = undefined
     if (runsSetup(e.command) || runsGenerate(e.command)) yamlRead = undefined
     if (runsSetup(e.command)) afterSetup(reach)
     if (runsGenerate(e.command) && !e.run_in_background && result.deny === undefined && !result.isError) await markStale(reach, stale => afterGenerate(stale, e.command))
@@ -1506,20 +1505,12 @@ async function countFullRun({ loopValue }: Pick<Reach, 'loopValue'>, scope: stri
 }
 
 /**
- * The checkout the CLI last named and when: a run's start and end, its ledger and its card ask within moments, so an
- * answer under `HEAD_FRESH_MS` old is shared. A Bash call, which may switch branches, drops it; a switch outside the
- * session shows once it's that old. Only an answer is kept, never a read still waiting. The 5 s bounds that staleness
- * and stops nothing; nothing measured it (docs/findings.md, *No budgets*).
+ * The checkout the CLI names, read at each ask, so a switch in Bash or outside the session shows at the next: a read
+ * costs about 28 ms, and a run longer than a shared answer lasted read it again at its end anyway (docs/findings.md,
+ * *The branch a run is on*).
  */
-let headRead: { at: number; head: Head } | undefined
-const HEAD_FRESH_MS = 5_000
-
 async function currentHead({ spawn, root, now, after, buildValue, problemsValue }: AnswerReach): Promise<Head | undefined> {
-  const at = await quietly(() => now())
-  if (headRead && at !== undefined && at - headRead.at < HEAD_FRESH_MS) return headRead.head
-  const head = headOf(await answer({ spawn, root, now, after, buildValue, problemsValue }, ['project', '--branch']))
-  if (head && at !== undefined) headRead = { at, head }
-  return head
+  return headOf(await answer({ spawn, root, now, after, buildValue, problemsValue }, ['project', '--branch']))
 }
 
 /** The checkout the CLI names, and its ledger. */
@@ -1603,7 +1594,6 @@ let retriedRead = false
 function startOver(): void {
   retriedRead = false
   sessionRootRead = undefined
-  headRead = undefined
   sessionProfileSchemes = new Map()
   found = []
   pinsNamed.clear()
