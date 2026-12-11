@@ -112,6 +112,31 @@ struct OneLineNotificationTests {
         #expect(notes.contains { $0.hasPrefix("xcrew: the App scheme doesn't test CoreTests, ") }, "\(notes)")
     }
 
+    /// The note on a target outside the run's scheme, as the field's run under App gives it.
+    static let outsideNote = #"xcrew: the App scheme doesn't test CoreTests, the target `-only-testing:` names, so Xcode ran none. The Core scheme tests it: `session_set_defaults {"scheme":"Core"}` makes Core the active profile's scheme."#
+
+    /// The run read from its log alone, ending in xcodebuild's refusal of a target outside the scheme, says so as the
+    /// same run read from its text does (a field run's log replayed in 0.17.0 gave the failure alone).
+    @Test func aLogAloneSaysATargetIsOutsideTheScheme() async throws {
+        let (project, _) = try OutsideSchemeTests.setting(log: false)
+        let log = try Self.logFile()
+        defer { try? FileManager.default.removeItem(at: log) }
+        let report = await Report.make(kind: .test, log: RunLog.text(ofLogAt: log.path), runner: FakeRunner(), project: project)
+        #expect(report.notes == [Self.outsideNote], "\(report.notes)")
+        let build = await Report.make(kind: .build, log: RunLog.text(ofLogAt: log.path), runner: FakeRunner(), project: project)
+        #expect(build.notes.isEmpty, "\(build.notes)")
+    }
+
+    /// A notification xcrew can't read, a killed task's, falls back to the run's log, and says the same.
+    @Test func aNotificationReadFromItsLogSaysATargetIsOutsideTheScheme() async throws {
+        let (project, home) = try OutsideSchemeTests.setting(log: false)
+        let log = try Self.logFile()
+        defer { try? FileManager.default.removeItem(at: log) }
+        let killed = "<task-notification>\n<task-id>k5dse2p6c</task-id>\n<status>killed</status>\n<summary>MCP task k5dse2p6c (plugin:xcrew:MobileBuildMCP/test_sim) was stopped.</summary>\n</task-notification>"
+        let report = await Report.make(kind: .test, notification: killed, log: log.path, server: .mobileBuildMCP, home: home, runner: FakeRunner(), project: project)
+        #expect(report.notes == [Self.outsideNote], "\(report.notes)")
+    }
+
     /// The notification's report with three warnings listed after `heading`, all outside the lines the branch changed.
     static func resultListingThree(after heading: String) async throws -> String {
         let listed = (1...3).map { "⚠ 'old\($0)()' is deprecated: use new() instead [#DeprecatedDeclaration] /work/app/Modules/Kit/Sources/File\($0).swift:99" }

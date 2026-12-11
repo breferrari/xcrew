@@ -16,8 +16,8 @@ extension Report {
     }
 
     /// A finished run told from its log, as `make(kind:log:machine:)`, xcresulttool answering from `runner`.
-    public static func make(kind: Kind, log: String, runner: any CommandRunning, repeated: Bool = false, listsPassed: Bool = false) async -> Report {
-        await make(kind: kind, log: log, machine: machine(home: "/nonexistent", runner: runner, given: nil), repeated: repeated, listsPassed: listsPassed)
+    public static func make(kind: Kind, log: String, runner: any CommandRunning, repeated: Bool = false, listsPassed: Bool = false, project: Project? = nil) async -> Report {
+        await make(kind: kind, log: log, machine: machine(home: "/nonexistent", runner: runner, given: nil), repeated: repeated, listsPassed: listsPassed, project: project)
     }
 
     /// A call moved to the background, as `make(kind:notification:log:launches:server:repeated:listsPassed:project:machine:)`.
