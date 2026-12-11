@@ -137,8 +137,8 @@ import XcrewTestSupport
         #expect(named == required)
     }
 
-    /// The oldest Claude Code a field report confirms raises `tool.run`, which the mod hooks: a build that doesn't name it
-    /// refuses the whole module (docs/findings.md, *Claude Code checks a call after the project's hooks ran*).
+    /// The oldest Claude Code a field report confirms, whose changelog shows `tool.run`, which the mod hooks: a build that
+    /// doesn't know it refuses the whole module (docs/findings.md, *Claude Code checks a call after the project's hooks ran*).
     @Test func pluginAndReadmeNameTheSameMinimumClaudeCode() throws {
         let engines = try #require(try json(".claude-plugin/plugin.json")["engines"] as? [String: String])
         let required = try #require(engines["claude-code"]?.firstMatch(of: /^>=(\d+\.\d+\.\d+)$/)?.1)

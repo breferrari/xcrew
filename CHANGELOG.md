@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- A build or test you refuse at the permission prompt, or that a permission rule denies, is no longer recorded as a failed run, with a report and a red line on the band: it never ran. xcrew now needs Claude Code 2.1.333 or later, so update Claude Code first: an older one may refuse to install, update or load xcrew, or load it without the part that draws the band.
+- A build or test you refuse at the permission prompt, or that a permission rule denies, is no longer recorded as a failed run, with a report and a red line on the band: it never ran. xcrew now needs Claude Code 2.1.333 or later, so update Claude Code first: an older one may refuse to install, update or load xcrew, or load it without its hooks: the guard on edits to a generated project, the check before a build, the band and `/xcrew`.
 - The session briefing says how to run tests and launch the app in another language and region: `-testLanguage` and `-testRegion` in `test_sim`'s `extraArgs`, `-AppleLanguages` and `-AppleLocale` in `build_run_sim`'s or `launch_app_sim`'s `launchArgs`.
 - A test run's coverage note names the modules its coverage holds nothing of, as in "this test run's coverage holds nothing of Core, where 1 changed file is", where it said only that the changed files aren't in the run's coverage.
 - Type `/xcrew affected`, or any other xcrew command after `/xcrew`, where you typed `!xcrew affected`: the plugin's launcher moved out of the `bin/` folder, which claude.ai refuses in a plugin, so `xcrew` is no longer on the `PATH`. Claude runs the CLI by its full path, which xcrew's notes and the session briefing now name.
