@@ -326,7 +326,114 @@ import XcrewTestSupport
         #expect(text.block.contains("- 2 tests failed, then passed, in `test_plan · App.xctestplan`:"), "\(text.block)")
         #expect(!text.block.contains(project.root.path))
     }
+    /// An export of `tests`' snapshot images, as `xcresulttool export attachments` writes it: each test's reference,
+    /// failure and difference, and a manifest naming each by its test. Each call to the bundle's export gets a copy.
+    static func snapshotExport(_ tests: [String], in root: URL) throws -> @Sendable () -> URL {
+        let fixture = root.appending(path: "fixture")
+        try FileManager.default.createDirectory(at: fixture, withIntermediateDirectories: true)
+        var manifest: [String] = []
+        for (number, test) in tests.enumerated() {
+            let names = ["reference", "failure", "difference"].enumerated().map { ("\(number)-\($0.offset)", "\($0.element)_\($0.offset)_U.png") }
+            for (file, _) in names { try png.write(to: fixture.appending(path: file)) }
+            manifest.append(#"{"testIdentifier":"\#(test)","attachments":["# + names.map { #"{"exportedFileName":"\#($0.0)","suggestedHumanReadableName":"\#($0.1)"}"# }.joined(separator: ",") + "]}")
+        }
+        try Data("[\(manifest.joined(separator: ","))]".utf8).write(to: fixture.appending(path: "manifest.json"))
+        return {
+            let copy = root.appending(path: "export-\(UUID().uuidString)")
+            try? FileManager.default.copyItem(at: fixture, to: copy)
+            return copy
+        }
+    }
+
+    /// The evidence for `tests`, each red in the bundle at `bundle` and green, read through `runner`.
+    static func packReading(_ tests: [String], bundle: URL, export: @escaping @Sendable () -> URL, runner: RecordingRunner, project: Project = .temporary()) async throws -> EvidencePack.Text {
+        try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
+        return try #require(await pack(try input(tests.map { entry(String($0.dropLast(2)), bundle: bundle.path) }), project: project) {
+            ResultBundle(path: $0, runner: runner, exportFolder: export)
+        })
+    }
+
+    /// What each of `runner`'s `xcresulttool <command>` calls named by `--test-id`.
+    static func asked(_ runner: RecordingRunner, _ command: String) -> [String] {
+        runner.asked.filter { $0.hasPrefix("xcrun xcresulttool \(command)") }.compactMap { $0.components(separatedBy: " --test-id ").last?.components(separatedBy: " ").first }
+    }
+
+    /// Twelve tests of one suite, red in one run, are read from one export of their suite, each keeping its own images;
+    /// with images found, no test's activities are read.
+    @Test func testsSharingABundlesSuiteExportItOnce() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "xcrew-tests-\(UUID().uuidString)")
+        let tests = (1...12).map { "CartTests/testCart\($0)()" }
+        let runner = RecordingRunner(FakeRunner())
+        let text = try await Self.packReading(tests, bundle: root.appending(path: "test_sim_1.xcresult"), export: try Self.snapshotExport(tests, in: root), runner: runner)
+        #expect(Self.asked(runner, "export attachments") == ["CartTests"], "\(runner.asked)")
+        #expect(Self.asked(runner, "get test-results activities").isEmpty, "\(runner.asked)")
+        #expect(text.block.components(separatedBy: "Images from its failing run: attached below.").count == 13, "\(text.block)")
+        for test in (1...12).map({ "testCart\($0)" }) { #expect(text.attach?.contains("CartTests/\(test)/reference_0_U.png") == true, "\(test)") }
+    }
+
+    /// Tests of three suites of one run are read from three exports, one a suite, and a suite's lone test from its own.
+    @Test func suitesOfOneBundleExportOnceEach() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "xcrew-tests-\(UUID().uuidString)")
+        let tests = ["CartTests/testA()", "StoreTests/testB()", "CartTests/testC()", "ProfileTests/testD()", "StoreTests/testE()"]
+        let runner = RecordingRunner(FakeRunner())
+        _ = try await Self.packReading(tests, bundle: root.appending(path: "test_sim_1.xcresult"), export: try Self.snapshotExport(tests, in: root), runner: runner)
+        #expect(Set(Self.asked(runner, "export attachments")) == ["CartTests", "StoreTests", "ProfileTests/testD()"], "\(runner.asked)")
+        #expect(Self.asked(runner, "export attachments").count == 3)
+    }
+
+    /// A test whose export holds no images of its own reads its activities, for its screen at the failure, and only it.
+    @Test func aTestWithoutImagesReadsItsActivities() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "xcrew-tests-\(UUID().uuidString)")
+        let runner = RecordingRunner(FakeRunner())
+        _ = try await Self.packReading(["CartTests/testA()", "CartTests/testPlain()"], bundle: root.appending(path: "test_sim_1.xcresult"), export: try Self.snapshotExport(["CartTests/testA()"], in: root), runner: runner)
+        #expect(Self.asked(runner, "get test-results activities") == ["CartTests/testPlain()"], "\(runner.asked)")
+        #expect(Self.asked(runner, "export attachments").count == 1)
+    }
+
+    /// A nested Swift Testing suite's test is read from its outermost suite's export, which holds it.
+    @Test func aNestedSuitesTestIsReadFromItsOutermostSuite() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "xcrew-tests-\(UUID().uuidString)")
+        let tests = ["Outer/Inner/four()", "Outer/five()"]
+        let runner = RecordingRunner(FakeRunner())
+        let text = try await Self.packReading(tests, bundle: root.appending(path: "test_sim_1.xcresult"), export: try Self.snapshotExport(tests, in: root), runner: runner)
+        #expect(Self.asked(runner, "export attachments") == ["Outer"], "\(runner.asked)")
+        #expect(text.block.components(separatedBy: "Images from its failing run: attached below.").count == 3, "\(text.block)")
+    }
+
+    /// An export that wrote no manifest, as a failed one, can't name each test's files: each test is read alone.
+    @Test func anExportWithoutAManifestReadsEachTestAlone() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "xcrew-tests-\(UUID().uuidString)")
+        let runner = RecordingRunner(FakeRunner())
+        let empty: @Sendable () -> URL = { root.appending(path: "export-\(UUID().uuidString)") }
+        _ = try await Self.packReading(["CartTests/testA()", "CartTests/testB()"], bundle: root.appending(path: "test_sim_1.xcresult"), export: empty, runner: runner)
+        #expect(Self.asked(runner, "export attachments") == ["CartTests", "CartTests/testA()", "CartTests/testB()"], "\(runner.asked)")
+    }
+
+    /// A test the suite's manifest doesn't name has nothing in it to keep, and isn't exported again.
+    @Test func aTestTheManifestDoesntNameIsntExportedAgain() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "xcrew-tests-\(UUID().uuidString)")
+        let runner = RecordingRunner(FakeRunner())
+        let text = try await Self.packReading(["CartTests/testA()", "CartTests/testUnnamed()"], bundle: root.appending(path: "test_sim_1.xcresult"), export: try Self.snapshotExport(["CartTests/testA()"], in: root), runner: runner)
+        #expect(Self.asked(runner, "export attachments") == ["CartTests"], "\(runner.asked)")
+        #expect(text.block.contains("- `CartTests/testUnnamed` (\"failed\").\n") || text.block.hasSuffix("- `CartTests/testUnnamed` (\"failed\")."), "\(text.block)")
+    }
+
+    /// Tests red in two runs keep each run's images: each bundle is exported for its own tests.
+    @Test func testsOfTwoBundlesKeepEachBundlesImages() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "xcrew-tests-\(UUID().uuidString)")
+        let (first, second) = (root.appending(path: "test_sim_1.xcresult"), root.appending(path: "test_sim_2.xcresult"))
+        for bundle in [first, second] { try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true) }
+        let export = try Self.snapshotExport(["CartTests/testA()", "CartTests/testB()"], in: root)
+        let runner = RecordingRunner(FakeRunner())
+        let text = try #require(await Self.pack(try Self.input([Self.entry("CartTests/testA", bundle: first.path), Self.entry("CartTests/testB", bundle: second.path)])) {
+            ResultBundle(path: $0, runner: runner, exportFolder: export)
+        })
+        #expect(Set(runner.asked.filter { $0.hasPrefix("xcrun xcresulttool export attachments") }.map { $0.components(separatedBy: " --path ").last?.components(separatedBy: " ").first }) == [first.path, second.path], "\(runner.asked)")
+        #expect(text.attach?.contains("test_sim_1/CartTests/testA/reference_0_U.png") == true, "\(text.attach ?? "")")
+        #expect(text.attach?.contains("test_sim_2/CartTests/testB/reference_0_U.png") == true, "\(text.attach ?? "")")
+    }
 }
+
 
 /// The ledger keeps a red run's result bundle, which the report names.
 @Suite struct ReportBundleTests {

@@ -73,49 +73,87 @@ public enum EvidencePack {
         var label = ""
         var said = ""
         var paths: [String]?
+
+        /// Images kept for the test, which its line names by `label` and the person attaches.
+        static func attached(_ label: String, paths: [String]) -> Found {
+            Found(label: label, said: " \(label): attached below.", paths: paths)
+        }
     }
 
-    /// Each entry's images, a few entries at a time, in their order.
+    /// Each entry's images, in their order: those of one run's bundle and one suite from one export of that suite, a few
+    /// exports at a time.
     static func imagesOf(_ entries: [EvidenceInput.Entry], open: @escaping @Sendable (String) -> ResultBundle, keptIn images: URL) async -> [Found] {
-        await withTaskGroup(of: (Int, Found).self) { group in
-            var pending = entries.enumerated().makeIterator()
+        var results = [Found](repeating: Found(), count: entries.count)
+        var reads: [(bundle: String, entries: [Int])] = []
+        var readOf: [[String]: Int] = [:]
+        for (index, entry) in entries.enumerated() {
+            guard let path = entry.red.bundle else {
+                results[index] = Found(said: " Its images aren't known: its failing run was recorded before xcrew kept the run's result bundle.")
+                continue
+            }
+            guard FileManager.default.fileExists(atPath: path) else {
+                results[index] = Found(said: " Its failing run's result bundle is gone, and its images with it.")
+                continue
+            }
+            let suite = TestID(xcresultID: entry.test).suite
+            let key = [path, suite.isEmpty ? entry.test : suite]
+            if let read = readOf[key] { reads[read].entries.append(index) } else {
+                readOf[key] = reads.count
+                reads.append((path, [index]))
+            }
+        }
+        let found = await inOrder(reads) { read in await kept(of: read.entries.map { TestID(xcresultID: entries[$0].test) }, in: open(read.bundle), keptIn: images) }
+        for (read, kept) in zip(reads, found) {
+            for (index, one) in zip(read.entries, kept) { results[index] = one }
+        }
+        for path in Set(reads.map(\.bundle)) {
+            let run = open(path).runFolder(in: images)
+            if FileManager.default.fileExists(atPath: run.path) { FailureImages.record(run) }
+        }
+        return results
+    }
+
+    /// The images of `tests`, all of one suite or a lone test, from one export: the suite's, or the test's alone. With
+    /// no manifest to name each test's files, as when the export failed, each test is read from an export of its own.
+    static func kept(of tests: [TestID], in bundle: ResultBundle, keptIn images: URL) async -> [Found] {
+        let run = bundle.runFolder(in: images)
+        let read: [Found]? = await bundle.attachments(identifiedBy: tests.count == 1 ? tests[0].xcresultID : tests[0].suite, onlyFailures: false) { export -> [Found]? in
+            guard FileManager.default.fileExists(atPath: export.appending(path: "manifest.json").path) else { return nil }
+            let snapshots = tests.map { FailureImages.keep(of: $0, from: export, in: run) }
+            let unseen = zip(tests, snapshots).filter { $0.1 == nil }.map(\.0)
+            let activities = await inOrder(unseen) { await bundle.activities(of: $0) }
+            var screens: [TestID: FailureScreen] = [:]
+            for (test, read) in zip(unseen, activities) {
+                guard let failed = FailedRun.runs(activities: read)?.first(where: \.hasRecording),
+                      let screen = await FailureScreen.keep(of: test, run: failed, files: Look.files(in: export), in: run)
+                else { continue }
+                screens[test] = screen
+            }
+            return zip(tests, snapshots).map { test, snapshot in
+                if let snapshot { return Found.attached("Images from its failing run", paths: snapshot.shown) }
+                return screens[test].map { Found.attached("The screen when it failed", paths: [$0.path]) } ?? Found()
+            }
+        }
+        if let read { return read }
+        guard tests.count > 1 else { return [Found()] }
+        return await inOrder(tests) { await kept(of: [$0], in: bundle, keptIn: images)[0] }
+    }
+
+    /// `work` on each item, a few at a time, its answers in the items' order.
+    static func inOrder<Item: Sendable, Answer: Sendable>(_ items: [Item], _ work: @escaping @Sendable (Item) async -> Answer) async -> [Answer] {
+        await withTaskGroup(of: (Int, Answer).self) { group in
+            var pending = items.enumerated().makeIterator()
             func next() {
-                guard let (index, entry) = pending.next() else { return }
-                group.addTask { (index, await found(for: entry, open: open, keptIn: images)) }
+                guard let (index, item) = pending.next() else { return }
+                group.addTask { (index, await work(item)) }
             }
             for _ in 0..<FailureNotes.mostAtOnce { next() }
-            var results = [Found](repeating: Found(), count: entries.count)
-            while let (index, one) = await group.next() {
-                results[index] = one
+            var answers: [Int: Answer] = [:]
+            while let (index, answer) = await group.next() {
+                answers[index] = answer
                 next()
             }
-            for path in Set(entries.compactMap(\.red.bundle)) {
-                let run = open(path).runFolder(in: images)
-                if FileManager.default.fileExists(atPath: run.path) { FailureImages.record(run) }
-            }
-            return results
-        }
-    }
-
-    static func found(for entry: EvidenceInput.Entry, open: (String) -> ResultBundle, keptIn images: URL) async -> Found {
-        guard let path = entry.red.bundle else {
-            return Found(said: " Its images aren't known: its failing run was recorded before xcrew kept the run's result bundle.")
-        }
-        guard FileManager.default.fileExists(atPath: path) else { return Found(said: " Its failing run's result bundle is gone, and its images with it.") }
-        guard let kept = await kept(of: TestID(xcresultID: entry.test), in: open(path), keptIn: images) else { return Found() }
-        return Found(label: kept.label, said: " \(kept.label): attached below.", paths: kept.paths)
-    }
-
-    /// A failed test's images from its run, from one export of its attachments: a snapshot's, as `FailureNotes` lists them,
-    /// or else a UI test's screen at the failure, as `look` keeps it.
-    static func kept(of test: TestID, in bundle: ResultBundle, keptIn images: URL) async -> (label: String, paths: [String])? {
-        async let activities = bundle.activities(of: test)
-        let run = bundle.runFolder(in: images)
-        let failed = FailedRun.runs(activities: await activities)?.first(where: \.hasRecording)
-        return await bundle.attachments(of: test, onlyFailures: false) { export in
-            if let found = FailureImages.keep(of: test, from: export, in: run) { return ("Images from its failing run", found.shown) }
-            guard let failed, let screen = await FailureScreen.keep(of: test, run: failed, files: Look.files(in: export), in: run) else { return nil }
-            return ("The screen when it failed", [screen.path])
+            return items.indices.compactMap { answers[$0] }
         }
     }
 
