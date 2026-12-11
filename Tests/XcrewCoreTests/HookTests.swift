@@ -169,7 +169,8 @@ import XcrewTestSupport
             project.write(#"{"configurations":[{"name":"Light"},{"name":"Dark"}],"testTargets":[],"version":1}"#, to: "\(name).xctestplan")
         }
         let text = await SessionBriefing(project: project, machine: Self.machine(project, version: "2.7.1")).text(routing: "rules\n") ?? ""
-        #expect((1...80).allSatisfy { text.contains("Test plan `S\(String(format: "%03d", $0))`") } && !text.contains("more test plans"), "\(text)")
+        #expect(text.components(separatedBy: "- **xcrew:** Test plan `S").count - 1 == 80, "\(text)")
+        #expect(text.contains("- **xcrew:** Test plan `S001`, ") && text.contains("- **xcrew:** Test plan `S080`, "), "\(text)")
     }
 
     /// With every scheme read and one plan to name, nothing more is said.

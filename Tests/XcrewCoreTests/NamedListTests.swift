@@ -5,7 +5,7 @@ import XcrewTestSupport
 
 /// A list names every item, however many: no size is set for any of them, and an item named elsewhere still costs the
 /// reader a command to find it.
-@Suite struct ListPointerTests {
+@Suite struct NamedListTests {
     static let seven = (1...7).map { "T\($0)" }
 
     @Test func everyExpectedFailureIsNamed() {
@@ -16,16 +16,16 @@ import XcrewTestSupport
     @Test func everyFlakyOrFailingTestIsNamed() {
         let repeated = Self.seven.map { ResultBundle.Repeated(test: $0, failed: 2, passed: 1, runs: 3, verdict: .flaky) }
         let note = ResultBundle.repetitionsNote(repeated) ?? ""
-        #expect(Self.seven.allSatisfy { note.contains("\($0) is flaky") } && !note.contains("more flaky or failing"), "\(note)")
+        #expect(note.hasPrefix("xcrew: across 3 runs each: T1 is flaky, failing 2 of 3; T2 is flaky, failing 2 of 3; T3 is flaky, failing 2 of 3; T4 is flaky, failing 2 of 3; T5 is flaky, failing 2 of 3; T6 is flaky, failing 2 of 3; T7 is flaky, failing 2 of 3."), "\(note)")
     }
 
     @Test func everyWarningInChangedLinesIsNamed() {
         let warnings = Self.seven.map { ToolOutput.Warning(message: "unused \($0)", path: "/p/A.swift", line: 1) }
         let note = Report.warningsNote(warnings, of: 9) ?? ""
-        #expect(Self.seven.allSatisfy { note.contains("unused \($0)") } && !note.contains("more"), "\(note)")
+        #expect(note == "xcrew: 7 of 9 warnings are in lines this branch changed: A.swift:1 unused T1; A.swift:1 unused T2; A.swift:1 unused T3; A.swift:1 unused T4; A.swift:1 unused T5; A.swift:1 unused T6 and A.swift:1 unused T7.", "\(note)")
     }
 
-    /// 60 here, each reaching the output.
+    /// Sixty names, `T001` to `T060`: far past the five a list used to name.
     static let sixty = (1...60).map { "T" + String(repeating: "0", count: 3 - String($0).count) + String($0) }
 
     /// Every changed line not run, every target not reached, and every file outside the coverage or changed after it.

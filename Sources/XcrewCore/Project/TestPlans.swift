@@ -14,11 +14,11 @@ public enum TestPlans {
 
         /// The plan, every scheme that runs it by default and every one that only names it, and its configurations, in a
         /// sentence: what a test result and `xcrew plans` say.
-        var sentence: String { sentence(countedFor: nil) }
+        var sentence: String { sentence(countingSchemesFor: nil) }
 
         /// The same with the schemes counted and `cli`'s `plans` named for them, when `cli` is given: the briefing's, which
         /// a large app's schemes would carry past the cap on a session-start hook's context.
-        func sentence(countedFor cli: CLICommand?) -> String {
+        func sentence(countingSchemesFor cli: CLICommand?) -> String {
             let group = { (names: [String]) in
                 cli == nil ? (names.count == 1 ? "scheme " : "schemes ") + String(ResultBundle.listed(names.map { "`\($0)`" }).dropFirst(2)) : Space.counted(names.count, "scheme")
             }

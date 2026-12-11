@@ -60,7 +60,7 @@ public struct SessionBriefing: Sendable {
     /// for their names. Read beside the other checks, since a large workspace has many schemes to read.
     static func testPlans(in containers: [URL], cli: CLICommand) async -> [String] {
         TestPlans.configured(containers: containers).map { found in
-            "\(found.sentence(countedFor: cli)) A test can fail under one and pass under another; `look` names which."
+            "\(found.sentence(countingSchemesFor: cli)) A test can fail under one and pass under another; `look` names which."
         }
     }
 
