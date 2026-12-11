@@ -37,7 +37,8 @@ public enum ProjectWorkspaces {
         }
     }
 
-    /// How many workspaces' logs are read at once.
+    /// How many workspaces' logs are read at once. A chosen value, not measured: it sets only how fast `space` answers,
+    /// and nothing it shows depends on it.
     static let readAtOnce = 8
 
     /// Each workspace's origin, its logs read a few workspaces at a time.
