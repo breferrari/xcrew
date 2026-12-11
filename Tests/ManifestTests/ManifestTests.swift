@@ -847,15 +847,13 @@ import XcrewTestSupport
         let report = try Data(contentsOf: URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["XCREW_VALIDATE_REPORT"])))
         let contents = try #require((try JSONSerialization.jsonObject(with: report) as? [String: Any])?["contents"] as? [[String: Any]])
         let line = try #require(contents.flatMap { $0["notes"] as? [String] ?? [] }.first { $0.contains("register.ts calls: ") })
-        let listed = line.matches(of: /\$\.(\w+\.\w+)(?: \(via ([^)]*)\))?/)
-        let scanned = Set(listed.map { String($0.1) })
-        let via = listed.compactMap { $0.2.map(String.init) }
+        let scanned = Set(line.matches(of: /\$\.(\w+\.\w+)/).map { String($0.1) })
         let source = DirectoryRule.blanked(try text("hooks/mod/register.ts"))
         let spelled = Set(source.matches(of: /\$\.(\w+)\.(\w+)\s*(?:<[^()]*>)?\(/).map { "\($0.1).\($0.2)" })
         #expect(!scanned.isEmpty)
         #expect(scanned.subtracting(spelled).isEmpty, "listed, not spelled: \(scanned.subtracting(spelled).sorted())")
         #expect(spelled.subtracting(scanned).isEmpty, "spelled, not listed: \(spelled.subtracting(scanned).sorted())")
-        #expect(via.isEmpty, "reached through: \(via)")
+        #expect(!line.contains("(via "), "\(line)")
     }
 
     /// The marketplace step hands its scan to the test above; without it, that test wouldn't run.
@@ -1768,7 +1766,7 @@ import XcrewTestSupport
     }
 
     /// The directory's rule (`DirectoryRule`) read on snippets, so the test below holds the mod to what the rule says,
-    /// not to what the reader happens to do. A helper that takes `$`, `allowed` among them, is a breach whatever its name.
+    /// not to what the reader happens to do. A helper that takes `$` is a breach whatever its name.
     @Test func theDirectoryRuleReadsEachUseOfDollarAndOn() {
         let module = #"""
         import { atom, read, update } from 'claude-code'
@@ -1819,7 +1817,7 @@ import XcrewTestSupport
           const d = ($ as X).ui.status('x')
           const f = $['ui'].status('x')
           const g = $.ui['status']('x')
-          allowed($)
+          takesTheAPI($)
           void (await $.clock.now()).toFixed()
           const spawn = (request: Request) => $.process.spawn(request)
         }
@@ -1827,8 +1825,8 @@ import XcrewTestSupport
         async function other(engine: EngineInterface) { return 1 }
         async function third(engine?: EngineInterface) { return 1 }
         async function fourth(x: CoreEngineInterface) { return 1 }
-        function allowed($: EngineInterface): Promise<{ a: 1 }> {
-          return quietly(() => allowed($))
+        function takesTheAPI($: EngineInterface): Promise<{ a: 1 }> {
+          return quietly(() => takesTheAPI($))
         }
         const later = $
         """#
@@ -1869,14 +1867,14 @@ import XcrewTestSupport
             "46: const d = ($ as X).ui.status('x')",
             "47: const f = $['ui'].status('x')",
             "48: const g = $.ui['status']('x')",
-            "49: allowed($)",
+            "49: takesTheAPI($)",
             "50: void (await $.clock.now()).toFixed()",
             "53: async function helper($: EngineInterface, n?: number): Promise<void> { return update($, state, () => n) }",
             "54: async function other(engine: EngineInterface) { return 1 }",
             "55: async function third(engine?: EngineInterface) { return 1 }",
             "56: async function fourth(x: CoreEngineInterface) { return 1 }",
-            "57: function allowed($: EngineInterface): Promise<{ a: 1 }> {",
-            "58: return quietly(() => allowed($))",
+            "57: function takesTheAPI($: EngineInterface): Promise<{ a: 1 }> {",
+            "58: return quietly(() => takesTheAPI($))",
             "60: const later = $",
         ])
         // A part's type by its key, or by a key a generic names, is no API under another name; an array of the API is.

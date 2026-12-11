@@ -604,12 +604,12 @@ export const register: Register = on => {
     return next(e)
   })
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (e.props.hasSurvey) return next(e)
     const reach = {
       elsewhereValue: { get: () => $.state.get(ELSEWHERE), set: (value, options) => $.state.set(ELSEWHERE, value, options) },
       problemsValue: { get: () => $.state.get(PROBLEMS), set: (value, options) => $.state.set(PROBLEMS, value, options) },
       runValue: { get: () => $.state.get(RUN), set: (value, options) => $.state.set(RUN, value, options) },
     } satisfies Partial<Reach>
-    if (e.props.hasSurvey) return next(e)
     const elements = $.ui.resolve(e)
     const elsewhere = await quietly(() => readValue(reach.elsewhereValue, elsewhereState.initial))
     // The other worktrees' runs go on a line of their own, below whatever the band shows first.
@@ -628,16 +628,16 @@ export const register: Register = on => {
   // A run's row in the transcript draws its outcome while the surface says it's collapsed; expanded (ctrl+o), or where the
   // surface doesn't say, it's the result Claude read, which is untouched.
   on('ui.render', { component: 'ToolResult', props: { tool: MCP_TOOL } }, async ($, e, next) => {
+    const parsed = parseTool(e.props.tool)
+    // Only a build or a test run has a row, so no other call's drawing reads state.
+    if (e.props.isExpanded !== false || !parsed || !drawsRow(kindOf(parsed))) return next(e)
     const reach = {
       rowValue: {
         get: id => $.state.get({ plugin: 'xcrew', key: 'row', id }),
         set: (id, value, options) => $.state.set({ plugin: 'xcrew', key: 'row', id }, value, options),
       },
     } satisfies Partial<Reach>
-    const parsed = parseTool(e.props.tool)
-    // Only a build or a test run has a row, so no other call's drawing reads state.
-    if (e.props.isExpanded !== false || !parsed || !drawsRow(kindOf(parsed))) return next(e)
-    const row = await readValue({ get: () => reach.rowValue.get(e.requestId) }, rowState.initial)
+    const row = await readValue(rowAt(reach.rowValue, e.requestId), rowState.initial)
     return row ? resultTree($.ui.resolve(e), parsed.tool, row) : next(e)
   })
   // Claude's question before a full test run: which tests the branch's changes can break.
@@ -899,12 +899,17 @@ type Backgrounded = Ending & { repeated: boolean; launches: boolean; log?: strin
  * notification for a long run, and its time in the history (`endAfterResult`); the loop note, when a full run crossed
  * the budget.
  */
+/** One result row's outcome, by its `requestId`, as a value of its own. */
+function rowAt(rowValue: Reach['rowValue'], id: string): Value<ResultRow | null> {
+  return { get: () => rowValue.get(id), set: (value, options) => rowValue.set(id, value, options) }
+}
+
 async function recordEnding({ spawn, root, now, after, buildValue, problemsValue, getStored, setStored, storedKeys, dropStored, cwd, runValue, loopValue, failuresValue, rowValue, notify, toast, closePane }: EndingReach, run: Ending, outcome: Report, isRead: boolean, ended: number, elapsed: number): Promise<string | undefined> {
   const { tool, scope, key, kind, earlier } = run
   const show = async (overlapped: boolean) => {
     const ending = endingOf(outcome, ended, elapsed, overlapped ? [] : earlier)
     const requestId = run.toolUseId
-    if (drawsRow(kind) && requestId) await quietly(() => updateValue({ get: () => rowValue.get(requestId), set: (value, options) => rowValue.set(requestId, value, options) }, rowState.initial, () => rowOf(ending, outcome.failures, run.by) ?? null))
+    if (drawsRow(kind) && requestId) await quietly(() => updateValue(rowAt(rowValue, requestId), rowState.initial, () => rowOf(ending, outcome.failures, run.by) ?? null))
     await showEnding({ after, runValue, toast }, tool, ending, run.usesBand, run.by, run.startedAt)
     // Long enough that the person has likely looked away; their notification settings decide how it arrives.
     if (elapsed >= LONG_RUN_MS) await quietly(() => notify(outcomeLine(tool, ending)))

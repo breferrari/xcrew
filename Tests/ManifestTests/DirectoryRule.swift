@@ -173,7 +173,7 @@ struct DirectoryRule {
         enclosingCallOpen(before: close, in: code)
     }
 
-    /// Whether `name` at `index` is a parameter: the one of an arrow, `$ =>`, or one in the list an arrow or a function
+    /// Whether `name` at `index` is a parameter: the one of an arrow, `on =>`, or one in the list an arrow or a function
     /// declares.
     static func isParameter(at index: Int, name: String, code: [Character]) -> Bool {
         let after = window(code, after: index + name.count), before = window(code, before: index)
