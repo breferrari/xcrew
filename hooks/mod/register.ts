@@ -892,6 +892,11 @@ type Ending = { tool: string; scope: string; key?: string; startedAt: number; ea
 /** A call moved to the background, as its notification's reading needs it: once read, whether its result was. */
 type Backgrounded = Ending & { repeated: boolean; launches: boolean; log?: string; taken?: Promise<boolean>; keyFor?: (scheme: string) => { scope: string; key: string }; stop?: () => void }
 
+/** One result row's outcome, by its `requestId`, as a value of its own. */
+function rowAt(rowValue: Reach['rowValue'], id: string): Value<ResultRow | null> {
+  return { get: () => rowValue.get(id), set: (value, options) => rowValue.set(id, value, options) }
+}
+
 /**
  * Records how a run ended: its failures, the ledger when the CLI read the run (`isRead`) and
  * read more than a log's verdict, the card, and for a MobileBuildMCP test run the tidy of its finished bundles; then,
@@ -899,11 +904,6 @@ type Backgrounded = Ending & { repeated: boolean; launches: boolean; log?: strin
  * notification for a long run, and its time in the history (`endAfterResult`); the loop note, when a full run crossed
  * the budget.
  */
-/** One result row's outcome, by its `requestId`, as a value of its own. */
-function rowAt(rowValue: Reach['rowValue'], id: string): Value<ResultRow | null> {
-  return { get: () => rowValue.get(id), set: (value, options) => rowValue.set(id, value, options) }
-}
-
 async function recordEnding({ spawn, root, now, after, buildValue, problemsValue, getStored, setStored, storedKeys, dropStored, cwd, runValue, loopValue, failuresValue, rowValue, notify, toast, closePane }: EndingReach, run: Ending, outcome: Report, isRead: boolean, ended: number, elapsed: number): Promise<string | undefined> {
   const { tool, scope, key, kind, earlier } = run
   const show = async (overlapped: boolean) => {

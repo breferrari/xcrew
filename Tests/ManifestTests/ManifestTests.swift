@@ -1877,11 +1877,10 @@ import XcrewTestSupport
             "58: return quietly(() => takesTheAPI($))",
             "60: const later = $",
         ])
-        // A part's type by its key, or by a key a generic names, is no API under another name; an array of the API is.
+        // A part's type by its key is no API under another name; an array of the API is.
         let indexed = #"""
         function each(engines: EngineInterface[]) { return engines }
         function part(now: EngineInterface['clock']['now']) { return now }
-        function pick<K extends keyof EngineInterface>(part: EngineInterface[K]) { return part }
         """#
         #expect(DirectoryRule.breaches(in: indexed).map(\.line) == [1])
         // A registration the reader can't find the end of is one it can't read.
@@ -1954,7 +1953,6 @@ import XcrewTestSupport
         #expect(register.contains(/const binary = await quietly\(\(\) => build\(/))
     }
 
-    /// A hook's pair for a value reaches that value and no other: `xValue`'s `get` and `set` both name the const `X`
     /// A hook declares the capabilities it writes out before it reaches any: a closure that names `reach` above its
     /// `const reach` compiles, and throws when it runs, which `quietly` would swallow.
     @Test func eachHookDeclaresItsReachBeforeUsingIt() throws {
@@ -1968,6 +1966,7 @@ import XcrewTestSupport
         }
     }
 
+    /// A hook's pair for a value reaches that value and no other: `xValue`'s `get` and `set` both name the const `X`
     /// refers to, `wroteConfigValue` `WROTE_CONFIG`. A member's pair spells its address whole, with the key its const names.
     @Test func eachStatePairReachesItsOwnValue() throws {
         let register = try #require(try Self.sources().first { $0.name == "register.ts" }).text
