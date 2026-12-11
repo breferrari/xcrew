@@ -26,23 +26,22 @@ public enum EvidencePack {
         let greened = input.ledger.compactMap { entry in entry.green.map { (entry, $0) } }
         if !greened.isEmpty {
             let looked = await imagesOf(greened.map(\.0), open: open, keptIn: images)
-            var rows: [(entry: EvidenceInput.Entry, green: EvidenceInput.Run, said: String)] = []
+            var rows: [Row] = []
             for ((entry, green), found) in zip(greened, looked) {
                 let flaky = entry.flaky.flatMap { flaky in flaky.needed.map { " Flaky: it failed \(flaky.failed) of \(flaky.runs) runs, then passed \(flaky.passes ?? 0) in a row in repeated runs, of \($0) needed." } } ?? ""
-                rows.append((entry, green, "\(found.said)\(flaky)"))
+                rows.append(Row(entry: entry, green: green, said: "\(found.said)\(flaky)"))
                 if let paths = found.paths { attach += ["- `\(entry.test)`, \(found.label.lowercased()):"] + paths.map { "  \($0)" } }
             }
             var lines = ["Tests this branch took from red to green:"]
             // As the ledger does, a scope the tests share is named once above them, but in the words of a pull request's
             // reader, "failed" and "passed", where the ledger's own reader reads "red" and "green".
-            for group in grouped(rows, by: { "\($0.entry.red.scope)\u{0}\($0.green.scope)" }) {
-                let (red, green) = (group[0].entry.red.scope, group[0].green.scope)
-                func message(_ entry: EvidenceInput.Entry) -> String { entry.red.message.map { " (\(quoted($0)))" } ?? "" }
-                if let row = group.first, group.count == 1 {
-                    lines.append("- `\(row.entry.test)`: failed in `\(red)`\(message(row.entry)), then passed in `\(green)`.\(row.said)")
+            for group in grouped(rows, by: { [$0.entry.red.scope, $0.green.scope] }) {
+                let first = group[0], red = first.entry.red.scope, green = first.green.scope
+                if group.count == 1 {
+                    lines.append("- `\(first.entry.test)`: failed in `\(red)`\(said(first.entry.red.message)), then passed in `\(green)`.\(first.said)")
                 } else {
                     lines.append("- \(group.count) tests failed" + (red == green ? ", then passed, in `\(green)`:" : " in `\(red)`, then passed in `\(green)`:"))
-                    lines += group.map { "  - `\($0.entry.test)`\(message($0.entry)).\($0.said)" }
+                    lines += group.map { "  - `\($0.entry.test)`\(said($0.entry.red.message)).\($0.said)" }
                 }
             }
             parts.append(lines)
@@ -151,10 +150,22 @@ public enum EvidencePack {
         modifiedIfKnown(url) ?? .distantPast
     }
 
+    /// A red-to-green test, the run it passed in, and what its line says after its message.
+    struct Row {
+        let entry: EvidenceInput.Entry
+        let green: EvidenceInput.Run
+        let said: String
+    }
+
+    /// A failing run's message as its line gives it, ` ("message")`, or nothing without one.
+    static func said(_ message: String?) -> String {
+        message.map { " (\(quoted($0)))" } ?? ""
+    }
+
     /// `items` in groups by `key`, each where its first item stood.
-    static func grouped<Item>(_ items: [Item], by key: (Item) -> String) -> [[Item]] {
-        var order: [String] = []
-        var groups: [String: [Item]] = [:]
+    static func grouped<Item, Key: Hashable>(_ items: [Item], by key: (Item) -> Key) -> [[Item]] {
+        var order: [Key] = []
+        var groups: [Key: [Item]] = [:]
         for item in items {
             let shared = key(item)
             if groups[shared] == nil { order.append(shared) }

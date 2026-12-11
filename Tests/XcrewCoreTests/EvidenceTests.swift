@@ -175,10 +175,8 @@ import XcrewTestSupport
     @Test func twelveTestsSharingAScopeNameItOnce() async throws {
         let tests = (1...12).map { "CartTests/testCase\($0)" }
         let text = try #require(await Self.pack(try Self.input(tests.map { Self.entry($0, message: "failed \($0)", redIn: Self.sixSuites, greenIn: Self.sixSuites) })))
-        #expect(text.block.components(separatedBy: Self.sixSuites).count == 2, "\(text.block)")
-        #expect(text.block.contains("- 12 tests failed, then passed, in `\(Self.sixSuites)`:\n"), "\(text.block)")
-        for test in tests { #expect(text.block.contains("\n  - `\(test)` (\"failed \(test)\"). \(Self.unknown)\n") || text.block.hasSuffix("\n  - `\(test)` (\"failed \(test)\"). \(Self.unknown)"), "\(test)") }
-        #expect(!text.block.contains("more"))
+        #expect(text.block == (["## Evidence", "", "Tests this branch took from red to green:", "- 12 tests failed, then passed, in `\(Self.sixSuites)`:"]
+            + tests.map { "  - `\($0)` (\"failed \($0)\"). \(Self.unknown)" }).joined(separator: "\n"))
     }
 
     /// Tests red in a selection and green in the whole suite name each scope once.
@@ -248,5 +246,4 @@ import XcrewTestSupport
         let build = await Report.make(kind: .build, output: ToolOutput(text: output, server: .mobileBuildMCP), home: "/home", runner: FakeRunner())
         #expect(build.bundle == nil)
     }
-
 }
