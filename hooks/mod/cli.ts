@@ -58,6 +58,8 @@ export type Report = {
   concurrency?: { count: number; note: string }
   /** Read with a run's log: the scheme it names, which keys a backgrounded run whose log came late. */
   scheme?: string
+  /** The build of the Xcode the run used, when it could be told. */
+  xcodeBuild?: string
 }
 
 /**

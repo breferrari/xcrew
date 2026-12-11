@@ -9,7 +9,8 @@ import { comparison, estimate, stopwatch } from './format'
  * outcome. A long run also notifies.
  */
 
-/** How many earlier runs of each tool the usual time is the median of. */
+/** How many earlier runs of each tool the usual time is the median of, at most: a storage bound, chosen with no
+ * measurement since no field history of run times exists. A run on another Xcode build starts them afresh. */
 export const HISTORY = 10
 export const DURATIONS_PREFIX = 'durations.'
 /** A passing run's durations, by its scope's key: what the usual time is the median of. */
@@ -36,10 +37,12 @@ export const HISTORY_KEPT_MS = 14 * 24 * 60 * 60_000
 export function isStale(updated: unknown, now: number): boolean {
   return typeof updated === 'number' && now - updated > HISTORY_KEPT_MS
 }
+/** The build of the Xcode a scope's last run used, which a run on another starts the scope's times afresh from. */
+export const xcodeKey = (key: string) => `xcode.${key}`
 /** The last test run's total per tool, for the next run's `testing 312 of 959`. */
 export const testsKey = (key: string) => `tests.${key}`
 /** Every prefix a scope's keys carry, `where.` an earlier version's, for dropping a scope whole. */
-export const SCOPE_PREFIXES = [DURATIONS_PREFIX, FAILED_PREFIX, 'updated.', 'tests.', 'where.']
+export const SCOPE_PREFIXES = [DURATIONS_PREFIX, FAILED_PREFIX, 'updated.', 'tests.', 'xcode.', 'where.']
 
 /** The scopes the store holds a key of, each once, by the key without its prefix. */
 export function storedScopes(keys: readonly string[]): Set<string> {

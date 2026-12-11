@@ -1167,6 +1167,7 @@ import XcrewTestSupport
         "failed": "the failed runs' durations kept apart",
         "updated": "when each last ran",
         "tests": "how many tests each test run ran",
+        "xcode": "the build of the Xcode it last ran with",
         "logs": "whether its server writes a log to follow",
         "ledger": "red-to-green ledger of tests",
         "run": "the run in progress",

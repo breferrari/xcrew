@@ -37,11 +37,15 @@ public struct Report: Sendable, Equatable {
     public var concurrency: ConcurrencySummary?
     /// The scheme the run's log names, when the report was read with its log: what the mod keys a backgrounded run by.
     public var scheme: String?
+    /// The build of the Xcode the run used (`ProductBuildVersion`), for the mod to start the scope's usual time afresh
+    /// when it changes; nil when it can't be told.
+    public var xcodeBuild: String?
 
     /// A report. `reading` has no default: every report says what it could read.
-    public init(ok: Bool, detail: String? = nil, durationMs: Int? = nil, tests: Int? = nil, failures: [ToolOutput.Failure], result: String? = nil, notes: [String], repeated: [ResultBundle.Repeated]? = nil, passed: [PassedTest]? = nil, reading: Reading, bundle: String? = nil, xcodePinNote: PinNote? = nil, cause: String? = nil, concurrency: ConcurrencySummary? = nil, scheme: String? = nil) {
+    public init(ok: Bool, detail: String? = nil, durationMs: Int? = nil, tests: Int? = nil, failures: [ToolOutput.Failure], result: String? = nil, notes: [String], repeated: [ResultBundle.Repeated]? = nil, passed: [PassedTest]? = nil, reading: Reading, bundle: String? = nil, xcodePinNote: PinNote? = nil, cause: String? = nil, concurrency: ConcurrencySummary? = nil, scheme: String? = nil, xcodeBuild: String? = nil) {
         (self.ok, self.detail, self.durationMs, self.tests, self.failures, self.result, self.notes) = (ok, detail, durationMs, tests, failures, result, notes)
         (self.repeated, self.passed, self.reading, self.bundle, self.xcodePinNote, self.cause, self.concurrency, self.scheme) = (repeated, passed, reading, bundle, xcodePinNote, cause, concurrency, scheme)
+        self.xcodeBuild = xcodeBuild
     }
 
     /// The warnings in lines the branch changed, each named, marked as xcrew's; nothing when there are none.
@@ -318,6 +322,14 @@ public struct Report: Sendable, Equatable {
             let xcodes = await XcodeSnapshot.take(of: project, on: machine)
             return (XcodePinCheck.failureNote(xcodes, hasXcodes: machine.runner.which("xcodes") != nil), XcodeFailureNotes.notes(xcodes))
         }()
+        // The Xcode that ran it, for the mod to start the scope's usual time afresh on another: MobileBuildMCP's log names
+        // it; the Xcode MCP builds with the one open.
+        async let xcodeBuild: String? = {
+            switch read.server {
+            case .mobileBuildMCP: buildLog.flatMap { RunXcode.build(ofLog: URL(fileURLWithPath: $0), on: machine) }
+            case .xcode: await RunXcode.buildOfOpen(on: machine)
+            }
+        }()
         async let concurrency: ConcurrencySummary? = {
             // MobileBuildMCP's result lists each diagnostic once: one listing none can't hold a concurrency one, so its log
             // isn't read.
@@ -465,7 +477,8 @@ public struct Report: Sendable, Equatable {
             bundle: bundle?.path,
             xcodePinNote: await xcodeFacts.pinNote.map { PinNote(note: $0, pin: project?.xcodePin.map { "\($0.version) (\($0.file))" }) },
             cause: await why,
-            concurrency: await concurrency
+            concurrency: await concurrency,
+            xcodeBuild: await xcodeBuild
         )
     }
 }
