@@ -94,7 +94,7 @@ A MobileBuildMCP result for a failing run of a large suite runs to about 80,000 
 - **A failed test's images**: a snapshot test's reference, failing render and difference, or a UI test's screenshots, saved where Claude can open them and listed under the test, a few at most. A reference is re-recorded only when you agree the new render is right.
 - **Skipped tests with their reasons**, and **expected failures** that MobileBuildMCP's counts leave out.
 - **A warning when a filter matched no tests**, which MobileBuildMCP reports as a success.
-- **Flaky or real**: a test repeated with `-test-iterations` comes back with a verdict for each test. It's flaky when it failed some runs and passed others. One that failed every run is said to have failed all of them, not called a real failure: a few runs can't tell that from a test that fails most of the time.
+- **Flaky or real**: a test repeated with `-test-iterations` comes back with a verdict for each test. It's flaky when it failed some runs and passed others. One that failed every run is said to have failed all of them, as a few runs can't tell a real failure from a test that fails most of the time.
 - **Warnings in lines your branch changed**, named apart from the rest of a build's warnings.
 - **The changed lines a test run didn't run**, from its coverage, on a run with coverage on.
 - **A loop budget**: after the whole suite runs again and again in a short while, Claude is sent to the tests the change can break.

@@ -42,7 +42,7 @@ import Testing
         #expect(failed.needed == 29)
     }
 
-    /// Failing every run is a real failure, no longer flaky; a run that says neither leaves the mark as it was; a test
+    /// Failing every run takes the mark off; a run that says neither leaves the mark as it was; a test
     /// never marked isn't marked by passing.
     @Test func aRealFailureEndsTheMarkAndNothingElseStartsOne() {
         let mark = FlakyMark(test: "Suite/test", failed: 1, runs: 5, passes: 3)
