@@ -859,14 +859,18 @@ export const register: Register = on => {
     // A prompt you sent at the terminal had the band in front of you: a pass, which asks for nothing, goes with it, and so
     // does a failed read it drew. Behind a doctor's problem a failed read shows only in its count, so it waits until
     // that's fixed.
-    if (e.origin?.kind === 'composer') void quietly(() => updateValue(reach.runValue, runState.initial, run => (run?.ended?.ok ? null : run)))
-    if (e.origin?.kind === 'composer' && found.length === 0) {
+    const yours = e.origin?.kind === 'composer'
+    if (yours) void quietly(() => updateValue(reach.runValue, runState.initial, run => (run?.ended?.ok ? null : run)))
+    if (yours && found.length === 0) {
       failedReads.seenAtPrompt()
       void quietly(() => showVisibleProblems({ problemsValue: reach.problemsValue }))
     }
     // Between your prompts the build's sources change only by an edit made in this turn, which the next prompt picks up;
     // the shim is asked again after each (docs/findings.md, *When the mod asks the shim again*).
-    if (e.origin?.kind === 'composer') void quietly(() => updateValue(reach.buildValue, buildState.initial, () => null))
+    if (yours) {
+      buildAsksForgotten += 1
+      void quietly(() => updateValue(reach.buildValue, buildState.initial, () => null))
+    }
     void (async () => {
       if (!drawsBand((await quietly(() => $.session.surfaces())) ?? [])) return
       void quietly(() => followElsewhere(reach))
@@ -1098,17 +1102,25 @@ type WaitsOn = (line: string) => Promise<unknown>
  * a time. Waited for through `start`, so no hook waits on it outside a `$` call. A build that failed is remembered with
  * why until then too, so calls don't each build again (docs/findings.md, *Building after a reload*).
  */
-async function build({ spawn, root, now, buildValue }: RunReach): Promise<string | FailedBuild | undefined> {
+async function build({ spawn, root, buildValue }: Pick<RunReach, 'spawn' | 'root' | 'buildValue'>): Promise<string | FailedBuild | undefined> {
   const known = knownBuild(await readValue(buildValue, buildState.initial))
   if (known !== 'ask') return known
-  return askForBuild({ spawn, root, now, buildValue })
+  return askForBuild({ spawn, root, buildValue })
 }
 
-/** Asks the shim for the build, building it when there's none, and remembers its answer. A shim that ends well naming none leaves the command to the shim. */
-async function askForBuild({ spawn, root, buildValue }: RunReach): Promise<string | FailedBuild | undefined> {
+/** Your prompts so far, which each forget the shim's answer: one asked for before a prompt and given after it isn't kept. */
+let buildAsksForgotten = 0
+
+/**
+ * Asks the shim for the build, building it when there's none, and remembers its answer unless your prompt came while it
+ * was asked. A shim that ends well naming none leaves the command to the shim.
+ */
+async function askForBuild({ spawn, root, buildValue }: Pick<RunReach, 'spawn' | 'root' | 'buildValue'>): Promise<string | FailedBuild | undefined> {
+  const asked = buildAsksForgotten
   const ran = await start({ spawn, root }, shimPath(root), ['--binary-path'])
   const named = namedBuild(ran.stdout)
   const shimSaid = named ?? ((ran.exitCode ?? 0) === 0 ? undefined : { failed: buildFailure(ran) })
+  if (asked !== buildAsksForgotten) return shimSaid
   await updateValue(buildValue, buildState.initial, () => (typeof shimSaid === 'object' ? { path: null, failed: shimSaid.failed } : { path: shimSaid ?? null }))
   return shimSaid
 }
@@ -1117,8 +1129,8 @@ async function askForBuild({ spawn, root, buildValue }: RunReach): Promise<strin
  * Starts the shim's build at a session's start, not waited on: a call that needs the CLI before it's built waits for
  * this build through the shim's lock.
  */
-function buildInBackground({ spawn, root, now, buildValue }: RunReach): void {
-  void quietly(() => askForBuild({ spawn, root, now, buildValue }))
+function buildInBackground({ spawn, root, buildValue }: RunReach): void {
+  void quietly(() => askForBuild({ spawn, root, buildValue }))
 }
 
 /**
@@ -1126,8 +1138,8 @@ function buildInBackground({ spawn, root, now, buildValue }: RunReach): void {
  * work is several times the build's. When that build can't run, as one removed since, the shim runs the command; when
  * it couldn't be built, the call ends with why, as the shim would only build again.
  */
-async function xcrew({ spawn, root, now, buildValue }: RunReach, args: string[], stdin?: string, waitsOn?: WaitsOn): Promise<Ran> {
-  const binary = await quietly(() => build({ spawn, root, now, buildValue }))
+async function xcrew({ spawn, root, buildValue }: RunReach, args: string[], stdin?: string, waitsOn?: WaitsOn): Promise<Ran> {
+  const binary = await quietly(() => build({ spawn, root, buildValue }))
   if (typeof binary === 'object') return { stdout: '', stderr: binary.failed, exitCode: 1 }
   if (binary) {
     try {

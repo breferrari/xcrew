@@ -755,6 +755,29 @@ test('the build is asked for once however long a turn goes, and again after your
   expect(asked()).toBe(2)
 })
 
+/** An answer asked for before your prompt may predate an edit made before it, so it isn't kept past the prompt. */
+test('an answer the shim gives after your prompt, to an ask made before it, is not kept', async ($, on) => {
+  const clock = mock.clock(on)
+  let release = () => {}
+  const held = new Promise<void>(resolve => (release = resolve))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('ui.status', () => ({ value: undefined }))
+  on('tool.describe', (_, e) => ({ description: e.description }))
+  const cli = stubCli(on, { spawn: { held } })
+  on('tool.call', () => ({ result: {}, text: 'ok' }))
+
+  const first = callTool($, 'mcp__xcode__BuildProject')
+  await clock.settle()
+  await submitPrompt($, 'go on')
+  await clock.settle()
+  release()
+  await first
+  await callTool($, 'mcp__xcode__BuildProject')
+
+  expect(cli.filter(call => call.args[0] === '--binary-path')).toHaveLength(2)
+})
+
 test('a prompt you didn\'t send keeps the build', async ($, on) => {
   const clock = mock.clock(on)
   const seen = watch(on)
