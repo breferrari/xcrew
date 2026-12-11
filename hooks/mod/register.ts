@@ -568,10 +568,10 @@ export const register: Register = on => {
     call.stop?.()
     const reading = readTask(reach, call, e.text)
     backgrounded.set(task, { ...call, read: reading.then(Boolean) })
-    const read = await reading
+    const reply = await reading
     // A read that failed for it, its report's among them, is said with it.
-    const context = [...(e.context ?? []), ...(read?.notes ?? []), ...failedReads.take()]
-    return next({ ...e, ...(read?.result === undefined ? {} : { text: read.result }), ...(context.length > 0 ? { context } : {}) })
+    const context = [...(e.context ?? []), ...(reply?.notes ?? []), ...failedReads.take()]
+    return next({ ...e, ...(reply?.result === undefined ? {} : { text: reply.result }), ...(context.length > 0 ? { context } : {}) })
   }).catch(async ($, e, next) => next(e))
   // The notification's row names its task: one whose result wasn't read gets its line, just after the drawing, which
   // changes nothing itself.
@@ -634,9 +634,9 @@ export const register: Register = on => {
       now: () => $.clock.now(),
       buildValue: { get: () => $.state.get(BUILD), set: (value, options) => $.state.set(BUILD, value, options) },
     } satisfies Partial<Reach>
-    const read = await asked(reach, affectedArgs(e as unknown as Record<string, unknown>))
+    const reply = await asked(reach, affectedArgs(e as unknown as Record<string, unknown>))
     // An answer the CLI couldn't give says why, after what that leaves.
-    return { result: 'failed' in read ? `${affectedText(undefined)} ${read.failed}` : affectedText(read.answer) }
+    return { result: 'failed' in reply ? `${affectedText(undefined)} ${reply.failed}` : affectedText(reply.answer) }
   })
   // Claude's read of the ledger, for a pull request's test plan.
   on('tool.call', { tool: LEDGER_TOOL_NAME }, async $ => {
@@ -704,13 +704,13 @@ export const register: Register = on => {
       const args = ['doctor', '--text-and-problems', ...(session ? ['--session', session] : [])]
       const askedFor = ++problemsAsked
       // What the doctor waits on shows until it answers, as a bridge waiting on Xcode's approval may take long.
-      const read = await asked(reach, args, undefined, async line => $.ui.status(`xcrew doctor: ${line}`))
+      const reply = await asked(reach, args, undefined, async line => $.ui.status(`xcrew doctor: ${line}`))
       await quietly(() => $.ui.status(undefined))
-      const both = 'answer' in read ? textAndProblemsOf(read.answer) : undefined
+      const both = 'answer' in reply ? textAndProblemsOf(reply.answer) : undefined
       // A doctor that couldn't run isn't run again here: the band reads it on the next prompt, as after any failed read.
       if (!both) {
         doctorOnNextPrompt = true
-        return { text: 'failed' in read ? read.failed : `xcrew ${args.join(' ')} gave no report xcrew could read` }
+        return { text: 'failed' in reply ? reply.failed : `xcrew ${args.join(' ')} gave no report xcrew could read` }
       }
       // An older read still going is left when it lands, as this one is newer.
       await quietly(() => applyNewestProblems(reach, askedFor, both.problems))
@@ -1152,11 +1152,11 @@ async function answerInBackground({ spawn, root, now, after, buildValue, problem
 async function answerFor({ spawn, root, now, after, buildValue, problemsValue }: AnswerReach, args: string[], stdin: string | undefined, waited: boolean): Promise<unknown> {
   const conversation = conversations
   const asks = await quietly(() => now())
-  const read = await asked({ spawn, root, now, buildValue }, args, stdin)
+  const reply = await asked({ spawn, root, now, buildValue }, args, stdin)
   // Recorded before the answer goes back, so the result it's for says it; one that outlived its conversation, as
   // across a `/clear`, was that conversation's.
-  if (conversation === conversations) readWent({ now, after, problemsValue }, args.join(' '), 'failed' in read ? read.failed : undefined, asks, waited)
-  return 'answer' in read ? read.answer : undefined
+  if (conversation === conversations) readWent({ now, after, problemsValue }, args.join(' '), 'failed' in reply ? reply.failed : undefined, asks, waited)
+  return 'answer' in reply ? reply.answer : undefined
 }
 
 /** The CLI reads that failed, as Claude is told them and the band shows them. */
@@ -1231,8 +1231,8 @@ async function openForm({ spawn, root, now, buildValue, formValue, openPane, sur
 /** Reads what setup offers, for `container` when the person picked one, and starts the picks from it. */
 async function readChoices({ spawn, root, now, buildValue, formValue }: RunReach & Pick<Reach, 'formValue'>, container?: string, written?: string[]): Promise<void> {
   // The form says it when there's no answer.
-  const read = await asked({ spawn, root, now, buildValue }, ['setup', '--choices', ...(container ? ['--container', container] : [])])
-  await updateValue(formValue, formState.initial, form => formWithChoices(form, 'answer' in read ? read.answer : undefined, 'failed' in read ? read.failed : undefined, container, written))
+  const reply = await asked({ spawn, root, now, buildValue }, ['setup', '--choices', ...(container ? ['--container', container] : [])])
+  await updateValue(formValue, formState.initial, form => formWithChoices(form, 'answer' in reply ? reply.answer : undefined, 'failed' in reply ? reply.failed : undefined, container, written))
 }
 
 async function pickInForm({ spawn, root, now, buildValue, formValue }: RunReach & Pick<Reach, 'formValue'>, key: string, value: string): Promise<void> {
@@ -1396,9 +1396,9 @@ async function readXcodeStart({ spawn, root, now, after, buildValue, problemsVal
   const listings = listingsSeen()
   const answered = await answer({ spawn, root, now, after, buildValue, problemsValue }, ['project', '--xcode'])
   if (xcodeHostsServerOf(answered) === undefined) return undefined
-  const read = xcodeSelectionOf(answered)
-  if (read) xcodeStarted(read.scheme, read.activeProfile, listings)
-  xcodeSelection = read ? { state: read.state, follows: read.follows } : null
+  const reply = xcodeSelectionOf(answered)
+  if (reply) xcodeStarted(reply.scheme, reply.activeProfile, listings)
+  xcodeSelection = reply ? { state: reply.state, follows: reply.follows } : null
   return xcodeSelection
 }
 
@@ -1667,8 +1667,8 @@ let ledgerWritesQueued = 0
 async function asksForPassed({ spawn, root, now, after, buildValue, problemsValue, getStored }: AnswerReach & Pick<Reach, 'getStored'>, kind: string): Promise<boolean> {
   if (kind !== 'test') return false
   await ledgerWrites
-  const read = await quietly(() => branchLedger({ spawn, root, now, after, buildValue, problemsValue, getStored }))
-  return (read?.ledger?.entries ?? []).some(entry => !entry.green)
+  const reply = await quietly(() => branchLedger({ spawn, root, now, after, buildValue, problemsValue, getStored }))
+  return (reply?.ledger?.entries ?? []).some(entry => !entry.green)
 }
 
 /**
@@ -1726,10 +1726,10 @@ async function agentDescription({ listAgents }: Pick<Reach, 'listAgents'>, agent
 
 /** Reads the other worktrees' runs into the line: what the CLI answers, or what it held, until that ages out. */
 async function readElsewhere({ spawn, root, now, after, buildValue, problemsValue, elsewhereValue, invalidate }: AnswerReach & Pick<Reach, 'elsewhereValue' | 'invalidate'>): Promise<void> {
-  const read = elsewhereOf(await answerInBackground({ spawn, root, now, after, buildValue, problemsValue }, ['runs']))
+  const reply = elsewhereOf(await answerInBackground({ spawn, root, now, after, buildValue, problemsValue }, ['runs']))
   const at = await quietly(() => now())
   if (at === undefined) return
-  await quietly(() => updateValue(elsewhereValue, elsewhereState.initial, held => afterRead(held, read, at)))
+  await quietly(() => updateValue(elsewhereValue, elsewhereState.initial, held => afterRead(held, reply, at)))
   await quietly(() => invalidate('ui.render'))
 }
 
