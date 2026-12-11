@@ -29,14 +29,15 @@ public enum EvidencePack {
             var rows: [Row] = []
             for ((entry, green), found) in zip(greened, looked) {
                 let flaky = entry.flaky.flatMap { flaky in flaky.needed.map { " Flaky: it failed \(flaky.failed) of \(flaky.runs) runs, then passed \(flaky.passes ?? 0) in a row in repeated runs, of \($0) needed." } } ?? ""
-                rows.append(Row(entry: entry, green: green, said: "\(found.said)\(flaky)"))
+                let roots = [project.root.path, project.canonicalRoot]
+                rows.append(Row(entry: entry, red: scrubbed(entry.red.scope, roots: roots), green: scrubbed(green.scope, roots: roots), said: "\(found.said)\(flaky)"))
                 if let paths = found.paths { attach += ["- `\(entry.test)`, \(found.label.lowercased()):"] + paths.map { "  \($0)" } }
             }
             var lines = ["Tests this branch took from red to green:"]
             // As the ledger does, a scope the tests share is named once above them, but in the words of a pull request's
             // reader, "failed" and "passed", where the ledger's own reader reads "red" and "green".
-            for group in grouped(rows, by: { [$0.entry.red.scope, $0.green.scope] }) {
-                let first = group[0], red = first.entry.red.scope, green = first.green.scope
+            for group in grouped(rows, by: { [$0.red, $0.green] }) {
+                let first = group[0], red = first.red, green = first.green
                 if group.count == 1 {
                     lines.append("- `\(first.entry.test)`: failed in `\(red)`\(quotedMessage(first.entry.red.message)), then passed in `\(green)`.\(first.said)")
                 } else {
@@ -150,10 +151,12 @@ public enum EvidencePack {
         modifiedIfKnown(url) ?? .distantPast
     }
 
-    /// A red-to-green test, the run it passed in, and what its line says after its message.
+    /// A red-to-green test, the scopes it failed and passed in as the block names them, and what its line says after its
+    /// message.
     struct Row {
         let entry: EvidenceInput.Entry
-        let green: EvidenceInput.Run
+        let red: String
+        let green: String
         let said: String
     }
 
@@ -182,7 +185,7 @@ public enum EvidencePack {
     /// file's name, and every UUID, a simulator's or a device's, replaced.
     static func scrubbed(_ text: String, roots: [String]) -> String {
         var text = text
-        for root in Set(roots) where !root.isEmpty { text = text.replacingOccurrences(of: root + "/", with: "") }
+        for root in Set(roots).sorted(by: { $0.count > $1.count }) where !root.isEmpty { text = text.replacingOccurrences(of: root + "/", with: "") }
         // A path starts the text, a `file://` URL, or follows what can't be part of a word, a web URL or a relative path.
         text = text.replacing(/(^|file:\/\/|[^\w:\/.])~?\/(?:[^\s\/"'()\[\],;`]+\/)+([^\s\/"'()\[\],;`]+)/) { ($0.output.1 == "file://" ? "" : $0.output.1) + $0.output.2 }
         // A simulator's UUID, and a physical device's id: 8 hex digits, then 16.

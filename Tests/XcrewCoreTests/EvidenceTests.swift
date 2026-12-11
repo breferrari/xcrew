@@ -275,6 +275,26 @@ import XcrewTestSupport
             """)
     }
 
+    /// One scope spelled through the project's two roots, as a symlinked temporary folder gives, is one scope to the
+    /// reader, and one group.
+    @Test func aScopeSpelledThroughEitherRootIsOneGroup() async throws {
+        let project = Project.temporary()
+        try #require(project.root.path != project.canonicalRoot)
+        let (plain, canonical) = ("test_plan · \(project.root.path)/App.xctestplan", "test_plan · \(project.canonicalRoot)/App.xctestplan")
+        let text = try #require(await Self.pack(try Self.input([
+            Self.entry("A/test1", redIn: plain, greenIn: plain), Self.entry("A/test2", redIn: canonical, greenIn: canonical), Self.entry("A/test3", redIn: plain, greenIn: canonical),
+        ]), project: project))
+        #expect(text.block == """
+            ## Evidence
+
+            Tests this branch took from red to green:
+            - 3 tests failed, then passed, in `test_plan · App.xctestplan`:
+              - `A/test1` ("failed"). \(Self.unknown)
+              - `A/test2` ("failed"). \(Self.unknown)
+              - `A/test3` ("failed"). \(Self.unknown)
+            """)
+    }
+
     /// A scope a group shares is scrubbed as every other text in the block.
     @Test func aSharedScopeHoldingAPathIsScrubbed() async throws {
         let project = Project.temporary()
