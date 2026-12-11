@@ -572,3 +572,15 @@ test('a band its surface hasn\'t measured keeps the outcome whole', async ($, on
   expect(await ui.find({ type: 'Text', text: ' · 1 of 9 failed' })).toBeDefined()
   await ui.unmount()
 })
+
+test('a subagent\'s words are cut inside their quotes, and go whole when none fit', () => {
+  const run = { tool: 'BuildProject', target: 'App on iPhone 18 | Unit', by: 'Run the unit tests for the networking module', startedAt: 0, ended: { at: 50_000, elapsed: 50_000, ok: false, detail: 'Foo.swift:3 cannot convert', hasFailures: true } }
+  const whole = '✗ BuildProject · 0:50 · Foo.swift:3 cannot convert · /xcrew failures · App on iPhone 18 | Unit'
+  for (const columns of [100, 101, 102, 103]) expect(segments(run, 50_000, columns).map(segment => segment.text).join('')).toBe(whole)
+})
+
+test('a cut outcome ends at its last word, and one with no room left still shows it was cut', () => {
+  const run = { tool: 'BuildProject', target: 'App on iPhone 18 | Unit', startedAt: 0, ended: { at: 50_000, elapsed: 50_000, ok: false, detail: 'Foo.swift:3 cannot convert', hasFailures: true } }
+  expect(segments(run, 50_000, 81).map(segment => segment.text).join('')).toBe('✗ BuildProject · 0:50 · Foo.swift:3… · /xcrew failures · App on iPhone 18 | Unit')
+  expect(segments(run, 50_000, 68).map(segment => segment.text).join('')).toBe('✗ BuildProject · 0:50 · … · /xcrew failures · App on iPhone 18 | Unit')
+})
