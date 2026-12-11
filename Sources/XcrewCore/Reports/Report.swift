@@ -447,7 +447,11 @@ public struct Report: Sendable, Equatable {
             }
         }
         let isUnread = kind != .run && !final.isError && final.isNotTheServers
-        let compact = saved.flatMap { final.compactTestResult(savedPath: $0) } ?? (saved == nil ? final.compactTestText : nil)
+        // A selection is counted against the bundle's test list, which names each selected test as the selection does.
+        let selected = saved == nil ? final.selectedTests : []
+        let list = selected.isEmpty || bundle == nil ? nil : await testList()
+        let unlisted = list.flatMap { $0.isListing ? SelectedTests.unlisted(selected, paths: SelectedTests.paths(in: $0)) : nil }
+        let compact = saved.flatMap { final.compactTestResult(savedPath: $0) } ?? (saved == nil ? final.compactTestText ?? final.compactingTestCases(pointer: final.xcresultPath ?? buildLog, unlisted: unlisted) : nil)
         // What xcrew made of the result comes back in its place, but for a saved result only once it's under the size Claude
         // Code saves: compacting leaves the errors and failures, which can run long themselves.
         let shortened = compact ?? (edited ? final.text : nil)

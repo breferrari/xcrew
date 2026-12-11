@@ -23,13 +23,15 @@ struct MobileBuildMCPResult: Decodable, Sendable {
         @Lenient var warnings: [Warning]?
     }
 
-    /// The tests a filter selected: `{"discovered": {"total": 1, "items": […]}}`.
+    /// The tests a filter selected: `{"discovered": {"total": 1, "items": […]}}`, and with `-only-testing` or
+    /// `-skip-testing` every one it resolved to, uncapped, in `selected`.
     struct Tests: Decodable, Sendable {
         struct Discovered: Decodable, Sendable {
             @Lenient var total: Int?
         }
 
         @Lenient var discovered: Discovered?
+        @Lenient var selected: [String]?
     }
 
     struct Payload: Decodable, Sendable {
