@@ -68,4 +68,12 @@ import XcrewTestSupport
         #expect(text.failures.count == 1)
         #expect(text.reportedErrors.count == 1)
     }
+
+    /// A failed run's result cut before its verdict line, as Claude Code cuts a long one, keeps a lone excerpt line too:
+    /// nothing says the run got past its build.
+    @Test func aCutResultKeepsALoneExcerptLine() {
+        let text = MobileText("\n🔨 Build\n\nErrors (1):\n\n  ✗ 3 | func log(_ error: any Error)\n\nWarnings (305):\n\n  ⚠ 'old()' is deprecated… [truncated]")
+        #expect(text.withoutExcerpts() == nil)
+        #expect(text.failures.count == 1)
+    }
 }

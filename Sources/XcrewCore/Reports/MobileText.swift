@@ -177,12 +177,14 @@ struct MobileText: Sendable {
         return workspaceFolder.map { $0 + log }
     }
 
-    /// Whether the compiler's excerpt lines it lists are parts of a diagnostic, no errors of their own: unless the run
-    /// failed before its tests, `❌ Build failed` or `❌ Test failed`, and lists no other error, when they're all it says
-    /// of why.
+    /// Whether the compiler's excerpt lines it lists are parts of a diagnostic, no errors of their own: when the run lists
+    /// another error, or shows it got past its build, with `✅ Build succeeded`, a test summary or `✅ Test succeeded`.
+    /// Otherwise, a build that failed or a result cut before its verdict, they're all it says of why, and stay.
     var excerptsAreParts: Bool {
-        let failedEarly = lines.contains { MobileBuildMCPLine.isBuildFailure($0.text) || MobileBuildMCPLine.isTestRunFailure($0.text) }
-        return !failedEarly || lines.contains { $0.entry.map { !$0.isExcerpt } == true }
+        lines.contains { line in
+            line.entry.map { !$0.isExcerpt } == true || line.isSummary || MobileBuildMCPLine.isUncountedSuccess(line.text)
+                || MobileBuildMCPLine.isBuildSuccess(line.text)
+        }
     }
 
     /// Each error, with the file it names and the lines that go on from it. A failing test's starts with its name.
