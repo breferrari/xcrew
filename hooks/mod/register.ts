@@ -746,8 +746,8 @@ export const register: Register = on => {
       await dismissFailedRun(reach)
       return { text: await closeFailures(reach) }
     }
-    // Any other command line is the CLI's, one of the names above with arguments too, as in `setup --worktree`: run as
-    // `!xcrew` ran it, and Claude reads what it printed.
+    // Any other command line is the CLI's, one of the names above with arguments too, as in `setup --worktree`; Claude
+    // reads what it printed.
     const words = splitArguments(subcommand)
     if (words.length > 0) return { text: await cliText(reach, words) }
     return { text: USAGE }

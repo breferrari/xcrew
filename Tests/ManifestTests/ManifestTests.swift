@@ -11,8 +11,6 @@ import XcrewTestSupport
     /// The CLI as the skills run it: by the path Claude Code fills in, since the Bash tool has no plugin folder on its `PATH`.
     static let launcher = #""${CLAUDE_PLUGIN_ROOT}/libexec/xcrew""#
 
-    /// The CLI where no root is set, as the bare name: the texts read the same as before the launcher moved.
-
     static let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
     func text(_ path: String) throws -> String {
@@ -1690,6 +1688,14 @@ import XcrewTestSupport
 
     /// The plugin directory refuses a plugin with files in its `bin/` folder, so the launcher lives in `libexec/` and is
     /// run by its path (docs/findings.md, *The launcher's folder*).
+    /// The CLI's notes and the mod's answers name one launcher, the one the plugin's hooks run.
+    @Test func theSwiftAndTheModNameOneLauncher() throws {
+        let machine = Machine(environment: ["XCREW_ROOT": "/plugins/xcrew"], home: URL(fileURLWithPath: "/nonexistent-home"), runner: FakeRunner(), files: RootedFiles(roots: []))
+        #expect(CLICommand(on: machine)("doctor") == "/plugins/xcrew/libexec/xcrew doctor")
+        #expect(try text("hooks/mod/cli.ts").contains("return `${pluginRoot}/libexec/xcrew`"))
+        #expect(Self.launcher == #""${CLAUDE_PLUGIN_ROOT}/libexec/xcrew""#)
+    }
+
     @Test func nothingShipsInBin() {
         #expect(!FileManager.default.fileExists(atPath: Self.repository.appending(path: "bin").path))
         #expect(FileManager.default.isExecutableFile(atPath: Self.repository.appending(path: "libexec/xcrew").path))
