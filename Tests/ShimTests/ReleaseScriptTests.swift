@@ -250,4 +250,12 @@ import XcrewTestSupport
         #expect(run.status == 1, "\(run.output)")
         #expect(try await tagged() == "")
     }
+
+    /// The changelog is read as it is: a `\\c` in it, which an `echo` that reads escapes stops at, hides no note below it.
+    @Test func aBackslashInTheChangelogHidesNoNote() async throws {
+        _ = try await releasedThen(changelogAfter: "A note on `\\c` in shells.\n\n## Unreleased\n\n- a new feature\n\n")
+        let run = try await release()
+        #expect(run.status == 1, "\(run.output)")
+        #expect(try await tagged() == "")
+    }
 }
