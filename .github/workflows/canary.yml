@@ -62,7 +62,7 @@ jobs:
           XCREW_ASSETS: ${{ github.workspace }}/xcrew-assets
       - name: Plugin validation, mod tests and the mod's types
         run: |
-          claude plugin validate .
+          claude plugin validate --strict .
           claude plugin test .
           scripts/api-types.sh
           scripts/typecheck.sh

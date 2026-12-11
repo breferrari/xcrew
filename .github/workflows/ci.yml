@@ -156,6 +156,9 @@ jobs:
       # newest, and a red canary is the cue to move this pin.
       - name: Install Claude Code
         run: npm install --global @anthropic-ai/claude-code@2.1.341
+      # Warnings fail it, as the plugin directory refuses a plugin over some of them, a file in bin/ among them.
+      - name: Validate the plugin, warnings included
+        run: claude plugin validate --strict .
       - name: Test the mod
         run: claude plugin test .
       - name: Type-check the mod against that version's API types
