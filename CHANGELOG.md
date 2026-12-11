@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Type `/xcrew affected`, or any other xcrew command after `/xcrew`, where you typed `!xcrew affected`: the plugin's launcher moved out of the `bin/` folder, which claude.ai refuses in a plugin, so `xcrew` is no longer on the `PATH`. Claude runs the CLI by its full path, which xcrew's notes and the session briefing now name.
+- A failed test run moved to the background comes back with "Task failed:" on the run's first line, `Task failed: 🧪 Test`, not on a line of its own above it.
 - `xcrew why` reads each compiler error in a build log once; the line the compiler draws under it no longer counts as a second error.
 - `xcrew plans` lists every test plan of several configurations a scheme names, not only those a scheme runs by default, and says which schemes run each by default and which only name it.
 - A failed build whose compiler excerpt shows code holding `error: ` now counts one error, not one more for each excerpt line MobileBuildMCP lists under Errors.

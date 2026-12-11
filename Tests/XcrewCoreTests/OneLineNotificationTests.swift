@@ -37,6 +37,14 @@ struct OneLineNotificationTests {
         #expect(result.count < Self.notification.count / 4, "\(result.count) of \(Self.notification.count) characters")
     }
 
+    /// The unfolded text goes in after Claude Code's "Task failed: ", which stays on the run's header line rather than on a
+    /// line of its own (a field run's result in 0.17.0 began with it alone).
+    @Test func theFailedPrefixStaysOnTheHeaderLine() async throws {
+        let result = try await Self.result(of: Self.notification)
+        let block = try #require(result.firstMatch(of: #/<result>\n(.*)\n/#))
+        #expect(block.1 == "Task failed: 🧪 Test", "\(result.prefix(300))")
+    }
+
     /// The notification's report, its warnings all outside the lines the branch changed, with `log` as the run's log.
     static func report(of notification: String, log: String? = nil) async throws -> Report {
         let (project, home) = try OutsideSchemeTests.setting(log: false)
