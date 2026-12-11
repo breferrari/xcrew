@@ -20,6 +20,32 @@ function inTerminal(on: On) {
   on('ui.invalidate', () => ({ value: undefined }))
 }
 
+/** The band shows a run's time in whole seconds (`format.ts`), so it's redrawn each second: no shown second is skipped. */
+test('while a run goes, the band is redrawn at each second', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.store(on)
+  on('session.surfaces', () => ({ value: ['terminal'] }))
+  on('ui.toast', () => ({ value: undefined }))
+  stubCli(on)
+  let from: number | undefined
+  const redrawn: number[] = []
+  on('ui.invalidate', (_, e) => {
+    if (from !== undefined && e.event === 'ui.render') redrawn.push(clock.now() - from)
+    return { value: undefined }
+  })
+  on('tool.call', async () => {
+    from = clock.now()
+    // Short of the other worktrees' first read after the start, at 5 s, so each redraw here is a tick's.
+    await clock.advance(4_500)
+    from = undefined
+    return { result: {}, text: 'done' }
+  })
+
+  await callTool($, 'mcp__MobileBuildMCP__build_sim')
+
+  expect(redrawn.filter(at => at > 0)).toEqual([1_000, 2_000, 3_000, 4_000])
+})
+
 test('while a run is going the band shows it in colour, and the plain status line stays empty', async ($, on) => {
   const clock = mock.clock(on)
   mock.store(on)
