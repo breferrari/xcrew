@@ -259,9 +259,10 @@ struct MobileText: Sendable {
 
     // MARK: Editing
 
-    /// With `showTestTiming` on, a failing test run lists every passing test under `Test Results:`.
-    /// This keeps the failures, the failing and skipped tests' lines and the summary, and counts the
-    /// passing ones, however few: the run's result bundle lists them all. Nil when it lists none or the text is another
+    /// With `showTestTiming` on, a test run lists every passing test under `Test Results:`. This keeps the failures, the
+    /// failing and skipped tests' lines, a repeated test's line counting its runs, which nothing else says, and the
+    /// summary, and counts the other passing tests, however few: the run's result bundle lists them all. Nil when there's
+    /// none to count, as when the summary counts an expected failure's line as no passing test, or the text is another
     /// shape.
     func compacted() -> MobileText? {
         guard header.map({ MobileBuildMCPLine.isTestHeader($0.text) }) == true, let start = testResultsStart ?? cutListStart else { return nil }
@@ -273,7 +274,6 @@ struct MobileText: Sendable {
         if summary == nil { while end < lines.count, !lines[end].isBlank { end += 1 } }
         while end > start + 1, lines[end - 1].isBlank { end -= 1 }
         let section = lines[(start + 1)..<end]
-        // A repeated run's passing test keeps the line that counts its runs.
         let passing = section.compactMap { line -> Bool? in
             if case let .passed(countsRuns) = line.kind { return countsRuns }
             return nil
@@ -282,6 +282,7 @@ struct MobileText: Sendable {
         guard passing.count > runsCounted else { return nil }
         // The summary's count, since Claude Code may already have cut the middle of a long list.
         let passed = (counts?.passed ?? passing.count) - runsCounted
+        guard passed > 0 else { return nil }
         // Failing tests are listed in full under Test Failures, while this list's ❌ lines come from the
         // parallel runners' log and can miss some, so only skipped tests (⏭️) keep their lines here.
         let failuresAt = lines.firstIndex { $0.isHeading(.testFailures) }

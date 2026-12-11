@@ -159,6 +159,14 @@ func failingRunText(passing: Int) -> String {
         #expect(ToolOutput(text: text, server: .mobileBuildMCP).compactTestText?.contains("Test Results:\n  (1 passing test left out: the run's result bundle lists it; failing tests are listed in full above)\n  ✅ FormatterTests/test_case0(): passed 5 of 5 runs\n\n❌ 1 test failed, 2 passed") == true)
         let onlyRepeated = failingRunText(passing: 1).replacingOccurrences(of: "  ✅ FormatterTests/test_case0() (0.001s)", with: "  ✅ FormatterTests/test_case0(): passed 5 of 5 runs")
         #expect(ToolOutput(text: onlyRepeated, server: .mobileBuildMCP).compactTestText == nil)
+        #expect(MobileBuildMCPLine.countsRuns("  ✅ FormatterTests/test_case0(): " + MobileBuildMCPLine.passedRuns(5, of: 5)))
+    }
+
+    /// An expected failure is listed as passed but not counted as passed in the summary, as in the timing capture: with
+    /// no passing test to count, the list stays as written.
+    @Test func aListWhoseSummaryCountsNoPassingTestIsLeftAsWritten() {
+        let text = failingRunText(passing: 1).replacingOccurrences(of: "1 test failed, 1 passed", with: "1 test failed, 0 passed")
+        #expect(ToolOutput(text: text, server: .mobileBuildMCP).compactTestText == nil)
     }
 
     @Test func aListClaudeCodeAlreadyCutIsCountedWhole() {
