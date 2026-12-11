@@ -527,6 +527,10 @@ test('a run that began before its scope moved to a new Xcode build shows no usua
   expect(toasts.filter(toast => toast.includes('usual'))).toEqual([])
   expect(store.get(historyKey(key))).toEqual([30_000, 30_000])
 /** The CLI keeps the card, images and stamps as long as the mod keeps the history: the mod tells it the days. */
+/**
+ * The CLI keeps the card, images and stamps as long as the mod keeps the history: once the setting is read, every call
+ * is told the days, and none is told another number, which the CLI would record over the setting.
+ */
 test('every CLI call is told the days Claude Code keeps sessions', async ($, on) => {
   const told = new Set<string>()
   const { clock } = session(on, { took: [30_000], sawEnv: (_, env) => { told.add(env.XCREW_KEPT_DAYS ?? 'none') } })
@@ -534,5 +538,11 @@ test('every CLI call is told the days Claude Code keeps sessions', async ($, on)
   await start($, clock)
   await callTool($, 'mcp__xcode__BuildProject')
   await clock.settle()
-  expect([...told]).toEqual(['10'])
+  expect([...told].filter(days => days !== 'none')).toEqual(['10'])
+  expect(told.has('10')).toBe(true)
+})
+
+/** A number past what both sides read alike, as `1e21`, which the CLI can't parse, keeps the default on both. */
+test('a kept age past a safe whole number is the default', () => {
+  expect([1e21, Number.MAX_SAFE_INTEGER + 2, Number.MAX_SAFE_INTEGER].map(keptDaysOf)).toEqual([30, 30, Number.MAX_SAFE_INTEGER])
 })

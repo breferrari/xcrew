@@ -13,4 +13,14 @@ struct KeptDaysTests {
         let machine = CheckContext.fake(environment: given.map { ["XCREW_KEPT_DAYS": $0] } ?? [:]).machine
         #expect(KeptDays.on(machine) == days)
     }
+
+    /// A run the mod didn't start, as the session-start hook or `xcrew look` from a terminal, keeps records for the days
+    /// the mod last passed.
+    @Test func aRunWithoutTheDaysTakesTheLastPassed() {
+        let project = Project.temporary()
+        #expect(KeptDays.on(CheckContext.fake(project: project, environment: ["XCREW_KEPT_DAYS": "90"]).machine) == 90)
+        #expect(KeptDays.on(CheckContext.fake(project: project).machine) == 90)
+        #expect(KeptDays.on(CheckContext.fake(project: project, environment: ["XCREW_KEPT_DAYS": "10"]).machine) == 10)
+        #expect(KeptDays.on(CheckContext.fake(project: project).machine) == 10)
+    }
 }

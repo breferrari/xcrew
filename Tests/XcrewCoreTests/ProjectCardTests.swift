@@ -68,6 +68,13 @@ import XcrewTestSupport
         #expect(ProjectCard.text(folder: "/work/App", branch: "feat/card", on: machine) == nil)
     }
 
+    /// A `cleanupPeriodDays` set to keep transcripts for good, as a huge number, keeps the card without overflowing.
+    @Test func aHugeKeptAgeKeepsTheCard() {
+        let machine = machine(environment: ["XCREW_KEPT_DAYS": "999999999999"])
+        ProjectCard.save(entry(age: 400 * 24 * 3600), on: machine)
+        #expect(ProjectCard.text(folder: "/work/App", branch: "feat/card", on: machine)?.contains("as of the run 400 d ago") == true)
+    }
+
     /// Under a `cleanupPeriodDays` of 10, as the mod passes it, a card goes after 10 days.
     @Test func aCardIsKeptForTheDaysTheModPasses() {
         let machine = machine(environment: ["XCREW_KEPT_DAYS": "10"])

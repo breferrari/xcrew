@@ -804,12 +804,12 @@ export const register: Register = on => {
     await $.command.register(COMMAND)
     for (const tool of [LEDGER_TOOL, AFFECTED_TOOL, LOOK_TOOL, EVIDENCE_TOOL]) await quietly(() => $.tool.register(tool))
     startOver()
-    keptFor.days = keptDaysOf(await quietly(() => $.settings.read({ key: 'cleanupPeriodDays' })))
     void quietly(() => buildInBackground(reach))
     void quietly(() => loadProblems(reach))
     void quietly(() => readXcodeStart(reach))
-    // The card is saved from the history as it's left: fresh, and this version's.
-    void quietly(() => pruneHistory(reach)).then(() => saveCard(reach))
+    // What's kept is pruned once the days it's kept for are known. The card is saved from the history as it's left: fresh,
+    // and this version's.
+    void readKeptDays(() => $.settings.read({ key: 'cleanupPeriodDays' })).then(() => quietly(() => pruneHistory(reach))).then(() => saveCard(reach))
     void quietly(() => pruneGone(reach))
     return started
   })
@@ -1009,9 +1009,18 @@ const durationWrites = new Map<string, Promise<void>>()
 
 /**
  * The days Claude Code keeps sessions, its `cleanupPeriodDays`, read at each session's start: the history, ledgers and
- * card are kept as long, and every CLI call is told it as `XCREW_KEPT_DAYS` for the card, images and stamps it keeps.
+ * card are kept as long, and once it's read every CLI call is told it as `XCREW_KEPT_DAYS` for the card, images and
+ * stamps it keeps. A call before that, or after a read that failed, tells none: the CLI keeps the days it last recorded.
  */
-const keptFor = { days: KEPT_DAYS_DEFAULT }
+const keptFor = { days: KEPT_DAYS_DEFAULT, isRead: false }
+
+/** Reads `cleanupPeriodDays`, through `readSetting`, into `keptFor`; an unset one is its default, a failed read leaves the CLI's record alone. */
+async function readKeptDays(readSetting: () => Promise<unknown>): Promise<void> {
+  keptFor.isRead = false
+  const read = await readSetting().then(value => ({ value }), () => undefined)
+  keptFor.days = keptDaysOf(read?.value)
+  keptFor.isRead = read !== undefined
+}
 
 /**
  * Reads a backgrounded call's notification for its result, or the run's log when that has none to read, and records
@@ -1090,7 +1099,7 @@ function askUser({ ask }: Pick<Reach, 'ask'>, question: Question): Promise<strin
  * through it. A program that can't start rejects.
  */
 async function start({ spawn, root }: Pick<Reach, 'spawn' | 'root'>, program: string, args: string[], stdin?: string, waitsOn?: WaitsOn): Promise<Ran> {
-  const child = spawn({ argv: [program, ...args], env: { XCREW_ROOT: root, XCREW_KEPT_DAYS: String(keptFor.days) }, ...(stdin === undefined ? {} : { input: stdin }) })
+  const child = spawn({ argv: [program, ...args], env: { XCREW_ROOT: root, ...(keptFor.isRead ? { XCREW_KEPT_DAYS: String(keptFor.days) } : {}) }, ...(stdin === undefined ? {} : { input: stdin }) })
   let stdout = ''
   let stderr = ''
   let piece = await child.next()

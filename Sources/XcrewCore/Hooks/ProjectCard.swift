@@ -84,7 +84,7 @@ public enum ProjectCard {
     /// The mod's `isStale`, for the card's oldest line: more than the kept days before now, in whole milliseconds as
     /// the mod counts them.
     static func isStale(_ entry: Entry, now: Date, keptDays: Int) -> Bool {
-        milliseconds(now.timeIntervalSince1970 * 1000) - milliseconds(entry.oldest ?? entry.updated) > Int64(keptDays) * day
+        Double(milliseconds(now.timeIntervalSince1970 * 1000) - milliseconds(entry.oldest ?? entry.updated)) > Double(keptDays) * Double(day)
     }
 
     /// A time in milliseconds since 1970 as a whole number of them, the fraction dropped, so ages are counted in whole

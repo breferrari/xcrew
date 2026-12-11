@@ -38,9 +38,12 @@ export function keyParts(key: string): { root: string; scope: string } | undefin
 export const KEPT_DAYS_DEFAULT = 30
 const DAY_MS = 24 * 60 * 60_000
 
-/** The days a `cleanupPeriodDays` value keeps records for: a whole number of at least 1, as the setting takes, else the default. */
+/**
+ * The days a `cleanupPeriodDays` value keeps records for: a whole number of at least 1, as the setting takes, and one
+ * that prints in digits for the CLI to read alike; else the default.
+ */
 export function keptDaysOf(setting: unknown): number {
-  return typeof setting === 'number' && Number.isInteger(setting) && setting >= 1 ? setting : KEPT_DAYS_DEFAULT
+  return typeof setting === 'number' && Number.isSafeInteger(setting) && setting >= 1 ? setting : KEPT_DAYS_DEFAULT
 }
 
 /** A record dated more than `days` before `now`. An undated one isn't stale: it's dated when next seen. */
