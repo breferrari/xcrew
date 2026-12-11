@@ -215,17 +215,26 @@ struct TestbedLookTests {
         #expect(lines.dropFirst(screen + 1).first == "    on screen: no hierarchy kept; XCTest attaches one when a query fails", "\(text)")
     }
 
+    /// A run's screens are kept where Claude can Read them, and its hierarchy is listed, with no file of its own.
+    @Test func aLookKeepsScreensAndNoHierarchyFile() async throws {
+        let kept = try await Self.inFolder { root in
+            let images = root.appending(path: "images")
+            _ = await Look.report(bundle: try Self.bundle("xcodebuild", root: root), named: nil, keptIn: images, now: Date(), cli: .bare)
+            return FileManager.default.enumerator(atPath: images.path)?.compactMap { $0 as? String } ?? []
+        }
+        #expect(kept.contains { $0.hasSuffix(".png") }, "\(kept)")
+        #expect(!kept.contains { $0.contains("hierarchy") }, "\(kept)")
+    }
+
     /// The hierarchy is told from the query's debug descriptions beside it by its shape.
     @Test func theHierarchyIsFoundByItsShape() async throws {
         try await Self.inFolder { root in
             let export = root.appending(path: "export")
             try FileManager.default.copyItem(at: Self.captures.appending(path: "xcodebuild"), to: export)
-            let test = TestID(suite: "UITests", name: "testPlanA")
             let run = try #require(FailedRun.runs(activities: try Self.capture("xcodebuild", "activities-testPlanA.json"))?.first)
             let kept = try #require(FailureHierarchy.read(run: run, files: Look.files(in: export)))
             guard case let .read(hierarchy) = kept.content else { Issue.record("not read: \(kept.content)"); return }
             #expect(hierarchy.elements.contains { $0.label == "Plan B" })
-
         }
     }
 
@@ -236,7 +245,6 @@ struct TestbedLookTests {
         try await Self.inFolder { root in
             let export = root.appending(path: "export")
             try FileManager.default.copyItem(at: Self.captures.appending(path: "xcodebuild"), to: export)
-            let test = TestID(suite: "UITests", name: "testMissingElement")
             let run = try #require(FailedRun.runs(activities: try Self.capture("xcodebuild", "activities-testMissingElement.json"))?.first)
             let files = Look.files(in: export)
             let without = FailedRun(device: run.device, configuration: run.configuration, steps: run.steps, failure: run.failure, failedAt: run.failedAt, attachments: run.attachments.filter { !$0.name.hasPrefix("App UI hierarchy") })
@@ -251,7 +259,6 @@ struct TestbedLookTests {
         try await Self.inFolder { root in
             let export = root.appending(path: "export")
             try FileManager.default.copyItem(at: Self.captures.appending(path: "xcodebuild"), to: export)
-            let test = TestID(suite: "UITests", name: "testMissingElement")
             let run = try #require(FailedRun.runs(activities: try Self.capture("xcodebuild", "activities-testMissingElement.json"))?.first)
             let files = Look.files(in: export)
             let named = try #require(run.attachments.first { $0.name.hasPrefix("App UI hierarchy") })

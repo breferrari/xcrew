@@ -25,8 +25,8 @@ struct FailureHierarchy: Sendable, Equatable {
             else { return nil }
             return (attachment.name, text)
         }
-        let shaped = texts.lazy.compactMap { found in UIHierarchy(text: found.text).map { (found.text, Content.read($0)) } }.first
-        let content = shaped?.1 ?? texts.first(where: { $0.name.hasPrefix(suggestedName) }).map { Content.asWritten($0.text) }
+        let shaped = texts.lazy.compactMap { UIHierarchy(text: $0.text).map(Content.read) }.first
+        let content = shaped ?? texts.first(where: { $0.name.hasPrefix(suggestedName) }).map { Content.asWritten($0.text) }
         return content.map(FailureHierarchy.init(content:))
     }
 }
