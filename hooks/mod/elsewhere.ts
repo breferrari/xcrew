@@ -5,7 +5,10 @@ import type { ElsewhereRun, ElsewhereRuns } from '../../types'
  * the run still count as going (`OtherRuns.quietFor`, which a test pairs with this).
  */
 export const ELSEWHERE_KEPT_MS = 90_000
-/** How often the other worktrees' runs are read again while the line shows or this session's own run goes. */
+/**
+ * How often the other worktrees' runs are read again while the line shows or this session's own run goes: how stale a
+ * phase on that line may be. A chosen value, with what each read costs beside it (docs/findings.md, *Chosen values*).
+ */
 export const ELSEWHERE_EVERY_MS = 5_000
 /** How many runs the line names before it counts the rest. */
 const NAMED = 2
