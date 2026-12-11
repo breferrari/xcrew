@@ -361,50 +361,21 @@ public struct ToolOutput: Sendable {
         return String(decoding: encoded, as: UTF8.self)
     }
 
-    /// The tests a MobileBuildMCP JSON result's selection resolved to, `Target/Suite/test`; none without one.
-    var selectedTests: [String] {
-        if case let .mobileBuildMCPJSON(result) = shape { result.data?.tests?.selected ?? [] } else { [] }
-    }
-
     /// A MobileBuildMCP JSON test result with its passed test cases counted, where `pointer`, its result bundle or its
-    /// build log, holds every test, and its selection counted against the result bundle's test list, which names each
-    /// selected test as the selection does: `unlisted` is the selected tests it doesn't list. Nil for anything else, or
-    /// with nothing to count.
-    func compactingTests(pointer: String?, unlisted: [String]?) -> String? {
+    /// build log, holds every test; nil for anything else, or with none passed.
+    func compactingTests(pointer: String) -> String? {
         guard case let .mobileBuildMCPJSON(result) = shape, result.schema == MobileBuildMCPResult.testResultSchema else { return nil }
         return editingData { data in
-            let counted = pointer.map { Self.countingPassedTests(in: &data, pointer: $0) } ?? false
-            let selection = unlisted.map { Self.countingSelection(in: &data, unlisted: $0) } ?? false
-            return counted || selection
+            guard let cases = data["testCases"] as? [[String: Any]] else { return false }
+            // The failed and skipped ones stay, and any of a status MobileBuildMCP doesn't write (docs/findings.md, *A call
+            // moved to the background*).
+            let kept = cases.filter { $0["status"] as? String != "passed" }
+            guard kept.count < cases.count else { return false }
+            data["testCases"] = kept.isEmpty ? nil : kept
+            // No count of its own: the list can be one short of the summary's counts, which come from the result bundle.
+            data["testCasesLeftOut"] = "passed tests left out to keep this result short; the counts above are complete, and every test is in \(pointer)"
+            return true
         }
-    }
-
-    /// `testCases` without its passed entries, counted in `testCasesLeftOut`; the failed and skipped ones, and any of a
-    /// status MobileBuildMCP doesn't write (docs/findings.md, *A call moved to the background*), stay. False with none
-    /// passed.
-    static func countingPassedTests(in data: inout [String: Any], pointer: String) -> Bool {
-        guard let cases = data["testCases"] as? [[String: Any]] else { return false }
-        let kept = cases.filter { $0["status"] as? String != "passed" }
-        guard kept.count < cases.count else { return false }
-        data["testCases"] = kept.isEmpty ? nil : kept
-        // No count of its own: the list can be one short of the summary's counts, which come from the result bundle.
-        data["testCasesLeftOut"] = "passed tests left out to keep this result short; the counts above are complete, and every test is in \(pointer)"
-        return true
-    }
-
-    /// `tests.selected` counted, with the selected tests the result bundle doesn't list, `unlisted`, named in
-    /// `selectedNotInBundle`. False with no selection.
-    static func countingSelection(in data: inout [String: Any], unlisted: [String]) -> Bool {
-        guard var tests = data["tests"] as? [String: Any], let selected = tests["selected"] as? [String], !selected.isEmpty else { return false }
-        let count = "\(selected.count) \(selected.count == 1 ? "test" : "tests") selected"
-        if unlisted.isEmpty {
-            tests["selected"] = count + ", each one in the result bundle"
-        } else {
-            tests["selected"] = count + "; the result bundle doesn't list the ones under selectedNotInBundle"
-            tests["selectedNotInBundle"] = unlisted
-        }
-        data["tests"] = tests
-        return true
     }
 
     /// A failing test run's text without the passing tests it lists, which it counts instead.

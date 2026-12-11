@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- A passing test run moved to the background reaches Claude as short as one in the foreground: its counts, duration, paths and notes, with its failed and skipped tests listed and its passed ones counted. A run with `-only-testing` or `-skip-testing` counts the tests it selected too, and names only those the result bundle doesn't list.
+- A passing test run moved to the background reaches Claude as short as one in the foreground: its counts, duration, paths and notes, with its failed and skipped tests listed and its passed ones left out.
 - A build or test run moved to the background whose result Claude Code cut now says how many warnings the cut took, from MobileBuildMCP's total, apart from the ones xcrew read and found outside the lines your branch changed. Before, it counted only the ones listed before the cut. It names the run's build log by its path, as the same run's result in the foreground does, and the log gives the result what the cut took from it: the scheme a target is outside of, the Swift concurrency count, and a failure the Mac caused.
 
 ## 0.20.1 — 2026-12-10
