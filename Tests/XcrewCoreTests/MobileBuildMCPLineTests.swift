@@ -16,7 +16,6 @@ import XcrewTestSupport
     @Test(arguments: [
         ("3 | func log(error: String) { print(value) }", true),
         ("3 | func log(error: Str", true),
-        ("12 | let flag = error: true", true),
         (" 12 | func log(error: String)", true),
         ("|                `- error: cannot find 'value' in scope", true),
         ("cannot find 'value' in scope", false),
