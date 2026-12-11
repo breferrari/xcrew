@@ -381,16 +381,16 @@ import XcrewTestSupport
         #expect(!report.notes.contains { $0.contains("changed line") })
     }
 
-    /// `Core` compiles `Core/Core.swift`, `CoreInterface` compiles `CoreInterface/CoreInterface.swift`, `Feature` compiles
-    /// `Feature/Feature.swift` and `FeatureTests` compiles `FeatureTests/FeatureTests.swift`. No target lists `Loose.swift`.
+    /// `Core` compiles `Core/Model.swift`, `CoreInterface` compiles `CoreInterface/Contract.swift`, `Feature` compiles
+    /// `Feature/Screen.swift` and `FeatureTests` compiles `FeatureTests/ScreenTests.swift`. No target lists `Loose.swift`.
     static let moduleFiles = """
         // !$*UTF8*$!
         { archiveVersion = 1; objects = {
           G = { isa = PBXGroup; sourceTree = "<group>"; children = (C, I, P, T); };
-          C = { isa = PBXFileReference; path = Core/Core.swift; sourceTree = "<group>"; };
-          I = { isa = PBXFileReference; path = CoreInterface/CoreInterface.swift; sourceTree = "<group>"; };
-          P = { isa = PBXFileReference; path = Feature/Feature.swift; sourceTree = "<group>"; };
-          T = { isa = PBXFileReference; path = FeatureTests/FeatureTests.swift; sourceTree = "<group>"; };
+          C = { isa = PBXFileReference; path = Core/Model.swift; sourceTree = "<group>"; };
+          I = { isa = PBXFileReference; path = CoreInterface/Contract.swift; sourceTree = "<group>"; };
+          P = { isa = PBXFileReference; path = Feature/Screen.swift; sourceTree = "<group>"; };
+          T = { isa = PBXFileReference; path = FeatureTests/ScreenTests.swift; sourceTree = "<group>"; };
           TC = { isa = PBXNativeTarget; name = Core; productType = "com.apple.product-type.framework"; buildPhases = (SC); };
           SC = { isa = PBXSourcesBuildPhase; files = (BC); };
           BC = { isa = PBXBuildFile; fileRef = C; };
@@ -413,10 +413,10 @@ import XcrewTestSupport
         let project = Project.temporary(containing: ["App.xcodeproj"])
         project.write(Self.moduleFiles, to: "App.xcodeproj/project.pbxproj")
         let root = ProjectLayout.canonical(project.root)
-        let files = ["Core/Core.swift", "CoreInterface/CoreInterface.swift", "Loose.swift", "FeatureTests/FeatureTests.swift"].map { "\(root)/\($0)" }
+        let files = ["Core/Model.swift", "CoreInterface/Contract.swift", "Loose.swift", "FeatureTests/ScreenTests.swift"].map { "\(root)/\($0)" }
         let split = ChangedLineCoverage.unbuilt(files, in: WorkspaceGraph.read(project), holding: ["Feature", "CoreInterface", "CoreTesting"])
         #expect(split.unbuilt == [.init(target: "Core", files: 1)])
-        #expect(split.outside == ["CoreInterface/CoreInterface.swift", "Loose.swift", "FeatureTests/FeatureTests.swift"].map { "\(root)/\($0)" })
+        #expect(split.outside == ["CoreInterface/Contract.swift", "Loose.swift", "FeatureTests/ScreenTests.swift"].map { "\(root)/\($0)" })
         let withBundle = ChangedLineCoverage.unbuilt(files, in: WorkspaceGraph.read(project), holding: ["Feature", "CoreInterface", "CoreTesting", "FeatureTests"])
         #expect(withBundle.unbuilt == split.unbuilt && withBundle.outside == split.outside, "the test bundle the coverage holds, as a run's does, changes nothing")
     }
