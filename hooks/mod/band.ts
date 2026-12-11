@@ -15,7 +15,8 @@ export function endedRun(run: BandRun | null, ended: NonNullable<BandRun['ended'
   return run ? { ...run, ended } : run
 }
 
-type Segment = { text: string; color?: string; weight?: 'semibold'; shrinks?: true }
+/** `cut`: which pieces the band cuts to its width, the lower first: a subagent's words, then the outcome. */
+type Segment = { text: string; color?: string; weight?: 'semibold'; cut?: 1 | 2 }
 
 /** A piece of the line in the theme's text colour, unless `color` names another. */
 function segment(text: string, color?: string, weight?: 'semibold'): Segment {
@@ -31,28 +32,33 @@ function piece(text: string, color?: string): Segment[] {
 }
 
 /** The band's one line, as coloured pieces: the run's outcome or progress, then what's for the prompt. What changes
- * comes first, so a narrow terminal cuts the target last. At `columns`, the terminal's width, a long outcome is cut
- * first, so where the failures are and the target stay drawn. */
+ * comes first, so a narrow terminal cuts the target last. At `columns`, the cells the band is laid out in, a
+ * subagent's words and then a long outcome are cut first, so where the failures are and the target stay drawn. */
 export function segments(run: BandRun, now: number, columns?: number): Segment[] {
   return fit([...outcomeSegments(run, now), ...pointer(run.ended), ...(run.target ? piece(run.target) : []), ...by(run.by)], columns)
 }
 
-/** The pieces cut to `columns` by their outcome's text alone, the one that can run long, ending with `…`; the rest are
- * left to the band's own cut at its width. No width known, or room to spare, leaves them whole. */
+/** The pieces cut to `columns` by those that can run long, in their `cut` order, each ending with `…`; what still
+ * doesn't fit is left to the band's own cut at its width. No width known, or room to spare, leaves them whole. */
 function fit(parts: Segment[], columns: number | undefined): Segment[] {
   if (columns === undefined) return parts
-  const over = parts.reduce((total, part) => total + [...part.text].length, 0) - columns
-  const index = parts.findIndex(part => part.shrinks)
-  const outcome = parts[index]
-  if (over <= 0 || !outcome) return parts
-  const kept = [...outcome.text].slice(0, Math.max(0, [...outcome.text].length - over - 1)).join('')
-  return parts.with(index, { ...outcome, text: `${kept}…` })
+  let fitted = parts
+  for (const rank of [1, 2] as const) {
+    const over = fitted.reduce((total, part) => total + [...part.text].length, 0) - columns
+    const index = fitted.findIndex(part => part.cut === rank)
+    const long = fitted[index]
+    if (over <= 0) break
+    if (!long) continue
+    const kept = [...long.text].slice(0, Math.max(0, [...long.text].length - over - 1)).join('')
+    fitted = fitted.with(index, { ...long, text: `${kept}…` })
+  }
+  return fitted
 }
 
 /** Which subagent started the run, by its own description, quoted since the words are the agent's: last, so a narrow
  * terminal cuts it first. */
 function by(description: string | undefined): Segment[] {
-  return description ? piece(`by "${description}"`) : []
+  return description ? [SEPARATOR, { ...segment(`by "${description}"`), cut: 1 }] : []
 }
 
 /** The run alone: going, with its time, gauge and phase, or ended, with its outcome. */
@@ -76,7 +82,7 @@ function endedSegments(tool: string, ended: NonNullable<BandRun['ended']>): Segm
     segment(tool, undefined, 'semibold'),
     ...piece(stopwatch(elapsed)),
     ...(comparison ? [segment(' '), segment(comparison, ORANGE)] : []),
-    ...(detail ? [SEPARATOR, { ...segment(detail, ok ? undefined : 'error'), shrinks: true as const }] : []),
+    ...(detail ? [SEPARATOR, { ...segment(detail, ok ? undefined : 'error'), cut: 2 as const }] : []),
   ]
 }
 

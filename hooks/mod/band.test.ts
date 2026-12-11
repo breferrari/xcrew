@@ -547,3 +547,16 @@ test('an outcome that fits, or a band of no known width, keeps the outcome whole
   expect(segments(run, 50_000, 200).map(segment => segment.text).join('')).toBe(whole)
   expect(segments(run, 50_000).map(segment => segment.text).join('')).toBe(whole)
 })
+
+test('a subagent\'s words are cut before the outcome, as the band cuts them first', () => {
+  const run = { tool: 'BuildProject', target: 'App on iPhone 18 | Unit', by: 'Run the unit tests for the networking module', startedAt: 0, ended: { at: 50_000, elapsed: 50_000, ok: false, detail: 'Foo.swift:3 cannot convert', hasFailures: true } }
+  expect(segments(run, 50_000, 104).map(segment => segment.text).join('')).toBe('✗ BuildProject · 0:50 · Foo.swift:3 cannot convert · /xcrew failures · App on iPhone 18 | Unit · by "Ru…')
+})
+
+test('the band fits the outcome to the cells it is laid out in', async ($, on) => {
+  await longFailingRun($, on, 'terminal')
+  const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 40 }, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: ' · 1…' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /\/xcrew failures/ })).toBeDefined()
+  await ui.unmount()
+})
