@@ -34,10 +34,11 @@ public struct FlakyMark: Sendable, Equatable, Codable {
     /// `(runs − failed + 1 + i) / (runs + 2 + i)` for `i` below `n`.
     public var needed: Int {
         guard runs > failed, failed > 0 else { return 1 }
-        var chance = 1.0
+        // A product exactly at `chance`, as 1 of 5 gives at 19, isn't under it: the margin keeps rounding from deciding that.
+        var allPass = 1.0
         var passes = 0
-        while chance >= Self.chance {
-            chance *= Double(runs - failed + 1 + passes) / Double(runs + 2 + passes)
+        while allPass >= Self.chance * (1 - 1e-9) {
+            allPass *= Double(runs - failed + 1 + passes) / Double(runs + 2 + passes)
             passes += 1
         }
         return passes

@@ -11,9 +11,9 @@ import Testing
     }
 
     /// The figures worked out by hand. After 1 failure in r runs the chance of n passes is r(r + 1) / ((r + n)(r + n + 1)):
-    /// for 1 of 5, 30 / (24 × 25) = 0.05 at 19 and 30 / (25 × 26) = 0.046 at 20, so 20; for 1 of 20, 420 / (91 × 92) =
-    /// 0.0502 at 71 and 420 / (92 × 93) = 0.0491 at 72, so 72. After 2 of 5, (4 × 5) × … the product of (4 + i) / (7 + i)
-    /// falls under 0.05 at 9.
+    /// for 1 of 5, 30 / (24 × 25) = 0.05 exactly at 19, not under it, and 30 / (25 × 26) = 0.046 at 20, so 20; for 1 of 20,
+    /// 420 / (91 × 92) = 0.0502 at 71 and 420 / (92 × 93) = 0.0491 at 72, so 72. After 2 of 5 it is
+    /// 4 × 5 × 6 / ((4 + n)(5 + n)(6 + n)): 120 / (12 × 13 × 14) = 0.055 at 8 and 120 / (13 × 14 × 15) = 0.044 at 9, so 9.
     @Test(arguments: [(2, 5, 9), (1, 5, 20), (1, 20, 72)])
     func thePassesNeededAreThoseThatWouldAllPassUnderFivePercentOfTheTime(failed: Int, runs: Int, needed: Int) {
         #expect(FlakyMark(test: "Suite/test", failed: failed, runs: runs, passes: 0).needed == needed)
