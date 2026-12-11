@@ -24,7 +24,8 @@ struct MobileText: Sendable {
         case skipped(TestID?)
         /// The `skipped: <reason>` line Xcrew adds under a skipped test.
         case skipReason
-        case passed
+        /// A passing test's line, or a repeated test's that counts its runs, which nothing else says.
+        case passed(countsRuns: Bool)
         case summary
         /// The coverage runtime's failure to write its profile, which is no error of the run's.
         case coverageRuntime
@@ -52,7 +53,7 @@ struct MobileText: Sendable {
             } else if MobileBuildMCPLine.isSkipReason(text) {
                 kind = .skipReason
             } else if MobileBuildMCPLine.isPassed(text) {
-                kind = .passed
+                kind = .passed(countsRuns: MobileBuildMCPLine.countsRuns(text))
             } else if let warning = MobileBuildMCPLine.warning(text) {
                 kind = .warning(indent: warning.indent, message: warning.message)
             } else {
@@ -258,12 +259,14 @@ struct MobileText: Sendable {
 
     // MARK: Editing
 
-    /// Passing tests listed past this many are counted instead: a failing run's list is what pushes it over the limit.
-    static let passingListLimit = 20
-
-    /// With `showTestTiming` on, a failing test run lists every passing test under `Test Results:`.
-    /// This keeps the failures, the failing and skipped tests' lines and the summary, and counts the
-    /// passing ones. Nil when the list is short or the text is another shape.
+    /// With `showTestTiming` on, a test run lists every passing test under `Test Results:`. This keeps the failures,
+    /// the skipped tests' lines, the failing tests' when no Test Failures section lists them, a repeated test's line
+    /// counting its runs, which nothing else says, and the summary. It counts the other passing tests when the count's
+    /// sentence, with any heading it restores, is shorter than the lines it replaces, in UTF-16 units as Claude Code
+    /// measures a result: a rule that needs no chosen size, since the run's result bundle lists them all. Failing
+    /// tests' lines dropped beside them, listed in full elsewhere, aren't weighed. Nil when the count is no shorter,
+    /// when the summary leaves none to count (as when the only other line is an expected failure's, which it doesn't
+    /// count as passed), or when the text is another shape.
     func compacted() -> MobileText? {
         guard header.map({ MobileBuildMCPLine.isTestHeader($0.text) }) == true, let start = testResultsStart ?? cutListStart else { return nil }
         let headingWasCut = testResultsStart == nil
@@ -274,22 +277,33 @@ struct MobileText: Sendable {
         if summary == nil { while end < lines.count, !lines[end].isBlank { end += 1 } }
         while end > start + 1, lines[end - 1].isBlank { end -= 1 }
         let section = lines[(start + 1)..<end]
-        let listed = section.filter(\.isPassed).count
-        guard listed > Self.passingListLimit else { return nil }
+        let passing = section.compactMap { line -> Bool? in
+            if case let .passed(countsRuns) = line.kind { return countsRuns }
+            return nil
+        }
+        let runsCounted = passing.filter { $0 }.count
+        guard passing.count > runsCounted else { return nil }
         // The summary's count, since Claude Code may already have cut the middle of a long list.
-        let passed = counts?.passed ?? listed
+        let passed = (counts?.passed ?? passing.count) - runsCounted
+        guard passed > 0 else { return nil }
         // Failing tests are listed in full under Test Failures, while this list's ❌ lines come from the
         // parallel runners' log and can miss some, so only skipped tests (⏭️) keep their lines here.
         let failuresAt = lines.firstIndex { $0.isHeading(.testFailures) }
-        let kept = section.filter { line in
+        let keeps = { (line: Line) in
             switch line.kind {
             case .skipped, .skipReason: true
+            case let .passed(countsRuns): countsRuns
             default: failuresAt == nil && MobileBuildMCPLine.isFailed(line.text)
             }
         }
+        let kept = section.filter(keeps)
         let whereFailures = failuresAt.map { "; failing tests are listed in full \($0 < start ? "above" : "below"))" } ?? ")"
-        let note = "  (\(passed) passing tests left out: the run's result bundle lists them" + whereFailures
+        let them = passed == 1 ? "it" : "them"
+        let note = "  (\(Space.counted(passed, "passing test")) left out: the run's result bundle lists \(them)" + whereFailures
         let heading = headingWasCut ? [Line(""), Line("Test Results:")] : []
+        let units = { (lines: [Line]) in lines.reduce(0) { $0 + $1.text.utf16.count + 1 } }
+        let replaced = section.filter { !keeps($0) && !MobileBuildMCPLine.isFailed($0.text) }
+        guard units(heading + [Line(note)]) < units(replaced) else { return nil }
         return MobileText(lines: Array(lines[...start]) + heading + [Line(note)] + kept + Array(lines[end...]))
     }
 
@@ -467,7 +481,7 @@ struct MobileText: Sendable {
                 continue
             }
             if let runs = counted[resolving(TestID(xcresultID: name)).shown], runs.verdict != .none {
-                let said = runs.failed > 0 ? "❌ \(name): failed \(runs.failed) of \(runs.runs) runs" : "✅ \(name): passed \(runs.passed) of \(runs.runs) runs"
+                let said = runs.failed > 0 ? "❌ \(name): failed \(runs.failed) of \(runs.runs) runs" : "✅ \(name): \(MobileBuildMCPLine.passedRuns(runs.passed, of: runs.runs))"
                 kept.append(Line(String(listed.1) + said))
                 changed = true
             } else {

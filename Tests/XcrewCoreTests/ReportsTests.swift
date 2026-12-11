@@ -146,8 +146,33 @@ func failingRunText(passing: Int) -> String {
         #expect(ToolOutput(text: "\n" + failingRunText(passing: 40), server: .mobileBuildMCP).compactTestText?.contains("  (40 passing tests left out: the run's result bundle lists them; failing tests are listed in full above)") == true)
     }
 
-    @Test func aShortListIsLeftAsTheServerWroteIt() {
-        #expect(ToolOutput(text: failingRunText(passing: 5), server: .mobileBuildMCP).compactTestText == nil)
+    /// Passing tests are counted whenever the count's sentence is shorter than the lines it replaces: two passing tests
+    /// stay listed, their 82 characters against the sentence's 105, and three, 123, are counted. The failing tests' lines
+    /// dropped beside them aren't part of the comparison.
+    @Test func aListIsCountedWhenItsCountIsShorterThanItsLines() {
+        #expect(ToolOutput(text: failingRunText(passing: 1), server: .mobileBuildMCP).compactTestText == nil)
+        #expect(ToolOutput(text: failingRunText(passing: 2), server: .mobileBuildMCP).compactTestText == nil)
+        #expect(ToolOutput(text: failingRunText(passing: 3), server: .mobileBuildMCP).compactTestText?.contains("Test Results:\n  (3 passing tests left out: the run's result bundle lists them; failing tests are listed in full above)\n\n") == true)
+        #expect(ToolOutput(text: failingRunText(passing: 5), server: .mobileBuildMCP).compactTestText?.contains("Test Results:\n  (5 passing tests left out: the run's result bundle lists them; failing tests are listed in full above)\n\n❌ 1 test failed, 5 passed") == true)
+        #expect(ToolOutput(text: failingRunText(passing: 0), server: .mobileBuildMCP).compactTestText == nil)
+    }
+
+    /// A repeated run's passing test keeps the line that counts its runs; the other passing tests are counted.
+    @Test func aRepeatedTestKeepsTheLineCountingItsRuns() {
+        let text = failingRunText(passing: 6).replacingOccurrences(of: "  ✅ FormatterTests/test_case0() (0.001s)", with: "  ✅ FormatterTests/test_case0(): passed 5 of 5 runs")
+        #expect(ToolOutput(text: text, server: .mobileBuildMCP).compactTestText?.contains("Test Results:\n  (5 passing tests left out: the run's result bundle lists them; failing tests are listed in full above)\n  ✅ FormatterTests/test_case0(): passed 5 of 5 runs\n\n❌ 1 test failed, 6 passed") == true)
+        let onlyRepeated = failingRunText(passing: 1).replacingOccurrences(of: "  ✅ FormatterTests/test_case0() (0.001s)", with: "  ✅ FormatterTests/test_case0(): passed 5 of 5 runs")
+        #expect(ToolOutput(text: onlyRepeated, server: .mobileBuildMCP).compactTestText == nil)
+        #expect(MobileBuildMCPLine.countsRuns("  ✅ FormatterTests/test_case0(): " + MobileBuildMCPLine.passedRuns(5, of: 5)))
+    }
+
+    /// An expected failure is listed as passed but not counted as passed in the summary, as in the timing capture: with
+    /// no passing test to count, the list stays as written.
+    @Test func aListWhoseSummaryCountsNoPassingTestIsLeftAsWritten() {
+        let text = failingRunText(passing: 1).replacingOccurrences(of: "1 test failed, 1 passed", with: "1 test failed, 0 passed")
+        #expect(ToolOutput(text: text, server: .mobileBuildMCP).compactTestText == nil)
+        let repeated = failingRunText(passing: 2).replacingOccurrences(of: "  ✅ FormatterTests/test_case0() (0.001s)", with: "  ✅ FormatterTests/test_case0(): passed 5 of 5 runs")
+        #expect(ToolOutput(text: repeated.replacingOccurrences(of: "1 test failed, 2 passed", with: "1 test failed, 1 passed"), server: .mobileBuildMCP).compactTestText == nil)
     }
 
     @Test func aListClaudeCodeAlreadyCutIsCountedWhole() {
@@ -156,6 +181,8 @@ func failingRunText(passing: Int) -> String {
         #expect(compact.contains("Test Results:\n  (40 passing tests left out: the run's result bundle lists them; failing tests are listed in full above)\n\n❌ 1 test failed, 40 passed"))
         #expect(!compact.contains("truncated"))
         #expect(!compact.contains("test_case20"))
+        let short = failingRunText(passing: 2).replacingOccurrences(of: "  ✅ FormatterTests/test_case1() (0.001s)", with: "\n... [71437 characters truncated] ...\n\nterTests/test_case38() (0.001s)").replacingOccurrences(of: "1 test failed, 2 passed", with: "1 test failed, 40 passed")
+        #expect(ToolOutput(text: short, server: .mobileBuildMCP).compactTestText?.contains("Test Results:\n  (40 passing tests left out: the run's result bundle lists them; failing tests are listed in full above)\n\n❌ 1 test failed, 40 passed") == true)
     }
 
     /// Claude Code may cut a long result where the list's heading was, along with the failures above it, which xcrew then
