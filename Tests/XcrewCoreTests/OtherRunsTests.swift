@@ -141,6 +141,28 @@ import XcrewTestSupport
         #expect(try await going(worktrees: ["feature"], xcodebuilds: [xcodebuild]).isEmpty)
     }
 
+    /// A checkout nested in another, as a worktree Claude Code makes under `.claude/worktrees` is, has its own runs: an
+    /// xcodebuild of the nested one isn't the outer one's, though its path starts with the outer one's.
+    @Test func anXcodebuildInANestedWorktreeIsNotTheOuterOnes() async throws {
+        let nested = main.appending(path: ".claude/worktrees/x")
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        try log("build_sim_2026-11-01T23-30-00-000Z_pid100_a.log", in: main, ago: 1_200, text: "Build started\n")
+        let project = Project(root: nested)
+        let xcodebuild = "/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild -project \(nested.path)/App.xcodeproj -scheme App build"
+        let responses = FakeRunner.worktreeResponses(project: project, main: main.path, linked: [nested.path]).merging(Self.pgrep([xcodebuild])) { $1 }
+        let machine = Machine(environment: [:], home: home, runner: FakeRunner(responses: responses), now: { Self.now }, files: RootedFiles(roots: [base]))
+        #expect(await OtherRuns.going(project: project, machine: machine, since: nil).isEmpty)
+        #expect(await OtherRuns.overlapped(project: project, machine: machine, from: Self.now.addingTimeInterval(-300), to: Self.now).isEmpty)
+    }
+
+    /// Only an xcodebuild process says a run goes on: a shell or a prompt whose arguments name xcodebuild and the
+    /// checkout doesn't.
+    @Test func aProcessThatOnlyNamesXcodebuildIsNotARun() async throws {
+        try log("build_sim_2026-11-01T23-30-00-000Z_pid100_a.log", in: worktree("feature"), ago: 1_200, text: "Build started\n")
+        let shell = "/bin/zsh -c xcodebuild -project \(worktree("feature").path)/App.xcodeproj -scheme App build"
+        #expect(try await going(worktrees: ["feature"], xcodebuilds: [shell]).isEmpty)
+    }
+
     /// MobileBuildMCP writes a run's verdict after xcodebuild exits (docs/findings.md, *How long a quiet run goes on*): a
     /// log written since the last read goes on with no xcodebuild running; the same log at the next read, unwritten since,
     /// has ended without a verdict.

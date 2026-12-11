@@ -9,7 +9,7 @@ struct RunsCommand: Command {
     let valuedOptions: Set<String> = ["since", "until"]
     let flags: Set<String> = ["overlapped"]
     let usage = [
-        "runs [--since MS]   (mod) the MobileBuildMCP runs going in the project's other worktrees, each with its tool and phase, as JSON; --since, the previous read, in milliseconds",
+        "runs [--since MS]   (mod) the MobileBuildMCP runs going in the project's other worktrees, each with its tool and phase, as JSON; --since, when the previous read was asked, in milliseconds",
         "runs --overlapped --since MS --until MS   (mod) the other worktrees whose xcodebuild run went between those times, in milliseconds, as JSON",
     ]
 
