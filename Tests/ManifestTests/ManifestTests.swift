@@ -1983,16 +1983,23 @@ import XcrewTestSupport
         #expect(register.contains(/const binary = await quietly\(\(\) => build\(/))
     }
 
-    /// A hook's closure for a value reaches that value and no other: each `getX` and `setX` names the const `X` refers to,
-    /// `getWroteConfig` `WROTE_CONFIG`, whole or spread into a member's address.
-    @Test func eachStateClosureNamesItsOwnValue() throws {
-        let register = DirectoryRule.blanked(try #require(try Self.sources().first { $0.name == "register.ts" }).text)
-        let keys = register.matches(of: /(?:get|set)[A-Z]\w*:\s*(?:\([^)]*\)|\w+)\s*=>\s*\$\.state\./).count
-        let closures = register.matches(of: /(?:get|set)([A-Z]\w*):\s*(?:\([^)]*\)|\w+)\s*=>\s*\$\.state\.(?:get|set)\(\s*(?:\{\s*\.\.\.)?(\w+)/)
-        #expect(!closures.isEmpty && closures.count == keys)
-        for closure in closures {
-            let constant = String(closure.1).enumerated().map { $0.offset > 0 && $0.element.isUppercase ? "_\($0.element)" : "\($0.element)" }.joined().uppercased()
-            #expect(String(closure.2) == constant, "\(closure.output.0)")
+    /// A hook's pair for a value reaches that value and no other: `xValue`'s `get` and `set` both name the const `X`
+    /// refers to, `wroteConfigValue` `WROTE_CONFIG`. A member's pair spells its address whole, with the key its const names.
+    @Test func eachStatePairReachesItsOwnValue() throws {
+        let register = try #require(try Self.sources().first { $0.name == "register.ts" }).text
+        let opened = register.matches(of: /\w+Value: \{\s*get:[^\n]*\$\.state\./).count
+        let pairs = register.matches(of: /(\w+)Value: \{\s*get: [^\n]*?\$\.state\.get\(([^\n]*?)\),\s*set: [^\n]*?\$\.state\.set\(([^\n]*?), value, options\),?\s*\}/)
+        #expect(!pairs.isEmpty && pairs.count == opened)
+        for pair in pairs {
+            let constant = String(pair.1).map { $0.isUppercase ? "_\($0)" : "\($0)" }.joined().uppercased()
+            let address = String(pair.2)
+            #expect(String(pair.3) == address, "\(pair.output.0)")
+            guard address.hasPrefix("{") else {
+                #expect(address == constant, "\(pair.output.0)")
+                continue
+            }
+            let key = try #require(register.firstMatch(of: try Regex("const \(constant) = \\{ plugin: 'xcrew', key: '(\\w+)' \\}")), "no const \(constant)").output[1].substring
+            #expect(address == "{ plugin: 'xcrew', key: '\(key ?? "")', id }", "\(pair.output.0)")
         }
     }
 
