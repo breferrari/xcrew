@@ -147,12 +147,13 @@ struct DirectoryRule {
         }
     }
 
-    /// Where a hook or a function takes the mods API under a name other than `$`: a parameter typed `EngineInterface`,
+    /// Where a hook or a function takes the mods API under a name other than `$`: a parameter typed `EngineInterface`
+    /// (a type of one of its parts, `EngineInterface['clock']['now']`, is a part's, not the API's),
     /// or the first parameter of a registration's hook, or of the `.catch` handler chained on it, that's another name
     /// or destructured; and a registration whose end can't be found.
     static func misnamedAPI(in text: String) -> [Int] {
         let code = Array(text)
-        let typed = text.matches(of: /([A-Za-z_$][\w$]*|\})\s*\??\s*:\s*(?:Core)?EngineInterface\b/).filter { $0.1 != "$" }
+        let typed = text.matches(of: /([A-Za-z_$][\w$]*|\})\s*\??\s*:\s*(?:Core)?EngineInterface\b(?!\s*\[)/).filter { $0.1 != "$" }
             .map { text.distance(from: text.startIndex, to: $0.range.lowerBound) }
         let misnamed = handlers(in: text).filter { handler in
             if code[handler] == "(" && window(code, before: handler).hasSuffix("on") { return true }

@@ -1760,14 +1760,13 @@ import XcrewTestSupport
     /// while the mod moves to closures that each make one plain `$` call. Empty, and gone, once none does.
     static let stillTakingTheAPI: Set = [
         "read", "update",
-        "agentDescription", "afterSetup", "anotherRunGoing", "answer", "answerFor", "answerInBackground", "applyNewestProblems", "applyProblems",
-        "ask", "askForBuild", "asked", "asksForPassed", "branchLedger", "branchState", "build", "buildInBackground", "cardNow", "cliText",
-        "closeFailures", "countFullRun", "currentHead", "dismissFailedRun", "dropCurrent", "dropScope", "earlierRuns", "endAfterResult",
-        "evidenceNow", "followElsewhere", "history", "isGeneratedProject", "keepWait", "keptMarks", "ledgerNow", "loadProblems", "markStale",
-        "openFailures", "openForm", "pickInForm", "printedText", "profileScheme", "pruneGone", "pruneHistory", "readChoices", "readElsewhere",
-        "readProblems", "readTask", "readWent", "readXcodeStart", "readsYaml", "recordEnding", "recordLedger", "recordRun", "runPhase",
-        "saveCard", "sessionRoot", "showEnding", "showEndingOf", "showVisibleProblems", "start", "storedHistory", "tidy", "writeFromForm",
-        "writeLedger", "xcrew",
+        "afterSetup", "agentDescription", "anotherRunGoing", "applyNewestProblems", "applyProblems", "ask", "asksForPassed", "branchLedger",
+        "branchState", "cardNow", "closeFailures", "countFullRun", "currentHead", "dismissFailedRun", "dropCurrent", "dropScope",
+        "earlierRuns", "endAfterResult", "evidenceNow", "followElsewhere", "history", "isGeneratedProject", "keepWait", "keptMarks",
+        "ledgerNow", "loadProblems", "markStale", "openFailures", "openForm", "pickInForm", "profileScheme", "pruneGone", "pruneHistory",
+        "reachOf", "readChoices", "readElsewhere", "readProblems", "readsYaml", "readTask", "readXcodeStart", "recordEnding",
+        "recordLedger", "recordRun", "runPhase", "saveCard", "sessionRoot", "showEnding", "showEndingOf", "storedHistory", "tidy",
+        "writeFromForm", "writeLedger",
     ]
 
     /// The directory's rule (`DirectoryRule`) read on snippets, so the test below holds the mod to what the rule says,
@@ -1943,17 +1942,21 @@ import XcrewTestSupport
     }
 
     /// The mod starts a process from one place, spawned to its end: `start`, which runs only the shim or the build the
-    /// shim names. `cli.ts` decides which and reads what comes back.
+    /// shim names. `$.process.spawn` is spelled only in the one-call closure a hook hands it, and `cli.ts` decides which
+    /// program and reads what comes back.
     @Test func theModStartsOnlyTheCLIFromOnePlace() throws {
-        let register = try #require(try Self.sources().first { $0.name == "register.ts" }).text
-        let sources = try Self.sources().map(\.text).joined()
+        let register = DirectoryRule.blanked(try #require(try Self.sources().first { $0.name == "register.ts" }).text)
+        let sources = try Self.sources().map { DirectoryRule.blanked($0.text) }.joined()
         #expect(sources.matches(of: /\$\.process\.run\(/).isEmpty, "a process run under the API's own time")
-        #expect(sources.matches(of: /\$\.process\.spawn\(/).count == 1)
+        let spawns = sources.matches(of: /\$\.process\.spawn\(/).count
+        #expect(spawns > 0)
+        #expect(register.matches(of: /spawn: request => \$\.process\.spawn\(request\),/).count == spawns)
         let start = try #require(register.firstMatch(of: /(?ms)^async function start\(.*?^}/)).output
-        #expect(start.contains("$.process.spawn("))
-        let programs = Set(register.matches(of: /start\(\$, ([^,]+),/).map { String($0.1) })
-        #expect(programs == ["shimPath($.plugin.root)", "binary"])
-        #expect(register.contains("const binary = await quietly(() => build($))"))
+        #expect(start.contains(" spawn({ argv: [program, ...args]"))
+        #expect(register.matches(of: /[^\w.$]spawn\(/).count == 1, "spawn called outside start")
+        let programs = Set(register.matches(of: /start\(\{ spawn, root \}, ([^,]+),/).map { String($0.1) })
+        #expect(programs == ["shimPath(root)", "binary"])
+        #expect(register.contains("const binary = await quietly(() => build({ spawn, root, now, getBuild, setBuild }))"))
     }
 
     @Test func onlyToolNamesAreMatchedByPattern() throws {
