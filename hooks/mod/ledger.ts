@@ -258,12 +258,12 @@ function count(tests: number): string {
 }
 
 /**
- * A failure message as the ledger and the evidence show it: its first line, cut short, pointing at the failure, which
- * the store keeps whole and the pane shows whole.
+ * A failure message as the ledger and the evidence show it: its first line, whole, as each entry is one line of a list;
+ * the store keeps the message whole and the pane shows it whole.
  */
 export function shownMessage(message: string): string {
   const line = message.split('\n')[0] ?? ''
-  return line.length > 100 ? `${line.slice(0, 99)}…` : line
+  return line.endsWith('\r') ? line.slice(0, -1) : line
 }
 
 /** The tool Claude reads the ledger through, behind ToolSearch as an MCP server's tool is, so it costs a session nothing until searched. */
