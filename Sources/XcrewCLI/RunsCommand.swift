@@ -9,7 +9,7 @@ struct RunsCommand: Command {
     let valuedOptions: Set<String> = ["since", "until"]
     let flags: Set<String> = ["overlapped"]
     let usage = [
-        "runs   (mod) the MobileBuildMCP runs going in the project's other worktrees, each with its tool and phase, as JSON",
+        "runs [--since MS]   (mod) the MobileBuildMCP runs going in the project's other worktrees, each with its tool and phase, as JSON; --since, the previous read, in milliseconds",
         "runs --overlapped --since MS --until MS   (mod) the other worktrees whose xcodebuild run went between those times, in milliseconds, as JSON",
     ]
 
@@ -22,7 +22,8 @@ struct RunsCommand: Command {
             invocation.print(String(decoding: try JSONEncoder.sorted.encode(names), as: UTF8.self))
             return 0
         }
-        let runs = await OtherRuns.going(project: invocation.context.project, machine: invocation.context.machine, since: nil)
+        let since = invocation.arguments["since"].flatMap(Double.init).map { Date(timeIntervalSince1970: $0 / 1000) }
+        let runs = await OtherRuns.going(project: invocation.context.project, machine: invocation.context.machine, since: since)
         invocation.print(String(decoding: try JSONEncoder.sorted.encode(runs), as: UTF8.self))
         return 0
     }

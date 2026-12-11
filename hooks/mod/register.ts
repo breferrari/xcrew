@@ -1421,6 +1421,8 @@ async function sessionRoot({ spawn, root, now, after, buildValue, problemsValue,
 
 /** Whether a timer reads the other worktrees' runs: set before any wait, so callers at once start one. */
 let followingElsewhere = false
+/** When the last read of the other worktrees' runs that the CLI answered was asked, while they're followed. */
+let elsewhereReadAt: number | undefined
 
 /**
  * The scheme each MobileBuildMCP profile builds with, for a call that names none, once the CLI has answered: the config's
@@ -1773,9 +1775,15 @@ async function agentDescription({ listAgents }: Pick<Reach, 'listAgents'>, agent
   return agentDescriptions.get(agentId)
 }
 
-/** Reads the other worktrees' runs into the line: what the CLI answers, or what it held, until that ages out. */
+/**
+ * Reads the other worktrees' runs into the line: what the CLI answers, or what it held, through one read it can't answer.
+ * Each read says when the last answered one was asked, for the CLI to count a log written since as a run going.
+ */
 async function readElsewhere({ spawn, root, now, after, buildValue, problemsValue, elsewhereValue, invalidate }: AnswerReach & Pick<Reach, 'elsewhereValue' | 'invalidate'>): Promise<void> {
-  const elsewhere = elsewhereOf(await answerInBackground({ spawn, root, now, after, buildValue, problemsValue }, ['runs']))
+  const asked = await quietly(() => now())
+  const since = elsewhereReadAt
+  const elsewhere = elsewhereOf(await answerInBackground({ spawn, root, now, after, buildValue, problemsValue }, ['runs', ...(since === undefined ? [] : ['--since', String(since)])]))
+  if (elsewhere !== undefined && asked !== undefined) elsewhereReadAt = asked
   const at = await quietly(() => now())
   if (at === undefined) return
   await quietly(() => updateValue(elsewhereValue, elsewhereState.initial, held => afterRead(held, elsewhere, at)))
@@ -1800,12 +1808,16 @@ async function followElsewhere({ spawn, root, now, after, buildValue, problemsVa
         if (shown || (run && !run.ended)) return
         timer?.cancel()
         followingElsewhere = false
+        elsewhereReadAt = undefined
       } finally {
         reading = false
       }
     }),
   )
-  if (!timer) followingElsewhere = false
+  if (!timer) {
+    followingElsewhere = false
+    elsewhereReadAt = undefined
+  }
 }
 
 /** The ledger of the branch checked out now, after the writes of a run that just ended, as `text` words it. */
