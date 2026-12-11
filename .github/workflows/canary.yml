@@ -115,12 +115,17 @@ jobs:
         run: |
           curl --fail --silent --show-error -o /dev/null https://sosumi.ai/mcp -X POST -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"xcrew-canary","version":"0"}}}'
       # Only for main, scheduled or dispatched there: a dispatch on a branch tests the canary itself.
+      # A scheduled run ends cancelled only when a step hung until GitHub's job limit: nobody cancels one by hand, and
+      # no concurrency group supersedes it (docs/findings.md, *Where the mod's API types come from*).
       - name: Open an issue when something broke
-        if: failure() && github.ref == 'refs/heads/main'
+        if: (failure() || (cancelled() && github.event_name == 'schedule')) && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
+          JOB_STATUS: ${{ job.status }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          body="The weekly canary failed against the newest upstream versions: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          if [ -s "$RUNNER_TEMP/reasons" ]; then body=$(printf '%s\n\n%s' "$body" "$(cat "$RUNNER_TEMP/reasons")"); fi
-          gh issue create --title "Canary failed $(date -u +%Y-%m-%d)" --label canary --body "$body" \
-            || gh issue create --title "Canary failed $(date -u +%Y-%m-%d)" --body "$body"
+          issue=$(scripts/canary-issue.sh "$JOB_STATUS" "$RUN" "$RUNNER_TEMP/reasons")
+          title="$(printf '%s\n' "$issue" | head -1) $(date -u +%Y-%m-%d)"
+          body=$(printf '%s\n' "$issue" | tail -n +2)
+          gh issue create --title "$title" --label canary --body "$body" \
+            || gh issue create --title "$title" --body "$body"

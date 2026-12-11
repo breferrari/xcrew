@@ -1223,11 +1223,18 @@ import XcrewTestSupport
         #expect(runs == [2, 3])
     }
 
-    /// The canary opens an issue only for a failed run on main, the schedule's or a dispatch there: a dispatch on a branch
-    /// tests the canary itself, and its failure is that branch's to fix.
-    @Test func theCanaryOpensAnIssueOnlyOnMain() throws {
-        let step = try #require(try text(".github/workflows/canary.yml").firstMatch(of: /- name: Open an issue when something broke\n\s+if: ([^\n]+)/)).1
-        #expect(step == "failure() && github.ref == 'refs/heads/main'")
+    /// The canary opens an issue only on main, the schedule's or a dispatch there: a dispatch on a branch tests the canary
+    /// itself, and its failure is that branch's to fix. It opens one for a failed run, and for a scheduled run that ended
+    /// cancelled: nobody cancels a scheduled run by hand, and the workflow has no concurrency group to supersede one, so it
+    /// hung until GitHub's job limit, which ends a job cancelled, not failed (docs/findings.md, *Where the mod's API types
+    /// come from*). The issue's words come from `scripts/canary-issue.sh`, told how the job ended.
+    @Test func theCanaryOpensAnIssueOnMainForAFailedOrHungRun() throws {
+        let canary = try text(".github/workflows/canary.yml")
+        let step = try #require(canary.firstMatch(of: /(?s)- name: Open an issue when something broke\n\s+if: ([^\n]+)\n(.*)/)).output
+        #expect(step.1 == "(failure() || (cancelled() && github.event_name == 'schedule')) && github.ref == 'refs/heads/main'")
+        #expect(step.2.contains("${{ job.status }}"), "the step doesn't say how the job ended")
+        #expect(step.2.contains("scripts/canary-issue.sh"))
+        #expect(!canary.contains("concurrency:"), "a concurrency group can cancel a scheduled run that didn't hang")
     }
 
     /// Only the weekly canary can tell a `stable` still settling after a release from one left behind, and only the
