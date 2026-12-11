@@ -18,8 +18,8 @@ struct CrashFrameTests {
         (0..<count).map { "runtime\($0)()" }
     }
 
-    /// The frames shown run down to the test's own, however deep it sits: the three crash captures had it fifth of 72
-    /// and 83 frames, and nothing sets a depth.
+    /// The frames shown run down to the test's own, however deep it sits: nothing sets a depth (docs/findings.md, *A
+    /// crash's frames, to the test's own*).
     @Test func theFramesRunDownToTheTestsOwnHoweverDeep() {
         let summary = ResultBundle.crashReport(log: Self.log([("AppTests.Suite.testPop()", "SuiteTests.swift", 12)], runtime: Self.runtime(14)), test: TestID(suite: "Suite", name: "testPop"))?.summary
         #expect(summary?.count == 16)
