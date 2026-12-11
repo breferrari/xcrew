@@ -12,7 +12,8 @@ import { isStale } from './timing'
 /** The saved card's format, which the CLI reads (`ProjectCard` in the Swift package). */
 export const CARD_VERSION = 1
 export type SavedCard = { version: number; folder: string; branch: string; updated: number; oldest: number; text?: string }
-/** A full run at least this long is worth a selection instead. */
+/** A full run at least this long is worth a selection instead: Claude Code moves an MCP call to the background at
+ * 120 s, so one this long leaves Claude's turn (docs/findings.md, *A call moved to the background*). */
 export const SLOW_FULL_RUN_MS = 2 * 60_000
 const SELECTIONS_SHOWN = 3
 /** The red line's names stop here, the rest counted with where they all are. */
