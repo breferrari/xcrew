@@ -5,7 +5,8 @@ public struct FailureImages: Sendable, Equatable {
     public let paths: [String]
     public let folder: String
 
-    /// Images listed for a test; the rest are counted, with their folder.
+    /// Images listed for a test; the rest are counted, with their folder. Three is one snapshot comparison whole, its
+    /// reference, failure and difference (docs/findings.md, *Three images listed*).
     static let mostShown = 3
 
     /// The images listed by path.
