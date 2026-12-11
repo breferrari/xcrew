@@ -48,6 +48,12 @@ import XcrewTestSupport
         #expect(affected.runAll == nil)
     }
 
+    /// The selection is said with the suite it's part of: every test target the project declares, three in this one.
+    @Test func aSelectionComesWithTheSuitesSize() {
+        #expect(AffectedTests.of(changed: ["Feature/Screen.swift"], in: project()).suite == 3)
+        #expect(AffectedTests.of(changed: ["App.xcodeproj/project.xcproj"], in: project()).suite == nil)
+    }
+
     /// A UI test bundle is said apart from the unit tests: a simulator and the app run it, not the unit tests' host alone.
     @Test func aUITestBundleIsSaidApart() {
         let project = project()

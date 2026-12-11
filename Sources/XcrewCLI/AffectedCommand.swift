@@ -15,6 +15,8 @@ struct AffectedCommand: Command {
         let changed: [String]
         let selections: [String]?
         let runAll: String?
+        /// How many test targets the project declares, the suite the selections are part of; absent when everything runs.
+        var suite: Int?
         /// The shared schemes that test only targets in `selections`; absent when there are none or `whole` is named.
         var schemes: [TestSchemes.Scheme]?
         /// The scheme that tests every selected target, when they're most of the suite.
@@ -34,7 +36,7 @@ struct AffectedCommand: Command {
         case let .success(change):
             let affected = AffectedTests.of(changed: change.files, in: project)
             let root = project.canonicalRoot + "/"
-            answer = Answer(base: change.base, changed: change.files.map { $0.hasPrefix(root) ? String($0.dropFirst(root.count)) : $0 }, selections: affected.selections, runAll: affected.runAll, schemes: affected.schemes, whole: affected.whole, nearest: affected.nearest, uiSelections: affected.uiSelections)
+            answer = Answer(base: change.base, changed: change.files.map { $0.hasPrefix(root) ? String($0.dropFirst(root.count)) : $0 }, selections: affected.selections, runAll: affected.runAll, suite: affected.suite, schemes: affected.schemes, whole: affected.whole, nearest: affected.nearest, uiSelections: affected.uiSelections)
         }
         invocation.print(String(decoding: try JSONEncoder.sorted.encode(answer), as: UTF8.self))
         return 0
