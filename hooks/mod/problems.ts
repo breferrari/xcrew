@@ -24,8 +24,8 @@ function asksForRestart(problem: Problem): boolean {
   return problem.id === RESTART_CHECK
 }
 
-/** A restart asked for stays until done. One for an earlier xcrew's rules comes after any failing check, and gives way to
- * a finished run's outcome, which those rules don't change. */
+/** A restart asked for stays until done. One for an earlier xcrew's rules comes after any failing check, and below a
+ * finished run's outcome, which those rules don't change. */
 function staysUntilDone(problem: Problem): boolean {
   return asksForRestart(problem) || problem.id === BRIEFING_CHECK
 }

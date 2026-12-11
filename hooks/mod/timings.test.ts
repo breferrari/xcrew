@@ -44,22 +44,28 @@ test('a call that started at once keeps nothing', async ($, on) => {
 })
 
 test('the twenty newest slow calls are kept, the newest listed first', async ($, on) => {
-  const releases: (() => void)[] = []
+  // Each call's read answers once the clock has moved its wait on, as the kit's late answer does.
+  let wait = 0
   const clock = mock.clock(on, { now: Date.UTC(2026, 10, 2, 10, 0) })
   mock.store(on)
   on('session.surfaces', () => ({ value: ['terminal'] }))
   on('ui.invalidate', () => ({ value: undefined }))
   on('ui.status', () => ({ value: undefined }))
   on('ui.toast', () => ({ value: undefined }))
-  stubCli(on, { project: async args => {
-    if (args.includes('--xcode')) await new Promise<void>(resolve => releases.push(resolve))
-    return { isGenerated: false }
-  } })
+  // A run going in another worktree keeps the band following it, so the plugin always has a wait of its own pending:
+  // without one, the kit's clock takes up to a second of real time to settle after each move (measured, 2.1.345).
+  stubCli(on, {
+    project: async args => {
+      if (args.includes('--xcode')) await clock.sleep(wait)
+      return { isGenerated: false }
+    },
+    runs: () => [{ worktree: 'feature', root: '/work/trees/feature', tool: 'test_sim', phase: 'testing' }],
+  })
   on('tool.call', () => ({ result: {}, text: 'done' }))
   for (let index = 0; index < 22; index++) {
+    wait = 1_000 + index * 100
     const call = callTool($, 'mcp__MobileBuildMCP__test_sim')
-    await clock.advance(1_000 + index * 100)
-    while (releases.length > 0) releases.shift()?.()
+    await clock.advance(wait)
     await call
   }
   const lines = (await timings($)).split('\n').filter(line => line.startsWith('- '))
