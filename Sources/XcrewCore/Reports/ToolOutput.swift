@@ -366,27 +366,29 @@ public struct ToolOutput: Sendable {
         if case let .mobileBuildMCPJSON(result) = shape { result.data?.tests?.selected ?? [] } else { [] }
     }
 
-    /// A MobileBuildMCP JSON test result with its passed test cases counted, when `bundle` names where every test is, and
-    /// its selection counted, given `unlisted`, the selected tests the bundle doesn't list; nil for anything else, or with
-    /// nothing to count.
-    func compactingTests(bundle: String?, unlisted: [String]?) -> String? {
+    /// A MobileBuildMCP JSON test result with its passed test cases counted, where `pointer`, its result bundle or its
+    /// build log, holds every test, and its selection counted against the result bundle's test list, which names each
+    /// selected test as the selection does: `unlisted` is the selected tests it doesn't list. Nil for anything else, or
+    /// with nothing to count.
+    func compactingTests(pointer: String?, unlisted: [String]?) -> String? {
         guard case let .mobileBuildMCPJSON(result) = shape, result.schema == MobileBuildMCPResult.testResultSchema else { return nil }
         return editingData { data in
-            let counted = bundle.map { Self.countingPassedTests(in: &data, bundle: $0) } ?? false
+            let counted = pointer.map { Self.countingPassedTests(in: &data, pointer: $0) } ?? false
             let selection = unlisted.map { Self.countingSelection(in: &data, unlisted: $0) } ?? false
             return counted || selection
         }
     }
 
     /// `testCases` without its passed entries, counted in `testCasesLeftOut`; the failed and skipped ones, and any of a
-    /// status MobileBuildMCP 2.7.1 doesn't write, stay. False with none passed.
-    static func countingPassedTests(in data: inout [String: Any], bundle: String) -> Bool {
+    /// status MobileBuildMCP doesn't write (docs/findings.md, *A call moved to the background*), stay. False with none
+    /// passed.
+    static func countingPassedTests(in data: inout [String: Any], pointer: String) -> Bool {
         guard let cases = data["testCases"] as? [[String: Any]] else { return false }
-        let staying = cases.filter { $0["status"] as? String != "passed" }
-        let passed = cases.count - staying.count
+        let kept = cases.filter { $0["status"] as? String != "passed" }
+        let passed = cases.count - kept.count
         guard passed > 0 else { return false }
-        data["testCases"] = staying.isEmpty ? nil : staying
-        data["testCasesLeftOut"] = "\(passed) passed \(passed == 1 ? "test" : "tests") left out; the counts above are complete, and every test is in \(bundle)"
+        data["testCases"] = kept.isEmpty ? nil : kept
+        data["testCasesLeftOut"] = "\(Self.tests(passed, "passed")) left out; the counts above are complete, and every test is in \(pointer)"
         return true
     }
 
@@ -394,11 +396,20 @@ public struct ToolOutput: Sendable {
     /// `selectedNotInBundle`. False with no selection.
     static func countingSelection(in data: inout [String: Any], unlisted: [String]) -> Bool {
         guard var tests = data["tests"] as? [String: Any], let selected = tests["selected"] as? [String], !selected.isEmpty else { return false }
-        let listed = unlisted.isEmpty ? "each one in the result bundle" : "the result bundle doesn't list the ones under selectedNotInBundle"
-        tests["selected"] = "\(selected.count) \(selected.count == 1 ? "test" : "tests") selected\(unlisted.isEmpty ? ", " : "; ")\(listed)"
-        tests["selectedNotInBundle"] = unlisted.isEmpty ? nil : unlisted
+        let count = Self.tests(selected.count) + " selected"
+        if unlisted.isEmpty {
+            tests["selected"] = count + ", each one in the result bundle"
+        } else {
+            tests["selected"] = count + "; the result bundle doesn't list the ones under selectedNotInBundle"
+            tests["selectedNotInBundle"] = unlisted
+        }
         data["tests"] = tests
         return true
+    }
+
+    /// `count` tests, `kind` before the noun: "1 passed test", "3 tests".
+    static func tests(_ count: Int, _ kind: String? = nil) -> String {
+        ([String(count)] + [kind].compactMap(\.self) + [count == 1 ? "test" : "tests"]).joined(separator: " ")
     }
 
     /// A failing test run's text without the passing tests it lists, which it counts instead.

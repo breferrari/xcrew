@@ -8,8 +8,8 @@ enum SelectedTests {
     /// The selectors in `selected` that name no test in `list`, in their order; nil when `list` isn't a test list.
     static func unlisted(_ selected: [String], in list: TestList) -> [String]? {
         guard list.isListing else { return nil }
-        let listed = names(in: list)
-        return selected.filter { !listed.contains(key($0.split(separator: "/").map(String.init))) }
+        let named = names(in: list)
+        return selected.filter { !named.contains(key($0.split(separator: "/").map(String.init))) }
     }
 
     /// Every selector that names a test in `list`: each test's target, alone and before each run of its suites and
