@@ -938,6 +938,28 @@ import XcrewTestSupport
         }
     }
 
+    /// The mod type-checks on every pull request, against the API types of one Claude Code version CI names exactly, so
+    /// a new release never turns a pull request red; the weekly canary type-checks it against the newest release, so
+    /// drift opens an issue and the fix is a new pin (docs/findings.md, *Where the mod's API types come from*).
+    @Test func theModTypeChecksAgainstAPinnedClaudeCodeAndTheCanaryAgainstTheNewest() throws {
+        let ci = try text(".github/workflows/ci.yml")
+        let plugin = try #require(ci.firstMatch(of: /(?s)\n  plugin:\n(.*?)(?=\n  [a-z-]+:\n|\z)/), "no plugin job").output.1
+        #expect(plugin.contains(/npm install --global @anthropic-ai\/claude-code@\d+\.\d+\.\d+\n/), "the plugin job installs no exact Claude Code version")
+        #expect(Self.inOrder(["npm install --global @anthropic-ai/claude-code@", "claude plugin test .", "scripts/api-types.sh", "scripts/typecheck.sh"], in: plugin), "the plugin job doesn't install, test, lay the types and type-check, in that order")
+        let canary = try text(".github/workflows/canary.yml")
+        #expect(Self.inOrder(["npm install --global @anthropic-ai/claude-code@latest", "scripts/api-types.sh", "scripts/typecheck.sh"], in: canary[...]), "the canary doesn't type-check against the newest Claude Code")
+    }
+
+    /// Whether each of `texts` is in `text`, each after the one before it.
+    static func inOrder(_ texts: [String], in text: Substring) -> Bool {
+        var rest = text[...]
+        for each in texts {
+            guard let found = rest.range(of: each) else { return false }
+            rest = rest[found.upperBound...]
+        }
+        return true
+    }
+
     /// Every job that builds Swift says which toolchain it used, so a failure on CI names the compiler that said no.
     @Test func everySwiftJobLogsItsToolchain() throws {
         for workflow in [".github/workflows/ci.yml", ".github/workflows/canary.yml"] {

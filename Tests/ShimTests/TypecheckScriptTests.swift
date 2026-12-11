@@ -5,7 +5,7 @@ import Testing
 @Suite struct TypecheckScriptTests {
     let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
-    @Test func withoutTypesItNamesTheInteractiveSession() async throws {
+    @Test func withoutTypesItNamesTheScriptThatLaysThem() async throws {
         let script = FileManager.default.temporaryDirectory.appending(path: "xcrew-typecheck-\(UUID().uuidString)/scripts/typecheck.sh")
         try FileManager.default.createDirectory(at: script.deletingLastPathComponent(), withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: repository.appending(path: "scripts/typecheck.sh"), to: script)
@@ -17,6 +17,6 @@ import Testing
         process.standardError = errors
         try await ShimTests.runToEnd(process)
         #expect(process.terminationStatus == 1)
-        #expect(String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self) == "typecheck: no API types yet. Run 'claude --plugin-dir .' here once, interactively (claude -p doesn't write them), then rerun.\n")
+        #expect(String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self) == "typecheck: no API types yet. Run scripts/api-types.sh, which lays them without a login, then rerun.\n")
     }
 }

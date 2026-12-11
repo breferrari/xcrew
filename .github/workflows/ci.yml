@@ -152,10 +152,16 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: lts/*
+      # One Claude Code version, so a new release never turns a pull request red: the canary type-checks against the
+      # newest, and a red canary is the cue to move this pin.
       - name: Install Claude Code
-        run: npm install --global @anthropic-ai/claude-code
+        run: npm install --global @anthropic-ai/claude-code@2.1.341
       - name: Test the mod
         run: claude plugin test .
+      - name: Type-check the mod against that version's API types
+        run: |
+          scripts/api-types.sh
+          scripts/typecheck.sh
 
   # Every channel xcrew ships through, one step each: what its installer or listing reads still holds. A new channel is
   # one more step and one more case in the script.

@@ -25,10 +25,11 @@ claude plugin test .      # the mod's tests, against Claude Code's own engine
 scripts/distribution.sh marketplace listing techpack   # every channel xcrew ships through
 mcs pack validate .       # when the mcs CLI is installed
 claude --plugin-dir .     # try your checkout in a real session
-scripts/typecheck.sh      # the mod's types; needs that session once
+scripts/api-types.sh      # lays the API types the typecheck reads, without a login
+scripts/typecheck.sh      # the mod's types
 ```
 
-`scripts/typecheck.sh` runs the TypeScript compiler at the version it pins, which `npx` fetches from npm on its first run. It needs the API types an interactive session writes into `.claude-plugin/types/` (`claude -p` doesn't): start `claude --plugin-dir .` once, wait for the prompt, then quit.
+`scripts/typecheck.sh` runs the TypeScript compiler at the version it pins, which `npx` fetches from npm on its first run. It reads the API types Claude Code writes into `.claude-plugin/types/` when an interactive session loads the mod. `scripts/api-types.sh` lays them from the `claude` on your `PATH`, without a login and without touching your own config, by starting `claude --plugin-dir .` under a pseudo-terminal and stopping it once they're written. CI runs both on every pull request against the Claude Code version `ci.yml` pins, and the weekly canary against the newest.
 
 ## How changes are made
 

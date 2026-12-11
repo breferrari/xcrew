@@ -12,7 +12,7 @@ Title: one clause, imperative, no "because". Start it with its kind: fix: for a 
 
 - [ ] `swift test` passes
 - [ ] `claude plugin test .` passes (if the mod changed)
-- [ ] `scripts/typecheck.sh` is clean (if the mod changed)
+- [ ] `scripts/typecheck.sh` is clean (if the mod changed; CI runs it too)
 
 ## Release note
 
