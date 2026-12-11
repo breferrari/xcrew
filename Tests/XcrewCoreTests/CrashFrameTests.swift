@@ -11,6 +11,30 @@ struct CrashFrameTests {
         return #"{"app_name":"xctest"}\#n{"faultingThread":0,"exception":{"type":"EXC_BREAKPOINT","signal":"SIGTRAP"},"usedImages":[{"name":"libswiftCore.dylib"},{"name":"AppTests"}],"threads":[{"frames":[{"imageIndex":0,"symbol":"_assertionFailure(_:_:file:line:flags:)"},\#(listed)]}]}"#
     }
 
+    /// A crash log whose crashed thread holds `runtime` frames with no source file, in the Swift runtime, then `own`.
+    static func log(runtime: Int, own: (symbol: String, file: String, line: Int)?) -> String {
+        let frames = (0..<runtime).map { #"{"imageIndex":0,"symbol":"runtime\#($0)()"}"# }
+            + (own.map { [#"{"imageIndex":1,"symbol":"\#($0.symbol)","sourceFile":"/work/App/Tests/\#($0.file)","sourceLine":\#($0.line)}"#] } ?? [])
+        return #"{"app_name":"xctest"}\#n{"faultingThread":0,"exception":{"type":"EXC_BREAKPOINT","signal":"SIGTRAP"},"usedImages":[{"name":"libswiftCore.dylib"},{"name":"AppTests"}],"threads":[{"frames":[\#(frames.joined(separator: ","))]}]}"#
+    }
+
+    /// The frames shown run down to the test's own, however deep it sits: the three crash captures had it fifth of 72
+    /// and 83 frames, and nothing sets a depth.
+    @Test func theFramesRunDownToTheTestsOwnHoweverDeep() {
+        let summary = ResultBundle.crashReport(log: Self.log(runtime: 14, own: ("AppTests.Suite.testPop()", "SuiteTests.swift", 12)), test: TestID(suite: "Suite", name: "testPop"))?.summary
+        #expect(summary?.count == 16)
+        #expect(summary?.first == "crashed: EXC_BREAKPOINT (SIGTRAP)")
+        #expect(summary?[1] == "libswiftCore.dylib  runtime0()")
+        #expect(summary?.last == "AppTests  AppTests.Suite.testPop()")
+    }
+
+    /// With no frame of the project's own, the whole crashed thread is shown: none of it is the test's to stop at.
+    @Test func withNoOwnFrameTheWholeThreadIsShown() {
+        let summary = ResultBundle.crashReport(log: Self.log(runtime: 8, own: nil))?.summary
+        #expect(summary?.count == 9)
+        #expect(summary?.last == "libswiftCore.dylib  runtime7()")
+    }
+
     /// A suite whose name ends as the test's suite's does is another suite: its frame isn't the test's.
     @Test func aFrameInAnotherSuiteEndingTheSameIsntTheTests() {
         let log = Self.log([("AppTests.NotInner.test()", "NotInnerTests.swift", 7), ("AppTests.Inner.test()", "InnerTests.swift", 20)])
