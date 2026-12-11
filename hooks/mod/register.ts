@@ -259,14 +259,6 @@ export const register: Register = on => {
   on('tool.call', { tool: MCP_TOOL }, async ($, e, next) => {
     const parsed = parseTool(e.tool)
     if (parsed?.server !== 'MobileBuildMCP' || !buildsProject(parsed)) return next(e)
-    let isFirst = false
-    await quietly(() => updateValue(reach.setupValue, setupState.initial, looked => ((isFirst = !looked), true)))
-    if (!isFirst) return next(e)
-    const result = await next(e)
-    if (result.deny !== undefined) {
-      await quietly(() => updateValue(reach.setupValue, setupState.initial, () => false))
-      return result
-    }
     const reach = {
       spawn: request => $.process.spawn(request),
       root: $.plugin.root,
@@ -276,6 +268,14 @@ export const register: Register = on => {
       problemsValue: { get: () => $.state.get(PROBLEMS), set: (value, options) => $.state.set(PROBLEMS, value, options) },
       setupValue: { get: () => $.state.get(SETUP), set: (value, options) => $.state.set(SETUP, value, options) },
     } satisfies Partial<Reach>
+    let isFirst = false
+    await quietly(() => updateValue(reach.setupValue, setupState.initial, looked => ((isFirst = !looked), true)))
+    if (!isFirst) return next(e)
+    const result = await next(e)
+    if (result.deny !== undefined) {
+      await quietly(() => updateValue(reach.setupValue, setupState.initial, () => false))
+      return result
+    }
     const offer = setupOfferOf(await answer(reach, ['project', '--profiles']))
     return offer === undefined ? result : withContext(result, offer)
   }).catch(async ($, e, next) => next(e))

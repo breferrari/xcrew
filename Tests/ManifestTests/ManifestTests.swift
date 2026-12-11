@@ -1957,6 +1957,19 @@ import XcrewTestSupport
     }
 
     /// A hook's pair for a value reaches that value and no other: `xValue`'s `get` and `set` both name the const `X`
+    /// A hook declares the capabilities it writes out before it reaches any: a closure that names `reach` above its
+    /// `const reach` compiles, and throws when it runs, which `quietly` would swallow.
+    @Test func eachHookDeclaresItsReachBeforeUsingIt() throws {
+        let register = DirectoryRule.blanked(try #require(try Self.sources().first { $0.name == "register.ts" }).text)
+        let hooks = register.components(separatedBy: "\n  on(").dropFirst()
+        #expect(hooks.count > 10)
+        for hook in hooks {
+            guard let declared = hook.firstRange(of: /const reach = \{/) else { continue }
+            let early = hook[..<declared.lowerBound].matches(of: /(?:^|[^\w$.])reach(?!\w)/)
+            #expect(early.isEmpty, "a hook names reach before declaring it: \(hook.prefix(80))")
+        }
+    }
+
     /// refers to, `wroteConfigValue` `WROTE_CONFIG`. A member's pair spells its address whole, with the key its const names.
     @Test func eachStatePairReachesItsOwnValue() throws {
         let register = try #require(try Self.sources().first { $0.name == "register.ts" }).text
