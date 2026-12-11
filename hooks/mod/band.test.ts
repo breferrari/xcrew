@@ -505,6 +505,9 @@ test('a finished run is kept with the conversation, and a run still going is not
   expect(going.length).toBeGreaterThan(0)
   expect(going.every(write => write.lasts === undefined)).toBe(true)
   expect(ended.at(-1)?.lasts).toBe('transcript')
+  // Once its time is up the run is cleared by a write that doesn't keep it, so a later resume brings nothing back.
+  await clock.advance(31 * 60_000)
+  expect(writes.at(-1)).toEqual({ value: null })
 })
 
 /**
