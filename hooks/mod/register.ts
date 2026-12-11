@@ -102,11 +102,8 @@ type Reach = {
   getFailures: GetState<FailureList | null>
   setFailures: SetState<FailureList | null>
   /** `$.state.get` and `$.state.set` of one result row's outcome, by its `requestId`. */
-  getRow: (id: string) => ReturnType<GetState<ResultRow | null>>
-  setRow: (id: string, ...rest: Parameters<SetState<ResultRow | null>>) => ReturnType<SetState<ResultRow | null>>
-  /** `$.state.get` and `$.state.set` of `setupState`. */
-  getSetup: GetState<boolean>
-  setSetup: SetState<boolean>
+  getRow: (id: string) => Promise<{ value: ResultRow | null | undefined; version: number }>
+  setRow: (id: string, value: ResultRow | null, options: { ifVersion: number }) => Promise<{ isSet: boolean }>
   /** `$.state.get` and `$.state.set` of `staleState`. */
   getStale: GetState<StaleProject | null>
   setStale: SetState<StaleProject | null>
@@ -140,6 +137,9 @@ type Reach = {
 
 /** What a read of the CLI reaches that says its failure on the band. */
 type AnswerReach = Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'getBuild' | 'setBuild' | 'getProblems' | 'setProblems'>
+
+/** What a run's ending reaches: its row, its records, the band and its notices. */
+type EndingReach = AnswerReach & Pick<Reach, 'getStored' | 'setStored' | 'storedKeys' | 'dropStored' | 'cwd' | 'getRun' | 'setRun' | 'getLoop' | 'setLoop' | 'getFailures' | 'setFailures' | 'getRow' | 'setRow' | 'notify' | 'toast' | 'closePane'>
 
 /** What a run of the CLI reaches without the band: the run and the build it runs. */
 type RunReach = Pick<Reach, 'spawn' | 'root' | 'now' | 'getBuild' | 'setBuild'>
@@ -183,7 +183,7 @@ export const register: Register = on => {
     const parsed = parseTool(e.tool)
     const target = parsed && (forwardedTool(parsed, e as unknown as Record<string, unknown>) ?? parsed)
     if (target?.tool !== 'XcodeWrite' || !(await isGeneratedProject(reach))) return next(e)
-    const decision = decided(XCODE_WRITE_QUESTION, await ask(reach, XCODE_WRITE_QUESTION))
+    const decision = decided(XCODE_WRITE_QUESTION, await askUser(reach, XCODE_WRITE_QUESTION))
     return decision.allows ? next(e) : { deny: xcodeWriteRefusal(decision.said) }
   }).catch(async ($, e, next) => next(e))
   on('tool.describe', { tool: PROJECT_REWRITER }, async ($, e, next) => {
@@ -314,7 +314,7 @@ export const register: Register = on => {
       if (generated) {
         const shown = generatedPart(path)
         const question = editQuestion(shown, generated)
-        const decision = decided(question, await ask(reach, question))
+        const decision = decided(question, await askUser(reach, question))
         if (!decision.allows) return { deny: editRefusal(shown, generated, decision.said) }
       }
     }
@@ -928,7 +928,7 @@ type Backgrounded = Ending & { repeated: boolean; launches: boolean; log?: strin
  * notification for a long run, and its time in the history (`endAfterResult`); the loop note, when a full run crossed
  * the budget.
  */
-async function recordEnding({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, setStored, storedKeys, dropStored, cwd, getRun, setRun, getLoop, setLoop, getFailures, setFailures, getRow, setRow, notify, toast, closePane }: AnswerReach & Pick<Reach, 'getStored' | 'setStored' | 'storedKeys' | 'dropStored' | 'cwd' | 'getRun' | 'setRun' | 'getLoop' | 'setLoop' | 'getFailures' | 'setFailures' | 'getRow' | 'setRow' | 'notify' | 'toast' | 'closePane'>, run: Ending, outcome: Report, isRead: boolean, ended: number, elapsed: number): Promise<string | undefined> {
+async function recordEnding({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, setStored, storedKeys, dropStored, cwd, getRun, setRun, getLoop, setLoop, getFailures, setFailures, getRow, setRow, notify, toast, closePane }: EndingReach, run: Ending, outcome: Report, isRead: boolean, ended: number, elapsed: number): Promise<string | undefined> {
   const { tool, scope, key, kind, earlier } = run
   const show = async (overlapped: boolean) => {
     const ending = endingOf(outcome, ended, elapsed, overlapped ? [] : earlier)
@@ -994,7 +994,7 @@ const durationWrites = new Map<string, Promise<void>>()
  * Reads a backgrounded call's notification for its result, or the run's log when that has none to read, and records
  * how the run ended, from the call to the notification. Nothing, when neither says.
  */
-async function readTask({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, setStored, storedKeys, dropStored, cwd, getRun, setRun, getLoop, setLoop, getFailures, setFailures, getRow, setRow, notify, toast, closePane }: AnswerReach & Pick<Reach, 'getStored' | 'setStored' | 'storedKeys' | 'dropStored' | 'cwd' | 'getRun' | 'setRun' | 'getLoop' | 'setLoop' | 'getFailures' | 'setFailures' | 'getRow' | 'setRow' | 'notify' | 'toast' | 'closePane'>, call: Backgrounded, text: string): Promise<{ result?: string; notes: string[] } | undefined> {
+async function readTask({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, setStored, storedKeys, dropStored, cwd, getRun, setRun, getLoop, setLoop, getFailures, setFailures, getRow, setRow, notify, toast, closePane }: EndingReach, call: Backgrounded, text: string): Promise<{ result?: string; notes: string[] } | undefined> {
   // A log the call never saw, as one that appeared only after the call moved, the CLI finds from the tool and its start;
   // the Xcode MCP writes none.
   const finds = call.log === undefined && call.server === 'MobileBuildMCP'
@@ -1057,7 +1057,7 @@ function markStale({ getStale, setStale }: Pick<Reach, 'getStale' | 'setStale'>,
 }
 
 /** The person's answer to `question`, or nothing when there's nobody to ask: a run without a person, or a dismissed dialog. */
-function ask({ ask }: Pick<Reach, 'ask'>, question: Question): Promise<string | undefined> {
+function askUser({ ask }: Pick<Reach, 'ask'>, question: Question): Promise<string | undefined> {
   return quietly(() => ask(question.question, { options: [...question.options], header: question.header }))
 }
 
@@ -1268,7 +1268,7 @@ async function printedText({ spawn, root, now, getBuild, setBuild }: RunReach, a
 }
 
 /** Opens the setup form and reads its choices behind it; where nothing draws pickers, names the skill. */
-async function openForm({ spawn, root, now, getBuild, setBuild, getForm, setForm, openPane, surfaces }: Pick<Reach, 'spawn' | 'root' | 'now' | 'getBuild' | 'setBuild' | 'getForm' | 'setForm' | 'openPane' | 'surfaces'>): Promise<string> {
+async function openForm({ spawn, root, now, getBuild, setBuild, getForm, setForm, openPane, surfaces }: RunReach & Pick<Reach, 'getForm' | 'setForm' | 'openPane' | 'surfaces'>): Promise<string> {
   if (!drawsForm((await quietly(() => surfaces())) ?? [])) return NO_FORM
   await updateValue(getForm, setForm, formState.initial, () => ({ choices: null, picks: {} }))
   const opened = await openPane({ id: SETUP_PANE, title: 'xcrew setup' })
@@ -1279,13 +1279,13 @@ async function openForm({ spawn, root, now, getBuild, setBuild, getForm, setForm
 }
 
 /** Reads what setup offers, for `container` when the person picked one, and starts the picks from it. */
-async function readChoices({ spawn, root, now, getBuild, setBuild, getForm, setForm }: Pick<Reach, 'spawn' | 'root' | 'now' | 'getBuild' | 'setBuild' | 'getForm' | 'setForm'>, container?: string, written?: string[]): Promise<void> {
+async function readChoices({ spawn, root, now, getBuild, setBuild, getForm, setForm }: RunReach & Pick<Reach, 'getForm' | 'setForm'>, container?: string, written?: string[]): Promise<void> {
   // The form says it when there's no answer.
   const read = await asked({ spawn, root, now, getBuild, setBuild }, ['setup', '--choices', ...(container ? ['--container', container] : [])])
   await updateValue(getForm, setForm, formState.initial, form => formWithChoices(form, 'answer' in read ? read.answer : undefined, 'failed' in read ? read.failed : undefined, container, written))
 }
 
-async function pickInForm({ spawn, root, now, getBuild, setBuild, getForm, setForm }: Pick<Reach, 'spawn' | 'root' | 'now' | 'getBuild' | 'setBuild' | 'getForm' | 'setForm'>, key: string, value: string): Promise<void> {
+async function pickInForm({ spawn, root, now, getBuild, setBuild, getForm, setForm }: RunReach & Pick<Reach, 'getForm' | 'setForm'>, key: string, value: string): Promise<void> {
   if (key === 'container') {
     await updateValue(getForm, setForm, formState.initial, form => ({ choices: null, picks: { ...(form?.picks ?? {}), container: value } }))
     return readChoices({ spawn, root, now, getBuild, setBuild, getForm, setForm }, value)
