@@ -195,6 +195,19 @@ import XcrewTestSupport
             """)
     }
 
+    /// Tests red in one scope and green in different ones share no group: each line names its own two.
+    @Test func testsGreenInDifferentScopesStayApart() async throws {
+        let selection = "test_sim · App › AppTests/CartTests"
+        let text = try #require(await Self.pack(try Self.input([Self.entry("CartTests/test1", redIn: selection, greenIn: selection), Self.entry("CartTests/test2", redIn: selection)])))
+        #expect(text.block == """
+            ## Evidence
+
+            Tests this branch took from red to green:
+            - `CartTests/test1`: failed in `\(selection)` ("failed"), then passed in `\(selection)`. \(Self.unknown)
+            - `CartTests/test2`: failed in `\(selection)` ("failed"), then passed in `test_sim · App`. \(Self.unknown)
+            """)
+    }
+
     /// Groups keep the order of their first tests, a test alone in its scopes keeps its line, a flaky test's clause
     /// stays with it, and a message with a backtick is quoted as it is.
     @Test func interleavedGroupsKeepTheirFirstTestsOrder() async throws {
