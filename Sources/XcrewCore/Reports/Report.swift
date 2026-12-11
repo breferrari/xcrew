@@ -228,24 +228,23 @@ public struct Report: Sendable, Equatable {
     /// A finished run told from its MobileBuildMCP log, for a task whose result couldn't be read: the log's last verdict,
     /// and for a test run each failing test from the result bundle the log names, with each repeated test's runs when
     /// `repeated`. Without a bundle `xcresulttool` reads, the verdict alone, said to be so. Without a verdict, a log that
-    /// xcodebuild ended with its own error failed with that error; any other, no outcome. A test run's targets Xcode
-    /// refused as outside the log's scheme get the note naming a scheme of `project` that tests them.
+    /// xcodebuild ended with its own error failed with that error, and, when that error refuses a test run's targets as
+    /// outside the log's scheme, the note naming a scheme of `project` that tests them; any other, no outcome.
     public static func make(kind: Kind, log: String, machine: Machine, repeated: Bool = false, listsPassed: Bool = false, project: Project? = nil) async -> Report {
-        // Xcode refused the run's filter, as the same run's text says.
-        let refused = kind == .test ? OutsideScheme.targets(in: log) : []
-        let notes = project.flatMap { refused.isEmpty ? nil : [OutsideScheme.note(targets: refused, scheme: RunLog.scheme(in: log), in: $0)] } ?? []
         guard let ok = RunLog.outcome(of: log, kind: kind) else {
             guard let error = RunLog.lastError(in: log) else { return unread }
+            let refused = kind == .test ? OutsideScheme.targets(in: error) : []
+            let notes = if let project, !refused.isEmpty { [OutsideScheme.note(targets: refused, scheme: RunLog.scheme(in: log), in: project)] } else { [String]() }
             return Report(ok: false, failures: [ToolOutput.Failure(error: error)], notes: notes, reading: .verdictOnly)
         }
         let path = kind == .test ? RunLog.resultBundle(in: log) : nil
         if let path {
             let listing = TestList(await ResultBundle(path: path, runner: machine.runner).tests())
             if let failed = ResultBundle.failedTests(listing: listing) {
-                return Report(ok: ok, failures: ok ? [] : failed, notes: notes, repeated: repeated ? ResultBundle.repetitions(listing: listing) : nil, passed: listsPassed ? ResultBundle.passed(listing: listing) : nil, reading: .result, bundle: path)
+                return Report(ok: ok, failures: ok ? [] : failed, notes: [], repeated: repeated ? ResultBundle.repetitions(listing: listing) : nil, passed: listsPassed ? ResultBundle.passed(listing: listing) : nil, reading: .result, bundle: path)
             }
         }
-        return Report(ok: ok, failures: [], notes: notes, reading: .verdictOnly, bundle: path)
+        return Report(ok: ok, failures: [], notes: [], reading: .verdictOnly, bundle: path)
     }
 
     /// A call moved to the background, from its task's notification: the server's text, of a task that completed or
