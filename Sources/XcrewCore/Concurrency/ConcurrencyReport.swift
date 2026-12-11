@@ -35,7 +35,7 @@ public struct ConcurrencyReport: Sendable, Equatable, Codable {
     public var groupsFromDocs: Bool?
     /// Why the branch's changed lines couldn't be read; absent when they could, or weren't asked for.
     public var changeUnread: String?
-    /// The Xcode the log names, whose docs said which groups are about concurrency.
+    /// The Xcode the log names, whose docs say which groups are about concurrency when a diagnostic carries a group.
     public var xcode: String?
     /// Why the project couldn't be read, so modules come from the log's task headers alone.
     public var projectUnread: String?
@@ -51,7 +51,8 @@ public struct ConcurrencyReport: Sendable, Equatable, Codable {
     public static let noModule = "not in a project"
 
     /// The log's report, its groups from the docs of the Xcode it names, else the one builds use on `machine`, looked up
-    /// only then. `readsChanges` false leaves git alone: the note after a build gives no changed-line count.
+    /// only then, and either only when a diagnostic in the log carries a group. `readsChanges` false leaves git alone:
+    /// the note after a build gives no changed-line count.
     public static func read(log: URL, project: Project, machine: Machine, onlyChanged: Bool = false, readsChanges: Bool = true) async throws -> ConcurrencyReport {
         try await read(log: log, project: project, groups: { named in
             let xcode = if let named { machine.onThisMachine(named) } else { await Xcodes.selected(on: machine).map { URL(fileURLWithPath: $0.path) } }

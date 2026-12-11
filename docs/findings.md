@@ -550,6 +550,7 @@ At a session's start the mod drops the times, counts and ledgers of a folder tha
   - Seen in the test bed's `concurrency` capture (v0.8.7, Xcode 27.2, MobileBuildMCP 2.7.1), in xcodebuild's log, MobileBuildMCP's result and the log it names.
 - **Which groups are concurrency's: the docs of the Xcode that built it.**
   - The log names that Xcode, in the first path into its `Contents/Developer` folder. It may not be the selected Xcode, which is the fallback.
+  - The docs are read only when a diagnostic in the log carries a group: with none, no group is decided, and `xcrew concurrency` says nothing of where groups come from.
   - The default toolchain ships one doc per group, at `usr/share/doc/swift/diagnostics/<name>.md`.
     - Xcode 27.2 heads each `# <title> (<Group>)`. It has 76 docs, no `region-isolation-*` ones, and index pages whose heading names no group.
     - Swift 6.2, which Xcode 26 ships, heads each with its title alone (swiftlang/swift at `swift-6.2-RELEASE`, read October 31, 2026). The file's name, in PascalCase, gives the group. For every concurrency doc there that's the group's real name: `sendable-closure-captures` is `SendableClosureCaptures`.
@@ -578,7 +579,7 @@ At a session's start the mod drops the times, counts and ledgers of a folder tha
 - **Changed lines:** the lines *Warnings in changed lines* reads. `--changed` keeps only those.
 - **The note after a build.**
   - After a MobileBuildMCP build or test whose log holds any concurrency diagnostic, Claude reads one note: how many, in how many modules, and that `xcrew concurrency` lists them. Nothing more, so the note runs no git.
-  - MobileBuildMCP's result lists each diagnostic once (MobileBuildMCP 2.7.1, the test bed's `concurrency` capture, v0.8.7, October 31, 2026; pinned by `eachDiagnosticOnceIsMobileBuildMCPsList`). So a result listing no warning or error can't hold one, and its log isn't read. Xcode's group docs are read only when a diagnostic in the log carries a group: with none, no group is decided, and `xcrew concurrency` says nothing of where groups come from. No count is set for the note: until December 11, 2026 it came at 10, a number nothing measured. A passing run that answers in JSON names its log in `artifacts.buildLogPath`.
+  - MobileBuildMCP's result lists each diagnostic once (MobileBuildMCP 2.7.1, the test bed's `concurrency` capture, v0.8.7, October 31, 2026; pinned by `eachDiagnosticOnceIsMobileBuildMCPsList`). So a result listing no warning or error can't hold one, and its log isn't read. No count is set for the note: until December 11, 2026 it came at 10, a number nothing measured. A passing run that answers in JSON names its log in `artifacts.buildLogPath`.
   - The mod gives the note once per scheme a session, a build and a test run of one scheme being one. It's given again only when the count is at least `CONCURRENCY_RISE` (a quarter) above the highest it has given for that scheme (`hooks/mod/concurrency.ts`). A build that compiled only some files logs fewer, which is the log's doing, not the code's: a drop never gives it again, and doesn't lower the high mark. So 40, 12, 40, 50 gives it at 40 and at 50.
   - The Xcode MCP names no log, so it has no note.
 
