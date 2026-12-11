@@ -1689,6 +1689,44 @@ import XcrewTestSupport
         for path in plugin.subtracting(pack) { #expect(isIgnored(path), "\(path)") }
     }
 
+    /// The plugin directory refuses a plugin with files in its `bin/` folder, so the launcher lives in `libexec/` and is
+    /// run by its path (docs/findings.md, *The launcher's folder*).
+    @Test func nothingShipsInBin() {
+        #expect(!FileManager.default.fileExists(atPath: Self.repository.appending(path: "bin").path))
+        #expect(FileManager.default.isExecutableFile(atPath: Self.repository.appending(path: "libexec/xcrew").path))
+    }
+
+    /// A note names the CLI by its full path from `CLAUDE_PLUGIN_ROOT` or `XCREW_ROOT`, and by its bare name, which no
+    /// `PATH` has, only without either: every way the plugin starts the CLI sets one.
+    @Test func everyWayThePluginStartsTheCLISetsItsRoot() throws {
+        // Claude Code sets CLAUDE_PLUGIN_ROOT for a plugin hook, and each of the plugin's hooks starts the launcher.
+        let hooks = try text("hooks/hooks.json").matches(of: /"command": "([^"\\]*(?:\\.[^"\\]*)*)"/).map { String($0.1) }
+        #expect(!hooks.isEmpty)
+        for command in hooks { #expect(command.hasPrefix(#"\"${CLAUDE_PLUGIN_ROOT}/libexec/xcrew\" "#), "\(command)") }
+        // The launcher hands the built CLI its root, on each of its ways to start it.
+        let shim = try text("libexec/xcrew")
+        let starts = shim.matches(of: /exec "\$binary"/).count
+        #expect(starts > 0 && shim.matches(of: /XCREW_ROOT=\$root exec "\$binary"/).count == starts)
+        // The mod starts the built CLI, or the launcher, in one place, with its root.
+        let mod = try FileManager.default.contentsOfDirectory(atPath: Self.repository.appending(path: "hooks/mod").path).filter { $0.hasSuffix(".ts") && !$0.hasSuffix(".test.ts") }
+        let spawns = try mod.flatMap { try text("hooks/mod/\($0)").matches(of: /spawn\(\{[^\n]*/).map { String($0.0) } }
+        #expect(!spawns.isEmpty)
+        for spawn in spawns { #expect(spawn.contains("env: { XCREW_ROOT: root }"), "\(spawn)") }
+        // A skill runs the launcher by the path Claude Code fills in; the launcher sets the root itself.
+        for skill in ["skills/setup/SKILL.md", "skills/reference/SKILL.md"] {
+            #expect(try text(skill).contains("`\(Self.launcher) "), "\(skill)")
+        }
+    }
+
+    /// Claude's Bash tool has no plugin folder on its `PATH`, so what Claude reads never names a bare `xcrew <command>`.
+    @Test func whatClaudeReadsNamesNoBareCLI() throws {
+        let commands = Set(CLI.commands.map(\.name))
+        for file in ["skills/setup/SKILL.md", "skills/reference/SKILL.md", "context/routing.md"] {
+            let bare = try text(file).matches(of: /`xcrew ([a-z-]+)/).map { String($0.1) }.filter(commands.contains)
+            #expect(bare.isEmpty, "\(file) names `xcrew \(bare.joined(separator: ", "))`")
+        }
+    }
+
     /// The branch the marketplace installs, which releases move.
     func installedBranch() throws -> String {
         let plugins = try #require(try json(".claude-plugin/marketplace.json")["plugins"] as? [[String: Any]])
