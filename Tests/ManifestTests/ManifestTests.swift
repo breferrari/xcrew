@@ -1730,6 +1730,18 @@ import XcrewTestSupport
             let bare = try text(file).matches(of: /`xcrew ([a-z-]+)/).map { String($0.1) }.filter(commands.contains)
             #expect(bare.isEmpty, "\(file) names `xcrew \(bare.joined(separator: ", "))`")
         }
+        // The CLI's notes and the mod's answers: code in a string, outside comments.
+        let sources = ["Sources", "hooks/mod"].flatMap { folder in
+            (FileManager.default.enumerator(atPath: Self.repository.appending(path: folder).path)?.allObjects as? [String] ?? [])
+                .filter { ($0.hasSuffix(".swift") || $0.hasSuffix(".ts")) && !$0.hasSuffix(".test.ts") }.map { "\(folder)/\($0)" }
+        }
+        #expect(sources.count > 10)
+        for file in sources {
+            for line in try text(file).split(separator: "\n") where !["/", "*"].contains(where: line.trimmingCharacters(in: .whitespaces).hasPrefix) {
+                let bare = line.matches(of: try Regex(#"["'][^"']*`xcrew ([a-z-]+)"#)).compactMap { $0.output[1].substring.map(String.init) }.filter(commands.contains)
+                #expect(bare.isEmpty, "\(file): \(line)")
+            }
+        }
     }
 
     /// The branch the marketplace installs, which releases move.
