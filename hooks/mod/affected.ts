@@ -43,9 +43,9 @@ function group(targets: readonly string[]): string {
 }
 
 /**
- * The schemes the CLI chose: past half the suite, the one that tests all of it, alone; else those that test only
- * selected targets, each with its own, then for each selected target none of
- * them tests, the scheme that tests it with the fewest more, and the targets no shared scheme tests.
+ * The schemes the CLI chose: past half the suite, the one that tests all of it, alone; else every scheme that tests only
+ * selected targets, with its targets, then for each selected target none of them tests, the scheme that tests it with
+ * the fewest more, and the targets no shared scheme tests.
  */
 function schemesText(affected: Affected, selections: readonly string[]): string {
   if (affected.whole) return ` The changes reach most of the suite: ${schemeName(affected.whole, [])} tests every selected target${besides(affected.whole)}.`
