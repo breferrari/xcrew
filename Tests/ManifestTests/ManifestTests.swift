@@ -1678,7 +1678,7 @@ import XcrewTestSupport
         let invoked = try scripts.map(text).joined().matches(of: /\.\.\/(?:\.\.\/)*([\w.-]+\/)/).map { String($0.1) }
         // What libexec/xcrew builds from.
         let pack = Set(scripts.compactMap { $0.split(separator: "/").first.map { "\($0)/" } } + invoked + ["Package.swift", "Sources/"])
-        #expect(pack.isSuperset(of: ["mcs/", "bin/"]) && plugin.isSuperset(of: ["bin/", "libexec/", "types/"]))
+        #expect(pack.isSuperset(of: ["mcs/", "libexec/"]) && plugin.isSuperset(of: ["libexec/", "types/"]))
         for path in pack { #expect(!isIgnored(path), "\(path)") }
         for path in plugin.subtracting(pack) { #expect(isIgnored(path), "\(path)") }
     }

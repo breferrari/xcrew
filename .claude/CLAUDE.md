@@ -1,6 +1,6 @@
 # Xcrew
 
-A Claude Code plugin (with a mod) and an mcs techpack that set up Apple's Xcode MCP, MobileBuildMCP and Sosumi for iOS projects. All behaviour is one dependency-free Swift package; the plugin hooks, the mod, the skills and mcs call its CLI through `bin/xcrew`. Layout and extension points: [docs/architecture.md](docs/architecture.md). Evidence behind the choices: [docs/findings.md](docs/findings.md).
+A Claude Code plugin (with a mod) and an mcs techpack that set up Apple's Xcode MCP, MobileBuildMCP and Sosumi for iOS projects. All behaviour is one dependency-free Swift package; the plugin hooks, the mod, the skills and mcs call its CLI through `libexec/xcrew`. Layout and extension points: [docs/architecture.md](../docs/architecture.md). Evidence behind the choices: [docs/findings.md](../docs/findings.md).
 
 ## Commands
 
@@ -26,7 +26,7 @@ mcs pack validate .
 ## Swift
 
 - Swift 6.2 tools, macOS 26 (Xcode 27 requires it), Swift 6 language mode, and the `swiftSettings` in `Package.swift` on every target: upcoming features enabled, strict memory safety. No `unsafe` code; find a safe API instead.
-- No package dependencies: `bin/xcrew` builds the package on users' Macs, offline included.
+- No package dependencies: `libexec/xcrew` builds the package on users' Macs, offline included.
 - async/await throughout; concurrency is proven by the compiler (`Sendable`, `Mutex`), never asserted with `@unchecked` or `nonisolated(unsafe)`.
 - Everything that touches the machine goes through `Machine` and `CommandRunning`, so tests run with `FakeRunner` and a temporary home.
 - One type per file, grouped by feature. New checks go in `Doctor.checks`, new commands in `CLI.commands`.
@@ -54,7 +54,7 @@ mcs pack validate .
 
 ## Pull requests and issues
 
-Pull request titles are one imperative clause with a kind prefix (`fix:`, `feat:`, `ci:`, `docs:`, `test:`, `chore:`); issue titles are imperative without one. The PR template's release note line also goes under `## Unreleased` in `CHANGELOG.md`. [CONTRIBUTING.md](CONTRIBUTING.md) has the rest.
+Pull request titles are one imperative clause with a kind prefix (`fix:`, `feat:`, `ci:`, `docs:`, `test:`, `chore:`); issue titles are imperative without one. The PR template's release note line also goes under `## Unreleased` in `CHANGELOG.md`. [CONTRIBUTING.md](../CONTRIBUTING.md) has the rest.
 
 ## This repository is public
 
