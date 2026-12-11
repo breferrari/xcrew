@@ -22,7 +22,7 @@ import { readValue, updateValue, type Value } from './state'
 import { decided, describedForGenerated, editQuestion, editRefusal, type Question, XCODE_WRITE_QUESTION, xcodeWriteRefusal } from './guard'
 import { mostSerious } from './problems'
 import { afterGenerate, editedNote, isGeneratedSince, isUndone, isUndoneAfterRefusal, letThroughNote, type Mark, marked, marksOf, refusal, refusalAfterUndo, refused, sameMark, UNDONE_NOTE, withoutMarks } from './regenerate'
-import { DURATIONS_PREFIX, drawsBand, endingOf, failedKey, type Following, historyKey, historyScopes, HISTORY, isStale, keepsScope, keyParts, labelOf, LONG_RUN_MS, logsKey, phaseStep, quietly, resultFor, SCOPE_PREFIXES, scopeKey, statusLine, storedScopes, testsKey, updatedKey, withContext } from './timing'
+import { DURATIONS_PREFIX, drawsBand, endingOf, failedKey, type Following, historyKey, historyScopes, HISTORY, isStale, keepsScope, keyParts, labelOf, LONG_RUN_MS, logsKey, phaseStep, quietly, resultFor, SCOPE_PREFIXES, scopeKey, statusLine, storedScopes, testsKey, updatedKey, xcodeKey, withContext } from './timing'
 import { drawsRow, rowOf } from './rows'
 import { keptTimings, type Step, TIMINGS_KEY, timingsText, waitOf } from './timings'
 import { buildsProject, FILE_EDITOR, forwardedTool, generatedPart, isYaml, kindOf, launchesAfterBuild, mayBeGenerated, mayBeManifest, MCP_TOOL, SAYS_FAILED_READS, parseTool, PROJECT_REWRITER, PROJECT_REWRITER_CALL, runsGenerate, runsSetup, type ToolKind } from './tools'
@@ -940,15 +940,15 @@ function rowAt(rowValue: Reach['rowValue'], id: string): Value<ResultRow | null>
  */
 async function recordEnding({ spawn, root, now, after, buildValue, problemsValue, getStored, setStored, storedKeys, dropStored, cwd, runValue, loopValue, failuresValue, rowValue, notify, toast, closePane }: EndingReach, run: Ending, outcome: Report, isRead: boolean, ended: number, elapsed: number): Promise<string | undefined> {
   const { tool, scope, key, kind, earlier } = run
-  const show = async (overlapped: boolean) => {
-    const ending = endingOf(outcome, ended, elapsed, overlapped ? [] : earlier)
+  const show = async (comparesNone: boolean) => {
+    const ending = endingOf(outcome, ended, elapsed, comparesNone ? [] : earlier)
     const requestId = run.toolUseId
     if (drawsRow(kind) && requestId) await quietly(() => updateValue(rowAt(rowValue, requestId), rowState.initial, () => rowOf(ending, outcome.failures, run.by) ?? null))
     await showEnding({ runValue, toast }, tool, ending, run.usesBand, run.by, run.startedAt)
     // Long enough that the person has likely looked away; their notification settings decide how it arrives.
     if (elapsed >= LONG_RUN_MS) await quietly(() => notify(outcomeLine(tool, ending)))
   }
-  void quietly(() => endAfterResult({ spawn, root, now, after, buildValue, problemsValue, getStored, setStored, storedKeys, cwd }, run, outcome.ok, ended, elapsed, show))
+  void quietly(() => endAfterResult({ spawn, root, now, after, buildValue, problemsValue, getStored, setStored, storedKeys, cwd }, run, outcome.ok, ended, elapsed, show, outcome.xcodeBuild))
   await quietly(() => recordRun({ failuresValue, closePane }, scope, outcome.ok, outcome.failures, outcome.cause))
   // Only what the CLI read goes in the ledger: without it, or from a log's verdict alone, the outcome says no test's own.
   const readTests = kind === 'test' && isRead && !outcome.isVerdictOnly
@@ -971,22 +971,29 @@ async function recordEnding({ spawn, root, now, after, buildValue, problemsValue
  * run on its own (docs/findings.md, *Runs that overlap another checkout's*). A CLI that can't answer counts as none, as
  * before the check; a run kept under no scope asks nothing.
  */
-async function endAfterResult({ spawn, root, now, after, buildValue, problemsValue, getStored, setStored, storedKeys, cwd }: AnswerReach & Pick<Reach, 'getStored' | 'setStored' | 'storedKeys' | 'cwd'>, run: Ending, ok: boolean, ended: number, elapsed: number, show: (overlapped: boolean) => Promise<void>): Promise<void> {
+async function endAfterResult({ spawn, root, now, after, buildValue, problemsValue, getStored, setStored, storedKeys, cwd }: AnswerReach & Pick<Reach, 'getStored' | 'setStored' | 'storedKeys' | 'cwd'>, run: Ending, ok: boolean, ended: number, elapsed: number, show: (comparesNone: boolean) => Promise<void>, xcodeBuild?: string): Promise<void> {
   const key = run.key
   // The run went from the call's start for `elapsed`: the server's own duration where it gives one, else until the call
   // answered, or for a call moved to the background, until its notification.
-  const overlapped = key !== undefined && overlappedOf(await answerInBackground({ spawn, root, now, after, buildValue, problemsValue }, ['runs', '--overlapped', '--since', String(run.startedAt), '--until', String(run.startedAt + elapsed)])).length > 0
-  await quietly(() => show(overlapped))
+  // A run on another build of Xcode than the scope's last timed another toolchain: the scope's times start afresh with it.
+  const [answer, before] = await Promise.all([
+    key === undefined ? undefined : answerInBackground({ spawn, root, now, after, buildValue, problemsValue }, ['runs', '--overlapped', '--since', String(run.startedAt), '--until', String(run.startedAt + elapsed)]),
+    key === undefined || xcodeBuild === undefined ? undefined : quietly(() => getStored(xcodeKey(key))),
+  ])
+  const overlapped = key !== undefined && overlappedOf(answer).length > 0
+  const rebuilt = typeof before === 'string' && before !== xcodeBuild
+  await quietly(() => show(overlapped || rebuilt))
   if (key === undefined || overlapped) return
   // Another run of the scope may have ended while this one's check was out: the history is read again just before it's
   // written, one write a scope at a time, so neither run's time is lost.
   const write = (durationWrites.get(key) ?? Promise.resolve()).then(async () => {
     // A failed run's time is kept apart: one that fails early would pull the usual time down. A scope gone stale since
     // the run began starts over whichever way the run ended.
-    const { passed, failed } = await earlierRuns({ getStored }, key, run.startedAt)
+    const { passed, failed } = rebuilt ? { passed: [], failed: [] } : await earlierRuns({ getStored }, key, run.startedAt)
     const add = (runs: readonly number[]) => [...runs, elapsed].slice(-HISTORY)
     await quietly(() => setStored(historyKey(key), ok ? add(passed) : [...passed]))
     await quietly(() => setStored(failedKey(key), ok ? [...failed] : add(failed)))
+    if (xcodeBuild !== undefined) await quietly(() => setStored(xcodeKey(key), xcodeBuild))
     const updated = await quietly(() => getStored(updatedKey(key)))
     await quietly(() => setStored(updatedKey(key), typeof updated === 'number' ? Math.max(updated, ended) : ended))
   })

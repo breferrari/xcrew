@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import type { Report } from './cli'
-import { failedKey, historyKey, scopeKey, testsKey, updatedKey } from './timing'
+import { failedKey, historyKey, scopeKey, storedScopes, testsKey, updatedKey, xcodeKey } from './timing'
 import { callTool, mapStore, runCommand, stubCli } from './testing'
 
 const NOW = Date.UTC(2026, 9, 30, 12, 0)
@@ -445,4 +445,39 @@ test('/xcrew history shows a scope whose runs all failed', async ($, on) => {
   await callTool($, 'mcp__xcode__BuildProject')
   await clock.settle()
   expect((await runCommand($, 'xcrew', 'history')).text).toContain('no passing run yet · 1 failed run, 0:05  BuildProject')
+})
+
+/** An Xcode update keeps the app's path and changes its build: the runs before it timed another toolchain. */
+test('a run on another Xcode build starts its scope\'s usual time afresh', async ($, on) => {
+  const { toasts, clock, store } = session(on, { took: [5_000, 60_000, 30_000, 40_000], reports: [{ ok: false, xcodeBuild: '27C52' }, { ok: true, xcodeBuild: '27C52' }, { ok: true, xcodeBuild: '27C60' }, { ok: true, xcodeBuild: '27C60' }] })
+  await start($, clock)
+  const key = scopeKey('/work/App', 'BuildProject')
+  for (let run = 0; run < 3; run += 1) {
+    await callTool($, 'mcp__xcode__BuildProject')
+    await clock.settle()
+  }
+  expect(toasts.at(-1)).toBe('✓ BuildProject · 0:30')
+  expect(store.get(historyKey(key))).toEqual([30_000])
+  expect(store.get(failedKey(key))).toEqual([])
+  expect(store.get(xcodeKey(key))).toBe('27C60')
+  await callTool($, 'mcp__xcode__BuildProject')
+  await clock.settle()
+  expect(toasts.at(-1)).toBe('✓ BuildProject · 0:40 (usual 0:30)')
+  expect(store.get(historyKey(key))).toEqual([30_000, 40_000])
+})
+
+test('a run whose Xcode build is unknown keeps its scope\'s usual time', async ($, on) => {
+  const { toasts, clock, store } = session(on, { took: [60_000, 80_000], reports: [{ ok: true, xcodeBuild: '27C52' }, { ok: true }] })
+  await start($, clock)
+  for (let run = 0; run < 2; run += 1) {
+    await callTool($, 'mcp__xcode__BuildProject')
+    await clock.settle()
+  }
+  expect(toasts.at(-1)).toBe('✓ BuildProject · 1:20 (usual 1:00)')
+  expect(store.get(historyKey(scopeKey('/work/App', 'BuildProject')))).toEqual([60_000, 80_000])
+  expect(store.get(xcodeKey(scopeKey('/work/App', 'BuildProject')))).toBe('27C52')
+})
+
+test('a scope\'s Xcode build goes with the scope', () => {
+  expect([...storedScopes(['xcode.k'])]).toEqual(['k'])
 })

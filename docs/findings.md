@@ -54,6 +54,14 @@ Counting modules from the log was tried and dropped: xcodebuild starts work on n
 
 The usual time the gauge runs against, and each finished run is shown beside, is the median of the scope's earlier passing runs (December 12, 2026). This is a rule, not a measurement: one run after an Xcode update or with a cold cache can take far longer than the rest, and from three runs on, one such run moves a mean but not a median. No field history of run times has been measured. A finished run says `(usual 1:50)` beside its own time and no more: the band used to call a run "2× its usual" past 1.5 times the mean once 5 runs were behind it, two numbers nothing measured, so the reader now compares the two times.
 
+## Which Xcode a run used
+
+A scope's usual time starts afresh when a run used another build of Xcode than its last run (December 12, 2026): an Xcode update can change how long the same build takes, and keeps the app's path, so the build (`ProductBuildVersion` in its `version.plist`) tells the two apart. The scope keeps at most 10 runs (`HISTORY`), a storage bound chosen with no measurement, as no field history of run times exists.
+
+- **MobileBuildMCP** names it in the run's log. MobileBuildMCP runs `/usr/bin/xcrun xcodebuild` when `xcrun` exists, yet xcodebuild's `Command line invocation:` names itself by its resolved path on the log's second line: all 26 of the test bed's raw MobileBuildMCP logs (MobileBuildMCP 2.7.1, Xcode 27.2, October 31, 2026) read `/Applications/Xcode-27.2.0.app/Contents/Developer/usr/bin/xcodebuild …` there. xcrew reads the log only as far as that line. `RunXcodeTests` holds one such head, copied.
+- **The Xcode MCP** writes no log and builds with the Xcode it runs in, so the build is that of the one Xcode open, read when the run's result comes rather than when the call starts. With none open or several, no build is known.
+- **No build known** leaves the scope's times as they were. The gauge of the run that brings a new build still uses the old times, since which Xcode it used is known only from its result; its ending shows no usual time.
+
 ## MobileBuildMCP's upkeep
 
 Measured 2026-10-28. MobileBuildMCP is most of what Xcrew sets up, so how it's kept up decides how much Xcrew can lean on it.

@@ -76,11 +76,7 @@ public struct ConcurrencyReport: Sendable, Equatable, Codable {
                 return
             }
             // The Xcode that built it, from the first path into its developer folder.
-            if xcode == nil, let end = CompilerDiagnostic.end(of: developerBytes, in: bytes) {
-                let before = bytes[..<bytes.index(end, offsetBy: -"/Contents/Developer".utf8.count)]
-                let start = before.lastIndex { $0 == UInt8(ascii: " ") || $0 == UInt8(ascii: "\"") }.map { before.index(after: $0) } ?? before.startIndex
-                xcode = URL(fileURLWithPath: String(Substring(before[start...])))
-            }
+            if xcode == nil { xcode = RunXcode.app(in: line) }
             if let diagnostic = CompilerDiagnostic.parse(line) { listed.append((diagnostic, target)) }
         }
         let groups: ConcurrencyGroups? = listed.contains { !$0.diagnostic.groups.isEmpty } ? await docs(xcode) : nil
@@ -145,5 +141,5 @@ public struct ConcurrencyReport: Sendable, Equatable, Codable {
         Dictionary(grouping: names) { $0 }.map { Module(name: $0.key, count: $0.value.count) }.sorted { ($1.count, $0.name) < ($0.count, $1.name) }
     }
 
-    static let targetBytes = Array("(in target '".utf8), developerBytes = Array(".app/Contents/Developer".utf8)
+    static let targetBytes = Array("(in target '".utf8)
 }
