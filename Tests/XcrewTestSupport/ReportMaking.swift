@@ -12,7 +12,7 @@ extension Report {
     static func machine(home: String, runner: any CommandRunning, given: Machine?) -> Machine {
         let home = URL(fileURLWithPath: home)
         guard let given else { return Machine(environment: ["XCREW_CACHE": "/nonexistent/xcrew-cache"], home: home, runner: runner, applications: home.appending(path: "Applications"), now: { testNow }, files: RootedFiles(roots: [home])) }
-        return Machine(environment: given.environment, home: home, runner: runner, processID: given.processID, applications: given.applications, now: given.now, files: given.files)
+        return Machine(environment: given.environment, home: home, runner: runner, processID: given.processID, applications: given.applications, now: given.now, files: given.files, workingDirectory: given.workingDirectory)
     }
 
     /// A finished run told from its log, as `make(kind:log:machine:)`, xcresulttool answering from `runner`.

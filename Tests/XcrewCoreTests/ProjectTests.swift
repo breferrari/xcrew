@@ -14,11 +14,11 @@ import XcrewTestSupport
     }
 
     /// With neither variable set the project is the machine's working directory, never the test process's own. The
-    /// folder is `Project`'s root, so it's already in the standardized form `Project` stores (no leading `/private`), and
-    /// its path is the expected value as set.
+    /// expected value is the folder set, standardized: `Project` stores its root that way, which drops a leading
+    /// `/private` from a temporary folder's path.
     @Test func withNeitherVariableTheWorkingDirectoryIsTheProject() {
         let folder = Project.temporary().root
-        #expect(Project.current(machine: machine(["MCS_PROJECT_PATH": ""], workingDirectory: folder)).root.path == folder.path)
+        #expect(Project.current(machine: machine(["MCS_PROJECT_PATH": ""], workingDirectory: folder)).root.path == folder.standardizedFileURL.path)
     }
 
     @Test func workspacesComeBeforeProjects() {
