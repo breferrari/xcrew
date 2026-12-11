@@ -28,21 +28,22 @@ test('while a run goes, the band is redrawn at each second', async ($, on) => {
   on('ui.toast', () => ({ value: undefined }))
   stubCli(on)
   let from: number | undefined
-  const redrawn = new Set<number>()
+  const redrawn: number[] = []
   on('ui.invalidate', (_, e) => {
-    if (from !== undefined && e.event === 'ui.render') redrawn.add(clock.now() - from)
+    if (from !== undefined && e.event === 'ui.render') redrawn.push(clock.now() - from)
     return { value: undefined }
   })
   on('tool.call', async () => {
     from = clock.now()
-    await clock.advance(5_000)
-    const seen = [...redrawn].filter(at => at > 0).sort((a, b) => a - b)
+    // Short of the other worktrees' first read after the start, at 5 s, so each redraw here is a tick's.
+    await clock.advance(4_500)
     from = undefined
-    expect(seen).toEqual([1_000, 2_000, 3_000, 4_000, 5_000])
     return { result: {}, text: 'done' }
   })
 
   await callTool($, 'mcp__MobileBuildMCP__build_sim')
+
+  expect(redrawn.filter(at => at > 0)).toEqual([1_000, 2_000, 3_000, 4_000])
 })
 
 test('while a run is going the band shows it in colour, and the plain status line stays empty', async ($, on) => {
