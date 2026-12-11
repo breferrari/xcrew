@@ -10,7 +10,7 @@ public enum BuildLog {
         let lines = log.split(separator: "\n", omittingEmptySubsequences: false)
         return lines.indices.compactMap { index in
             let line = lines[index]
-            guard !CompilerExcerpt.isLine(line) else { return nil }
+            guard line.contains("error: "), !CompilerExcerpt.isLine(line) else { return nil }
             let located = line.firstMatch(of: #/^(.+?):(\d+)(?::\d+)?: (?:fatal )?error: (.*)$/#)
             guard let message = located.map({ $0.3 }) ?? line.ranges(of: "error: ").last.map({ line[$0.upperBound...] }) else { return nil }
             let detail = lines[(index + 1)...].prefix { $0.first == " " || $0.first == "\t" }

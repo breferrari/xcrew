@@ -7,22 +7,22 @@ import Testing
     static let typeError = """
         /testbed/field/Modules/Feature/Sources/Greeting.swift:15:29: error: cannot convert value of type 'String' to specified type 'Int'
         13 | }
-        14 | \u{20}
+        14 |\u{20}
         15 | public let typeError: Int = "not a number"
            |                             `- error: cannot convert value of type 'String' to specified type 'Int'
-        16 | \u{20}
+        16 |\u{20}
         """
 
     static let concurrencyError = """
         /testbed/concurrency/App/App.swift:12:5: error: var 'appCount' is not concurrency-safe because it is nonisolated global shared mutable state [#MutableGlobalVariable]
         10 | }
-        11 | \u{20}
+        11 |\u{20}
         12 | var appCount = 0
            |     |- error: var 'appCount' is not concurrency-safe because it is nonisolated global shared mutable state [#MutableGlobalVariable]
            |     |- note: convert 'appCount' to a 'let' constant to make 'Sendable' shared state immutable
            |     |- note: add '@MainActor' to make var 'appCount' part of global actor 'MainActor'
            |     `- note: disable concurrency-safety checks if accesses are protected by an external synchronization mechanism
-        13 | \u{20}
+        13 |\u{20}
         """
 
     @Test(arguments: [
