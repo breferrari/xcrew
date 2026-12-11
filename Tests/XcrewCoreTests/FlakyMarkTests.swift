@@ -2,17 +2,19 @@ import Foundation
 import Testing
 @testable import XcrewCore
 
-/// A flaky mark turns green only after enough passes in a row that a test failing at the rate it was seen failing would
-/// pass them all under 5% of the time: `n ≥ ln 0.05 / ln(1 − rate)`.
+/// A flaky mark turns green only after enough passes in a row that a test failing at any rate its runs allow, weighed by
+/// how likely each is, would pass them all under 5% of the time (docs/findings.md, *Flaky or real*).
 @Suite struct FlakyMarkTests {
     static func repeated(failed: Int, of runs: Int) -> ResultBundle.Repeated {
         let verdict: ResultBundle.Verdict = failed == 0 ? .passed : failed == runs ? .real : .flaky
         return .init(test: "Suite/test", failed: failed, passed: runs - failed, runs: runs, verdict: verdict)
     }
 
-    /// The figures worked out by hand: 2 of 5 needs 6 (ln 0.05 / ln 0.6 = 5.86), 1 of 5 needs 14 (13.4), 1 of 20 needs 59
-    /// (58.4).
-    @Test(arguments: [(2, 5, 6), (1, 5, 14), (1, 20, 59)])
+    /// The figures worked out by hand. After 1 failure in r runs the chance of n passes is r(r + 1) / ((r + n)(r + n + 1)):
+    /// for 1 of 5, 30 / (24 × 25) = 0.05 at 19 and 30 / (25 × 26) = 0.046 at 20, so 20; for 1 of 20, 420 / (91 × 92) =
+    /// 0.0502 at 71 and 420 / (92 × 93) = 0.0491 at 72, so 72. After 2 of 5, (4 × 5) × … the product of (4 + i) / (7 + i)
+    /// falls under 0.05 at 9.
+    @Test(arguments: [(2, 5, 9), (1, 5, 20), (1, 20, 72)])
     func thePassesNeededAreThoseThatWouldAllPassUnderFivePercentOfTheTime(failed: Int, runs: Int, needed: Int) {
         #expect(FlakyMark(test: "Suite/test", failed: failed, runs: runs, passes: 0).needed == needed)
     }
@@ -29,9 +31,11 @@ import Testing
         let ten = try #require(FlakyMark.after(found, Self.repeated(failed: 0, of: 10)))
         #expect(ten == FlakyMark(test: "Suite/test", failed: 1, runs: 5, passes: 10))
         #expect(!ten.isSettled)
-        let fourteen = try #require(FlakyMark.after(ten, Self.repeated(failed: 0, of: 4)))
-        #expect(fourteen.passes == 14)
-        #expect(fourteen.isSettled)
+        let nineteen = try #require(FlakyMark.after(ten, Self.repeated(failed: 0, of: 9)))
+        #expect(!nineteen.isSettled)
+        let twenty = try #require(FlakyMark.after(nineteen, Self.repeated(failed: 0, of: 1)))
+        #expect(twenty.passes == 20)
+        #expect(twenty.isSettled)
     }
 
     /// A failure resets the passes, and folds every run since the mark, the passes included, into the rate.
@@ -39,7 +43,7 @@ import Testing
         let passing = FlakyMark(test: "Suite/test", failed: 1, runs: 5, passes: 10)
         let failed = try #require(FlakyMark.after(passing, Self.repeated(failed: 1, of: 5)))
         #expect(failed == FlakyMark(test: "Suite/test", failed: 2, runs: 20, passes: 0))
-        #expect(failed.needed == 29)
+        #expect(failed.needed == 35)
     }
 
     /// Failing every run takes the mark off; a run that says neither leaves the mark as it was; a test

@@ -295,7 +295,7 @@ export const NOT_IN_NEWEST = 'not in the newest run of its scope'
 export const PASSES_COUNTED = 'in repeated runs since'
 
 /** What the passes needed are, said once where they're listed. */
-export const PASSES_NEEDED = 'Passes needed: enough in a row that a test failing at the rate it was seen failing would pass them all under 5% of the time. From few runs, that rate can understate a rarer flake.'
+export const PASSES_NEEDED = 'Passes needed: how many passes in a row, in repeated runs, the ledger takes to call a flaky test fixed.'
 
 /**
  * `passed 5 of the 6 needed in repeated runs since`, or once it has them, `passed 10 in a row in repeated runs since, of 6

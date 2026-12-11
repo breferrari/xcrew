@@ -536,8 +536,8 @@ const CLEAN: Partial<Report> = { ok: true, repeated: [{ test: TEST, failed: 0, p
 const REAL: Partial<Report> = { ...FAILED, repeated: [{ test: TEST, failed: 5, passed: 0, runs: 5, verdict: 'real' }] }
 const SKIPPED: Partial<Report> = { ok: true, repeated: [{ test: TEST, failed: 0, passed: 0, runs: 5, verdict: 'none' }] }
 
-/** `xcrew flaky`'s marks: 2 of 5 failed, so 6 passes in a row are needed (ln 0.05 / ln 0.6 = 5.86). */
-const MARKED = (passes: number, settled = false) => [{ test: TEST, failed: 2, runs: 5, passes, needed: 6, settled }]
+/** `xcrew flaky`'s marks: 2 of 5 failed, so 9 passes in a row are needed (`FlakyMark.needed`). */
+const MARKED = (passes: number, settled = false) => [{ test: TEST, failed: 2, runs: 5, passes, needed: 9, settled }]
 
 test('a flaky test stays red, marked flaky, and a later pass of one run doesn\'t green it', async ($, on) => {
   project(on, [FAILED, MIXED, PASSED], { flaky: [MARKED(0)] })
@@ -545,7 +545,7 @@ test('a flaky test stays red, marked flaky, and a later pass of one run doesn\'t
   await repeat($)
   await run($, 'AppTests/GreetingTests/testHello')
   const text = await ledgerText($)
-  expect(text).toContain(`Still red (1):\n- ${TEST} (flaky: failed 2 of 5 runs; passed 0 of the 6 needed in repeated runs since)`)
+  expect(text).toContain(`Still red (1):\n- ${TEST} (flaky: failed 2 of 5 runs; passed 0 of the 9 needed in repeated runs since)`)
   expect(text).not.toContain('Red, then green')
 })
 
@@ -554,9 +554,9 @@ test('a flaky test that passes every run of a repeated run stays red until it ha
   await run($, 'AppTests/GreetingTests/testHello')
   await repeat($)
   await repeat($)
-  expect(await ledgerText($)).toContain(`Still red (1):\n- ${TEST} (flaky: failed 2 of 5 runs; passed 5 of the 6 needed in repeated runs since)`)
+  expect(await ledgerText($)).toContain(`Still red (1):\n- ${TEST} (flaky: failed 2 of 5 runs; passed 5 of the 9 needed in repeated runs since)`)
   await repeat($)
-  expect(await ledgerText($)).toContain(`Red, then green, on feat/ledger (1 test):\n- ${TEST} (flaky: failed 2 of 5 runs; passed 10 in a row in repeated runs since, of 6 needed)`)
+  expect(await ledgerText($)).toContain(`Red, then green, on feat/ledger (1 test):\n- ${TEST} (flaky: failed 2 of 5 runs; passed 10 in a row in repeated runs since, of 9 needed)`)
 })
 
 test('the mod sends the CLI the marks it keeps and the run\'s repeated tests', async ($, on) => {
@@ -588,7 +588,7 @@ test('two repeated runs ending together each count their passes', async ($, on) 
   await run($, 'AppTests/GreetingTests/testHello')
   await repeat($)
   await Promise.all([repeat($), repeat($)])
-  expect(await ledgerText($)).toContain(`${TEST} (flaky: failed 2 of 5 runs; passed 10 in a row in repeated runs since, of 6 needed)`)
+  expect(await ledgerText($)).toContain(`${TEST} (flaky: failed 2 of 5 runs; passed 10 in a row in repeated runs since, of 9 needed)`)
 })
 
 test('a plain run that fails a flaky test starts its passes over, and asks the CLI nothing', async ($, on) => {
@@ -597,7 +597,7 @@ test('a plain run that fails a flaky test starts its passes over, and asks the C
   await repeat($)
   await repeat($)
   await run($, 'AppTests/GreetingTests/testHello')
-  expect(await ledgerText($)).toContain(`Still red (1):\n- ${TEST} (flaky: failed 2 of 5 runs; passed 0 of the 6 needed in repeated runs since)`)
+  expect(await ledgerText($)).toContain(`Still red (1):\n- ${TEST} (flaky: failed 2 of 5 runs; passed 0 of the 9 needed in repeated runs since)`)
   expect(calls.filter(call => call.args[0] === 'flaky')).toHaveLength(2)
 })
 
@@ -608,7 +608,7 @@ test('a flaky test turned green by its passes goes red again on a plain failure,
   await repeat($)
   await repeat($)
   await run($, 'AppTests/GreetingTests/testHello')
-  expect(await ledgerText($)).toContain(`Still red (1):\n- ${TEST} (flaky: failed 2 of 5 runs; passed 0 of the 6 needed in repeated runs since)`)
+  expect(await ledgerText($)).toContain(`Still red (1):\n- ${TEST} (flaky: failed 2 of 5 runs; passed 0 of the 9 needed in repeated runs since)`)
 })
 
 test('a repeated run whose verdicts leave out a flaky test it failed starts that test\'s passes over', async ($, on) => {
@@ -618,7 +618,7 @@ test('a repeated run whose verdicts leave out a flaky test it failed starts that
   await repeat($)
   await repeat($)
   await repeat($)
-  expect(await ledgerText($)).toContain(`- ${TEST} (flaky: failed 2 of 5 runs; passed 0 of the 6 needed in repeated runs since)`)
+  expect(await ledgerText($)).toContain(`- ${TEST} (flaky: failed 2 of 5 runs; passed 0 of the 9 needed in repeated runs since)`)
 })
 
 test('when the CLI can\'t work out the marks, a flaky run still marks its test, and no repeated run greens it', async ($, on) => {
@@ -643,7 +643,7 @@ test('a mixed result is flaky even when the failures leave the test out', async 
   project(on, [FAILED, { ok: true, repeated: [{ test: TEST, failed: 2, passed: 3, runs: 5, verdict: 'flaky' }] }], { flaky: [MARKED(0)] })
   await run($, 'AppTests/GreetingTests/testHello')
   await repeat($)
-  expect(await ledgerText($)).toContain(`Still red (1):\n- ${TEST} (flaky: failed 2 of 5 runs; passed 0 of the 6 needed in repeated runs since)`)
+  expect(await ledgerText($)).toContain(`Still red (1):\n- ${TEST} (flaky: failed 2 of 5 runs; passed 0 of the 9 needed in repeated runs since)`)
 })
 
 test('a test that failed every repeated run, with no failure of its own listed, reads as the verdict says', async ($, on) => {
@@ -689,7 +689,7 @@ test('/xcrew flaky lists the tests marked flaky on this branch, and no other red
   await run($, 'AppTests/GreetingTests/testWave')
   await run($, 'AppTests/GreetingTests/testHello')
   await repeat($)
-  expect((await runCommand($, 'xcrew', 'flaky')).text).toBe(`Flaky on feat/ledger (1 test):\n- ${TEST}: failed 2 of 5 runs, in test_sim › AppTests/GreetingTests/testHello; passed 0 of the 6 needed in repeated runs since\nPasses needed: enough in a row that a test failing at the rate it was seen failing would pass them all under 5% of the time. From few runs, that rate can understate a rarer flake.`)
+  expect((await runCommand($, 'xcrew', 'flaky')).text).toBe(`Flaky on feat/ledger (1 test):\n- ${TEST}: failed 2 of 5 runs, in test_sim › AppTests/GreetingTests/testHello; passed 0 of the 9 needed in repeated runs since\nPasses needed: how many passes in a row, in repeated runs, the ledger takes to call a flaky test fixed.`)
 })
 
 test('/xcrew flaky names the repeated run that found it flaky, not a later plain run that failed it', async ($, on) => {
@@ -700,14 +700,14 @@ test('/xcrew flaky names the repeated run that found it flaky, not a later plain
 })
 
 test('/xcrew flaky lists the test found flaky last first, whatever touched the others since', async ($, on) => {
-  const { clock } = project(on, [OTHER_FLAKY, MIXED, { ...FAILED, failures: [{ ...FAILED.failures![0]!, title: OTHER }] }], { flaky: [[{ test: OTHER, failed: 1, runs: 5, passes: 0, needed: 14, settled: false }], MARKED(0)] })
+  const { clock } = project(on, [OTHER_FLAKY, MIXED, { ...FAILED, failures: [{ ...FAILED.failures![0]!, title: OTHER }] }], { flaky: [[{ test: OTHER, failed: 1, runs: 5, passes: 0, needed: 20, settled: false }], MARKED(0)] })
   await repeatOther($)
   await clock.advance(60_000)
   await repeat($)
   await clock.advance(60_000)
   await run($)
   expect((await runCommand($, 'xcrew', 'flaky')).text).toBe(
-    `Flaky on feat/ledger (2 tests):\n- ${TEST}: failed 2 of 5 runs, in test_sim › AppTests/GreetingTests/testHello; passed 0 of the 6 needed in repeated runs since\n- ${OTHER}: failed 1 of 5 runs, in test_sim › AppTests/GreetingTests/testWave; passed 0 of the 14 needed in repeated runs since\nPasses needed: enough in a row that a test failing at the rate it was seen failing would pass them all under 5% of the time. From few runs, that rate can understate a rarer flake.`,
+    `Flaky on feat/ledger (2 tests):\n- ${TEST}: failed 2 of 5 runs, in test_sim › AppTests/GreetingTests/testHello; passed 0 of the 9 needed in repeated runs since\n- ${OTHER}: failed 1 of 5 runs, in test_sim › AppTests/GreetingTests/testWave; passed 0 of the 20 needed in repeated runs since\nPasses needed: how many passes in a row, in repeated runs, the ledger takes to call a flaky test fixed.`,
   )
 })
 
@@ -717,7 +717,7 @@ test('/xcrew flaky says when a flaky test has since passed the runs needed', asy
   await repeat($)
   await repeat($)
   expect((await runCommand($, 'xcrew', 'flaky')).text).toBe(
-    `Flaky on feat/ledger (1 test):\n- ${TEST}: failed 2 of 5 runs, in test_sim › AppTests/GreetingTests/testHello; passed 10 in a row in repeated runs since, of 6 needed, the last in test_sim › AppTests/GreetingTests/testHello\nPasses needed: enough in a row that a test failing at the rate it was seen failing would pass them all under 5% of the time. From few runs, that rate can understate a rarer flake.`,
+    `Flaky on feat/ledger (1 test):\n- ${TEST}: failed 2 of 5 runs, in test_sim › AppTests/GreetingTests/testHello; passed 10 in a row in repeated runs since, of 9 needed, the last in test_sim › AppTests/GreetingTests/testHello\nPasses needed: how many passes in a row, in repeated runs, the ledger takes to call a flaky test fixed.`,
   )
 })
 

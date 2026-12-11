@@ -95,7 +95,7 @@ import XcrewTestSupport
             Still red:
             - `Suite/testFlaky`: "failed", flaky, failing 1 of 5 runs, passed 10 of the 14 needed in repeated runs since
 
-            Passes needed: enough in a row that a test failing at the rate it was seen failing would pass them all under 5% of the time. From few runs, that rate can understate a rarer flake.
+            Passes needed: how many passes in a row, in repeated runs, the ledger takes to call a flaky test fixed.
             """)
     }
 
@@ -248,7 +248,7 @@ import XcrewTestSupport
               - `StoreTests/testD` ("failed"). \(Self.unknown)
             - `ProfileTests/testE`: failed in `test_sim · App › AppTests/ProfileTests` ("failed"), then passed in `test_sim · App › AppTests/ProfileTests`. \(Self.unknown)
 
-            Passes needed: enough in a row that a test failing at the rate it was seen failing would pass them all under 5% of the time. From few runs, that rate can understate a rarer flake.
+            Passes needed: how many passes in a row, in repeated runs, the ledger takes to call a flaky test fixed.
             """)
     }
 
