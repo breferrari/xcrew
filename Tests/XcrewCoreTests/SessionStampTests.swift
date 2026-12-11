@@ -105,7 +105,7 @@ import XcrewTestSupport
     }
 
     /// A stamp's file name keeps an id's ASCII letters, digits, `-` and `_`, and is `_` with none: the shim names it so
-    /// for a session's end, which runs no CLI (bin/xcrew's `hook_session`).
+    /// for a session's end, which runs no CLI (libexec/xcrew's `hook_session`).
     @Test func aStampsNameKeepsTheASCIIOfTheIdAsTheShimDoes() {
         #expect(SessionStamp.fileName("0b1c2d3e-4f50_x") == "0b1c2d3e-4f50_x")
         #expect(SessionStamp.fileName("été-1/../2") == "t-12")

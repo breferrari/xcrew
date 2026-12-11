@@ -81,7 +81,7 @@ const RECHECK_MS = 30_000
 
 
 export function shimPath(pluginRoot: string): string {
-  return `${pluginRoot}/bin/xcrew`
+  return `${pluginRoot}/libexec/xcrew`
 }
 
 /** A build the shim couldn't make: why, from what it wrote. */

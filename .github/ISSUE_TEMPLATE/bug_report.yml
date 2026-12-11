@@ -12,7 +12,7 @@ body:
     id: doctor
     attributes:
       label: Output of `xcrew doctor` (optional)
-      description: Run `/xcrew doctor` in the affected project, or the CLI under `~/.claude/plugins/…/bin/xcrew`.
+      description: Run `/xcrew doctor` in the affected project, or the CLI under `~/.claude/plugins/…/libexec/xcrew`.
       render: text
   - type: input
     id: versions

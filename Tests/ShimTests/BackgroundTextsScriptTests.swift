@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-/// Runs the real `scripts/background-texts.sh` against a stand-in for Claude Code's executable, with a `bin/xcrew` that
+/// Runs the real `scripts/background-texts.sh` against a stand-in for Claude Code's executable, with a `libexec/xcrew` that
 /// keeps what it's handed and answers as `xcrew report` does for a handle and a notification in today's shape. Whether
 /// the real `xcrew report` reads them is the canary's to say, against the real executable.
 @Suite struct BackgroundTextsScriptTests {
@@ -12,7 +12,7 @@ import Testing
         #"text:`MCP tool "${Hoe(e,n)}" started server-side task ${u}. It was moved to the background as task ${s} and keeps running on the server; you can keep working in the meantime. ${C}`}]}"# +
         "return _i({taskId:e.registryId,status:e.status,summary:Bt(n),body:`\n<result>\n${I1e(c,Zye()-o.length)}${o}\n</result>`})}"
 
-    /// How the stand-in `bin/xcrew` answers: today's `xcrew report` for a handle and a notification.
+    /// How the stand-in `libexec/xcrew` answers: today's `xcrew report` for a handle and a notification.
     static let reads = #"print "{\"backgroundTask\":\"$1\"}" if /moved to the background as task ([A-Za-z0-9_-]+)/; print "{\"ok\":false}" if /<status>completed<\/status>.*<result>\n.+\n<\/result>/s"#
 
     func check(_ executable: String, xcrewReads: String = reads) async throws -> (status: Int32, errors: String, handed: String) {
@@ -24,7 +24,7 @@ import Testing
         }
         try FileManager.default.copyItem(at: repository.appending(path: "scripts/background-texts.sh"), to: root.appending(path: "scripts/background-texts.sh"))
         try "\n🔨 Build\n\n❌ Build failed. (⏱️ 1.7s)\n".write(to: root.appending(path: "testbed/captures/field/type-error.txt"), atomically: true, encoding: .utf8)
-        let xcrew = root.appending(path: "bin/xcrew")
+        let xcrew = root.appending(path: "libexec/xcrew")
         try """
         #!/bin/sh
         tee -a "$(dirname "$0")/../handed.txt" | perl -0777 -ne '\(xcrewReads)'

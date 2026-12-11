@@ -84,9 +84,9 @@ import XcrewTestSupport
     @Test func sessionStartBriefsThroughTheCLIOrLateAndSetsUpAWorktreeAtStartup() async throws {
         let start = try groups("SessionStart")
         #expect(start.map(\.matcher) == [nil, "startup|resume"])
-        #expect(start.first?.commands == [#""${CLAUDE_PLUGIN_ROOT}/bin/xcrew" hook session-start"#, #""${CLAUDE_PLUGIN_ROOT}/bin/xcrew" hook session-start --late"#])
+        #expect(start.first?.commands == [#""${CLAUDE_PLUGIN_ROOT}/libexec/xcrew" hook session-start"#, #""${CLAUDE_PLUGIN_ROOT}/libexec/xcrew" hook session-start --late"#])
         #expect(start.first?.async == [nil, true])
-        #expect(start.last?.commands == [#""${CLAUDE_PLUGIN_ROOT}/bin/xcrew" hook worktree-setup"#])
+        #expect(start.last?.commands == [#""${CLAUDE_PLUGIN_ROOT}/libexec/xcrew" hook worktree-setup"#])
         #expect(start.last?.async == [true])
     }
 
@@ -102,7 +102,7 @@ import XcrewTestSupport
     @Test func theCommandHooksAreSessionStartAndSessionEnd() async throws {
         let hooks = try #require(try json("hooks/hooks.json")["hooks"] as? [String: Any])
         #expect(Set(hooks.keys) == ["SessionStart", "SessionEnd"])
-        #expect(try hook("SessionEnd").command == #""${CLAUDE_PLUGIN_ROOT}/bin/xcrew" hook session-end"#)
+        #expect(try hook("SessionEnd").command == #""${CLAUDE_PLUGIN_ROOT}/libexec/xcrew" hook session-end"#)
     }
 
     /// No hook carries a time of xcrew's: Claude Code's own limits govern (docs/findings.md, *The session hooks*).
@@ -117,7 +117,7 @@ import XcrewTestSupport
 
     /// The shim's session end names a stamp's folder as SessionStamp does: by the id's letters, digits, `-` and `_`.
     @Test func theShimNamesASessionsStampAsTheCLIDoes() throws {
-        let shim = try text("bin/xcrew")
+        let shim = try text("libexec/xcrew")
         #expect(shim.contains("tr -cd 'A-Za-z0-9_-'"))
         #expect(shim.contains(#"mv "$cache/sessions/$session" "$aside""#))
         let stamp = try text("Sources/XcrewCore/Hooks/SessionStamp.swift")
@@ -591,8 +591,8 @@ import XcrewTestSupport
     /// The MobileBuildMCP launcher reads the exit statuses the CLI's `xcode --developer-dir` and the shim's `--if-built`
     /// give, and waits for the answer however long it takes.
     @Test func theLauncherReadsTheCLIsAndTheShimsStatuses() throws {
-        let launcher = try text("libexec/mobilebuildmcp-server"), shim = try text("bin/xcrew")
-        #expect(launcher.contains("\"$plugin/bin/xcrew\" --if-built xcode --developer-dir"))
+        let launcher = try text("libexec/mobilebuildmcp-server"), shim = try text("libexec/xcrew")
+        #expect(launcher.contains("\"$plugin/libexec/xcrew\" --if-built xcode --developer-dir"))
         #expect(launcher.contains("\n        \(XcodeCommand.noPin)) outcome= ;;"))
         #expect(launcher.contains("\n        \(XcodeCommand.noMatch)) outcome=\"no match\" ;;"))
         #expect(shim.contains("[ -x \"$binary\" ] || exit 75") && launcher.contains("\n        75) outcome=\"not built\" ;;"))
@@ -609,7 +609,7 @@ import XcrewTestSupport
         func relative(_ url: URL) -> String { String(url.path.dropFirst("/p/".count)) }
         #expect(launcher.contains("[ ! -e \(relative(project.mobileBuildMCPConfig)) ]"))
         #expect(launcher.contains("\"${common%/*}/${prefix}\(relative(project.managedMarker))\""))
-        let call = try #require(launcher.firstMatch(of: #/"\$plugin/bin/xcrew" --if-built setup ([^<]+) </#)?.1)
+        let call = try #require(launcher.firstMatch(of: #/"\$plugin/libexec/xcrew" --if-built setup ([^<]+) </#)?.1)
         let flags = call.split(separator: " ").map { String($0.dropFirst(2)) }
         #expect(flags.contains("worktree") && flags.contains("auto"), "\(flags)")
         #expect(Set(flags).isSubset(of: SetupCommand.autoTakes.union(["worktree", "auto"])), "\(flags)")
@@ -618,7 +618,7 @@ import XcrewTestSupport
     /// The launcher writes its record where the doctor reads it, in the words it parses: xcrew's cache, as the shim and
     /// `Machine` name it, below `launches` at the project's real path.
     @Test func theLauncherRecordsWhatTheDoctorReads() throws {
-        let launcher = try text("libexec/mobilebuildmcp-server"), shim = try text("bin/xcrew")
+        let launcher = try text("libexec/mobilebuildmcp-server"), shim = try text("libexec/xcrew")
         let cache = #"${XCREW_CACHE:-"$HOME/Library/Caches/xcrew"}"#
         #expect(shim.contains("cache=\(cache)\n") && launcher.contains("record=\"\(cache)/launches$(pwd -P).launch\""))
         let home = URL(fileURLWithPath: "/Users/someone")
@@ -950,7 +950,7 @@ import XcrewTestSupport
         #expect(runner(job) != nil && runner(job) == runner(swift))
         #expect(job.contains("GITHUB_STEP_SUMMARY"))
         // The shim's build, its folders aside: the package is the checkout, and the scratch folder only moves `.build`.
-        let shim = try #require(try text("bin/xcrew").firstMatch(of: /swift build ([^\n]*?) --package-path/)).output.1
+        let shim = try #require(try text("libexec/xcrew").firstMatch(of: /swift build ([^\n]*?) --package-path/)).output.1
         let built = try #require(job.firstMatch(of: /swift build ([^\n]*)/)).output.1
         #expect(shim == built, "the shim builds with \(shim), CI with \(built)")
     }
@@ -1290,9 +1290,9 @@ import XcrewTestSupport
     /// The shim's cleanup tells a build by its folder's name, the key it hashes to: the pattern names as many hex
     /// characters as the key keeps, or a build would never match and none would go.
     @Test func theShimsCleanupMatchesTheKeysLength() throws {
-        let shim = try text("bin/xcrew")
-        let kept = try #require(shim.firstMatch(of: /\| shasum \| cut -c1-(\d+)\)/)?.1, "bin/xcrew no longer cuts its key from shasum")
-        let pattern = try #require(shim.firstMatch(of: /(?m)^ *keyform="([^"]*)"$/)?.1, "bin/xcrew names no build pattern")
+        let shim = try text("libexec/xcrew")
+        let kept = try #require(shim.firstMatch(of: /\| shasum \| cut -c1-(\d+)\)/)?.1, "libexec/xcrew no longer cuts its key from shasum")
+        let pattern = try #require(shim.firstMatch(of: /(?m)^ *keyform="([^"]*)"$/)?.1, "libexec/xcrew names no build pattern")
         #expect(pattern.matches(of: /\$hex/).count == Int(kept), "the build pattern names \(pattern.matches(of: /\$hex/).count) characters, the key keeps \(kept)")
     }
 
@@ -1311,8 +1311,8 @@ import XcrewTestSupport
     /// mod's history, a failed test's images, the card, and a session's stamp no session end removed. Each prunes its own;
     /// the age is one choice.
     @Test func everythingUnusedIsKeptForOneAge() throws {
-        let shim = try text("bin/xcrew").matches(of: /-mtime \+(\d+)/).map { Int($0.output.1) }
-        #expect(!shim.isEmpty, "bin/xcrew prunes nothing by -mtime any more, so this test holds no age of its")
+        let shim = try text("libexec/xcrew").matches(of: /-mtime \+(\d+)/).map { Int($0.output.1) }
+        #expect(!shim.isEmpty, "libexec/xcrew prunes nothing by -mtime any more, so this test holds no age of its")
         let history = try #require(try text("hooks/mod/timing.ts").firstMatch(of: /HISTORY_KEPT_MS = (\d+) \* 24 \* 60 \* 60_000/)?.1, "timing.ts no longer says HISTORY_KEPT_MS in days")
         let ages = shim + [Int(history), FailureImages.keptDays, ProjectCard.keptDays, SessionStamp.keptDays]
         #expect(Set(ages).count == 1, "the shim's -mtime, HISTORY_KEPT_MS and the keptDays of FailureImages, ProjectCard and SessionStamp differ: \(ages)")
@@ -1553,7 +1553,7 @@ import XcrewTestSupport
             named += text.matches(of: /DeadlineRunner|XCREW_WITHIN_MS/).map { _ in "Sources/\(file): a deadline" }
             named += text.matches(of: /static let (\w+)(?:: Duration)? = (?:Duration)?\.(?:seconds|milliseconds)\(/).map { String($0.1) }.filter { !kept.contains($0) }.map { "Sources/\(file): \($0)" }
         }
-        for file in ["bin/xcrew", "libexec/mobilebuildmcp-server", "hooks/hooks.json"] where try text(file).contains("XCREW_WITHIN_MS") {
+        for file in ["libexec/xcrew", "libexec/mobilebuildmcp-server", "hooks/hooks.json"] where try text(file).contains("XCREW_WITHIN_MS") {
             named.append("\(file): a deadline")
         }
         #expect(named.isEmpty, "\(named)")
@@ -1617,7 +1617,7 @@ import XcrewTestSupport
     @Test func techpackConfiguresThroughTheCLI() async throws {
         let techpack = try text("techpack.yaml")
         #expect(techpack.contains("script: mcs/configure.sh"))
-        #expect(try text("mcs/configure.sh").contains("bin/xcrew\" setup"))
+        #expect(try text("mcs/configure.sh").contains("libexec/xcrew\" setup"))
         #expect(techpack.contains("brew: getsentry/xcodebuildmcp/mobilebuildmcp"))
     }
 
@@ -1649,7 +1649,7 @@ import XcrewTestSupport
 
     /// The shim states the first build's time; the measurements behind it are in docs/findings.md, *Toolchains*.
     @Test func listingAgreesWithTheShimOnTheFirstBuildTime() throws {
-        let range = try #require(try text("bin/xcrew").firstMatch(of: /building the CLI for this version \(once, (.+) s\)/)?.1)
+        let range = try #require(try text("libexec/xcrew").firstMatch(of: /building the CLI for this version \(once, (.+) s\)/)?.1)
         #expect(try text("README.md").contains("builds Xcrew's small Swift CLI, \(range) seconds, once per version"))
     }
 
@@ -1676,7 +1676,7 @@ import XcrewTestSupport
         let plugin = Set([".claude-plugin/", "hooks/", "skills/", "context/", "\(types)/"] + launched)
         let scripts = techpack.matches(of: /(?:script|command): ([\w.\/-]+\.sh)/).map { String($0.1) }
         let invoked = try scripts.map(text).joined().matches(of: /\.\.\/(?:\.\.\/)*([\w.-]+\/)/).map { String($0.1) }
-        // What bin/xcrew builds from.
+        // What libexec/xcrew builds from.
         let pack = Set(scripts.compactMap { $0.split(separator: "/").first.map { "\($0)/" } } + invoked + ["Package.swift", "Sources/"])
         #expect(pack.isSuperset(of: ["mcs/", "bin/"]) && plugin.isSuperset(of: ["bin/", "libexec/", "types/"]))
         for path in pack { #expect(!isIgnored(path), "\(path)") }

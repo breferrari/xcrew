@@ -31,7 +31,7 @@ import XcrewTestSupport
     /// worktree's automatic setup with it, after noting in `asked` that it was asked.
     func xcrew(_ script: String, setup: String? = nil) throws {
         let setupCall = setup.map { "[ \"$*\" = \"--if-built setup --worktree --no-simulator --auto\" ] && { echo \"$*\" >> \"\(asked.path)\"; \($0); }\n" } ?? ""
-        try write("#!/bin/sh\n\(setupCall)[ \"$*\" = \"--if-built xcode --developer-dir\" ] || exit 9\n\(script)\n", to: plugin.appending(path: "bin/xcrew"))
+        try write("#!/bin/sh\n\(setupCall)[ \"$*\" = \"--if-built xcode --developer-dir\" ] || exit 9\n\(script)\n", to: plugin.appending(path: "libexec/xcrew"))
     }
 
     func pin() throws {

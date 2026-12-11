@@ -140,7 +140,7 @@ export function stubCli(
   const respond = async (argv: readonly string[], stdin: string | undefined): Promise<{ exitCode: number; stdout: string; stderr: string }> => {
     const args = argv.slice(1)
     const program = argv[0] ?? ''
-    calls.push({ args, ...(stdin === undefined ? {} : { stdin }), ...(program.endsWith('/bin/xcrew') ? {} : { program }), spawned: true })
+    calls.push({ args, ...(stdin === undefined ? {} : { stdin }), ...(program.endsWith('/libexec/xcrew') ? {} : { program }), spawned: true })
     // The shim names the build it would run, building it first: after `held`, unable to start with `fails`, or naming
     // none with `printsNothing`, as a failed build does.
     if (args[0] === '--binary-path') {

@@ -4,7 +4,7 @@ import type { Engine } from 'claude-code/testing'
 import { historyKey, scopeKey, updatedKey } from './timing'
 import { callTool, runCommand } from './testing'
 
-/** Stands for the engine: registers commands, and answers `bin/xcrew` with `outputs[subcommand]`. */
+/** Stands for the engine: registers commands, and answers `libexec/xcrew` with `outputs[subcommand]`. */
 function engine(on: On, outputs: Record<string, string> = {}) {
   const registered: string[] = []
   const runs: (readonly string[])[] = []

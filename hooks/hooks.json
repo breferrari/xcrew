@@ -8,12 +8,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/xcrew\" hook session-start",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/libexec/xcrew\" hook session-start",
             "statusMessage": "Preparing Xcode tooling"
           },
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/xcrew\" hook session-start --late",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/libexec/xcrew\" hook session-start --late",
             "async": true
           }
         ]
@@ -23,7 +23,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/xcrew\" hook worktree-setup",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/libexec/xcrew\" hook worktree-setup",
             "async": true
           }
         ]
@@ -34,7 +34,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/xcrew\" hook session-end"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/libexec/xcrew\" hook session-end"
           }
         ]
       }
