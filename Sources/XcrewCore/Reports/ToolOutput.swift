@@ -385,10 +385,10 @@ public struct ToolOutput: Sendable {
     static func countingPassedTests(in data: inout [String: Any], pointer: String) -> Bool {
         guard let cases = data["testCases"] as? [[String: Any]] else { return false }
         let kept = cases.filter { $0["status"] as? String != "passed" }
-        let passed = cases.count - kept.count
-        guard passed > 0 else { return false }
+        guard kept.count < cases.count else { return false }
         data["testCases"] = kept.isEmpty ? nil : kept
-        data["testCasesLeftOut"] = "\(Self.tests(passed, "passed")) left out; the counts above are complete, and every test is in \(pointer)"
+        // No count of its own: the list can be one short of the summary's counts, which come from the result bundle.
+        data["testCasesLeftOut"] = "passed tests left out to keep this result short; the counts above are complete, and every test is in \(pointer)"
         return true
     }
 
@@ -396,7 +396,7 @@ public struct ToolOutput: Sendable {
     /// `selectedNotInBundle`. False with no selection.
     static func countingSelection(in data: inout [String: Any], unlisted: [String]) -> Bool {
         guard var tests = data["tests"] as? [String: Any], let selected = tests["selected"] as? [String], !selected.isEmpty else { return false }
-        let count = Self.tests(selected.count) + " selected"
+        let count = "\(selected.count) \(selected.count == 1 ? "test" : "tests") selected"
         if unlisted.isEmpty {
             tests["selected"] = count + ", each one in the result bundle"
         } else {
@@ -405,11 +405,6 @@ public struct ToolOutput: Sendable {
         }
         data["tests"] = tests
         return true
-    }
-
-    /// `count` tests, `kind` before the noun: "1 passed test", "3 tests".
-    static func tests(_ count: Int, _ kind: String? = nil) -> String {
-        ([String(count)] + [kind].compactMap(\.self) + [count == 1 ? "test" : "tests"]).joined(separator: " ")
     }
 
     /// A failing test run's text without the passing tests it lists, which it counts instead.

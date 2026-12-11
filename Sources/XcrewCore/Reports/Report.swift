@@ -455,7 +455,7 @@ public struct Report: Sendable, Equatable {
         } else {
             let selected = final.selectedTests
             let unlisted = selected.isEmpty || bundle == nil ? nil : SelectedTests.unlisted(selected, in: await testList())
-            compact = final.compactingTests(pointer: final.xcresultPath ?? buildLog, unlisted: unlisted)
+            compact = final.compactingTests(pointer: bundle?.path ?? buildLog, unlisted: unlisted)
         }
         // What xcrew made of the result comes back in its place, but for a saved result only once it's under the size Claude
         // Code saves: compacting leaves the errors and failures, which can run long themselves.

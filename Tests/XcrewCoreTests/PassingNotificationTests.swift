@@ -9,6 +9,9 @@ import XcrewTestSupport
 struct PassingNotificationTests {
     static let bundle = "~/Library/Developer/MobileBuildMCP/workspaces/app-0000/result-bundles/test_sim.xcresult"
 
+    /// `bundle` under the home the reports are made with.
+    static let bundleAtHome = "/home/Library/Developer/MobileBuildMCP/workspaces/app-0000/result-bundles/test_sim.xcresult"
+
     /// One test case as MobileBuildMCP 2.7.1 writes it.
     static func testCase(_ index: Int, _ status: String) -> String {
         #"{"suite":"FeatureTests","test":"test\#(index)","status":"\#(status)","durationMs":\#(index % 7)}"#
@@ -45,7 +48,7 @@ struct PassingNotificationTests {
         let counts = try #require((data["summary"] as? [String: Any])?["counts"] as? [String: Int])
         #expect(counts == ["passed": 168, "failed": 0, "skipped": 0])
         #expect(data["testCases"] == nil, "\(data)")
-        #expect(data["testCasesLeftOut"] as? String == "168 passed tests left out; the counts above are complete, and every test is in \(Self.bundle)")
+        #expect(data["testCasesLeftOut"] as? String == "passed tests left out to keep this result short; the counts above are complete, and every test is in \(Self.bundleAtHome)")
         #expect((data["artifacts"] as? [String: Any])?["xcresultPath"] as? String == Self.bundle)
     }
 
@@ -56,14 +59,14 @@ struct PassingNotificationTests {
         let kept = try #require(data["testCases"] as? [[String: Any]])
         #expect(kept.map { $0["test"] as? String } == ["test1", "test3", "test5"])
         #expect(kept.map { $0["status"] as? String } == ["failed", "skipped", "expectedFailure"])
-        #expect(data["testCasesLeftOut"] as? String == "3 passed tests left out; the counts above are complete, and every test is in \(Self.bundle)")
+        #expect(data["testCasesLeftOut"] as? String == "passed tests left out to keep this result short; the counts above are complete, and every test is in \(Self.bundleAtHome)")
     }
 
     /// A run that names no result bundle points to its build log, where xcodebuild writes each test case's outcome.
     @Test func aResultNamingNoBundlePointsToItsLog() async throws {
         let json = Self.json(["passed", "failed"], counts: (1, 1, 0)).replacingOccurrences(of: #","xcresultPath":"\#(Self.bundle)""#, with: "")
         let data = try Self.data(of: await Self.report(json))
-        #expect(data["testCasesLeftOut"] as? String == "1 passed test left out; the counts above are complete, and every test is in /home/Library/Developer/MobileBuildMCP/workspaces/app-0000/logs/test_sim.log")
+        #expect(data["testCasesLeftOut"] as? String == "passed tests left out to keep this result short; the counts above are complete, and every test is in /home/Library/Developer/MobileBuildMCP/workspaces/app-0000/logs/test_sim.log")
     }
 
     /// No passed test listed: nothing to leave out, so the result comes back as it was.
