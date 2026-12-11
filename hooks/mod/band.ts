@@ -15,7 +15,9 @@ export function endedRun(run: BandRun | null, ended: NonNullable<BandRun['ended'
   return run ? { ...run, ended } : run
 }
 
-type Segment = { text: string; color?: string; weight?: 'semibold' }
+/** `cut`: which pieces the band cuts to its width, the lower first: a subagent's words, then the outcome. `opening`
+ * and `closing` stay around what's cut, as quotes do. */
+type Segment = { text: string; color?: string; weight?: 'semibold'; cut?: 1 | 2; opening?: string; closing?: string }
 
 /** A piece of the line in the theme's text colour, unless `color` names another. */
 function segment(text: string, color?: string, weight?: 'semibold'): Segment {
@@ -31,15 +33,40 @@ function piece(text: string, color?: string): Segment[] {
 }
 
 /** The band's one line, as coloured pieces: the run's outcome or progress, then what's for the prompt. What changes
- * comes first, so a narrow terminal cuts the target last. */
-export function segments(run: BandRun, now: number): Segment[] {
-  return [...outcomeSegments(run, now), ...pointer(run.ended), ...(run.target ? piece(run.target) : []), ...by(run.by)]
+ * comes first, so a narrow terminal cuts the target last. At `columns`, the cells the band is laid out in, a
+ * subagent's words and then a long outcome are cut first, so where the failures are and the target stay drawn. */
+export function segments(run: BandRun, now: number, columns?: number): Segment[] {
+  return fit([...outcomeSegments(run, now), ...pointer(run.ended), ...(run.target ? piece(run.target) : []), ...by(run.by)], columns)
+}
+
+/** The pieces cut to `columns` by those that can run long, in their `cut` order, each ending with `…` inside its
+ * `opening` and `closing`, no space before it. One with nothing left goes with its separator, so where the failures
+ * are and the target keep the room, unless it's an outcome whose `…` alone fits. What still doesn't fit is left to the band's own cut at its width. No width
+ * known, or room to spare, leaves them whole. */
+function fit(parts: Segment[], columns: number | undefined): Segment[] {
+  if (columns === undefined) return parts
+  let fitted = parts
+  for (const rank of [1, 2] as const) {
+    const over = fitted.reduce((total, part) => total + [...part.text].length, 0) - columns
+    const index = fitted.findIndex(part => part.cut === rank)
+    const long = fitted[index]
+    if (over <= 0) break
+    if (!long) continue
+    const { opening = '', closing = '' } = long
+    const body = [...long.text].slice([...opening].length, [...long.text].length - [...closing].length)
+    const kept = body.slice(0, Math.max(0, body.length - over - 1)).join('').trimEnd()
+    const shows = kept !== '' || (long.cut === 2 && body.length > over)
+    fitted = shows ? fitted.with(index, { ...long, text: `${opening}${kept}…${closing}` }) : fitted.filter((_, at) => at !== index && at !== index - 1)
+  }
+  return fitted
 }
 
 /** Which subagent started the run, by its own description, quoted since the words are the agent's: last, so a narrow
  * terminal cuts it first. */
 function by(description: string | undefined): Segment[] {
-  return description ? piece(`by "${description}"`) : []
+  const opening = 'by "'
+  const closing = '"'
+  return description ? [SEPARATOR, { ...segment(`${opening}${description}${closing}`), cut: 1, opening, closing }] : []
 }
 
 /** The run alone: going, with its time, gauge and phase, or ended, with its outcome. */
@@ -63,7 +90,7 @@ function endedSegments(tool: string, ended: NonNullable<BandRun['ended']>): Segm
     segment(tool, undefined, 'semibold'),
     ...piece(stopwatch(elapsed)),
     ...(comparison ? [segment(' '), segment(comparison, ORANGE)] : []),
-    ...(detail ? piece(detail, ok ? undefined : 'error') : []),
+    ...(detail ? [SEPARATOR, { ...segment(detail, ok ? undefined : 'error'), cut: 2 as const }] : []),
   ]
 }
 
@@ -126,8 +153,8 @@ export function elsewhereTree({ Text }: Elements, runs: ElsewhereRun[]): RenderE
 }
 
 /** The run above the prompt. */
-export function runTree(elements: Elements, run: BandRun, now: number): RenderElement {
-  return line(elements, segments(run, now))
+export function runTree(elements: Elements, run: BandRun, now: number, columns?: number): RenderElement {
+  return line(elements, segments(run, now, columns))
 }
 
 /** A finished run's row in the transcript: its outcome as the band drew it, then its first failures and how many more.

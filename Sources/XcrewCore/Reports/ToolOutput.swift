@@ -113,15 +113,15 @@ public struct ToolOutput: Sendable {
         }
     }
 
-    /// Keeps the summary to one line.
-    static let maxDetail = 100
     static let testsDidNotRun = "build failed, tests didn't run"
     /// A test run whose counts are all 0 reports SUCCEEDED; it's usually a filter that matched nothing.
     static let noTestsRan = "no tests ran"
 
+    /// The run's outcome, its detail one line: each whitespace run, a newline among them, one space, as the band draws
+    /// one line. The report Claude reads keeps its newlines.
     public var summary: Summary {
         guard let found = foundSummary else { return Summary(ok: !isError) }
-        return Summary(ok: found.ok, detail: found.detail.map(Self.shorten))
+        return Summary(ok: found.ok, detail: found.detail.map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") })
     }
 
     /// Whether the text holds nothing in its server's own forms: no JSON shape it uses, and from MobileBuildMCP not one
@@ -388,9 +388,5 @@ public struct ToolOutput: Sendable {
 
     static func basename(_ path: String) -> String {
         path.split(separator: "/", omittingEmptySubsequences: false).last.map(String.init) ?? path
-    }
-
-    static func shorten(_ text: String) -> String {
-        text.count > maxDetail ? "\(text.prefix(maxDetail - 1))…" : text
     }
 }

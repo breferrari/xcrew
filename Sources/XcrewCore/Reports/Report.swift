@@ -188,27 +188,20 @@ public struct Report: Sendable, Equatable {
 
     /// A summary that names its first failing test, naming `first` in place of `named`, the text's first, when that one
     /// is no failure, and after it when the text names none. With no failing test, `first` nil, the one the text named
-    /// goes. The summary is one line, shortened, which can cut the name it ends with: a cut name is matched by its start,
-    /// and what this gives is shortened again. Only a failed run's counts, `N of M failed`, get a test named after them.
+    /// goes. Only a failed run's counts, `N of M failed`, get a test named after them.
     static func naming(_ detail: String?, first: String?, insteadOf named: String?) -> String? {
         guard let detail else { return nil }
         // A text that names no failing test, as one in a shape it isn't read in, gets the first in the same form.
         let separator = ToolOutput.Summary.beforeFirstFailing
         guard let named else {
             guard let first, ToolOutput.Summary.isFailedCounts(detail[...]) else { return detail }
-            return ToolOutput.shorten(detail + separator + first)
+            return detail + separator + first
         }
         guard first != named else { return detail }
-        let base: Substring
-        if detail.hasSuffix(separator + named) {
-            base = detail.dropLast((separator + named).count)
-        } else if detail.hasSuffix("…"), let cut = detail.ranges(of: separator).first(where: { named.hasPrefix(detail[$0.upperBound...].dropLast()) }) {
-            base = detail[..<cut.lowerBound]
-        } else {
-            return detail
-        }
+        guard detail.hasSuffix(separator + named) else { return detail }
+        let base = detail.dropLast((separator + named).count)
         guard ToolOutput.Summary.isFailedCounts(base) else { return detail }
-        return ToolOutput.shorten(String(base) + (first.map { separator + $0 } ?? ""))
+        return String(base) + (first.map { separator + $0 } ?? "")
     }
 
     /// The task Claude Code named in a handle: the one after "moved to the background as task", in each of its wordings
