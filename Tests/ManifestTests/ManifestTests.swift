@@ -1926,15 +1926,19 @@ import XcrewTestSupport
             let breaches = DirectoryRule.breaches(in: source.text, allowing: source.name == "register.ts" ? Self.stillTakingTheAPI : [])
             #expect(breaches.isEmpty, "\(source.name): \(breaches)")
         }
-        // No function of the hooks module takes `$`, and the library's two functions that still do are named nowhere
-        // else in it: the directory reads a name without regard to scope, so a local `read` would read as `$` passed to it.
+        // No top-level function of the hooks module takes `$` first, and the library's two functions that still do
+        // appear in it only as their import and as a call handed `$`: the directory reads a name without regard to
+        // scope, so any other `read`, a local, a parameter or a field, would read as `$` passed to it.
         let register = DirectoryRule.blanked(try #require(sources.first { $0.name == "register.ts" }).text)
         #expect(register.matches(of: /(?m)^(?:export )?(?:async )?function (\w+)\s*\(\s*\$/).isEmpty)
         #expect(Self.stillTakingTheAPI == ["read", "update"])
+        let code = register.replacing(/(?m)^import \{[^}]*\}\s*from[^\n]*\n/, with: "")
         for name in Self.stillTakingTheAPI {
-            let code = register.replacing(/(?m)^import [^\n]*\n/, with: "")
-            let bindings = code.matches(of: try Regex("\\b(?:const|let|var|function|class)\\s+\(name)\\b|\\(\\s*\(name)\\s*[:),=]|,\\s*\(name)\\s*[),=]|\\b\(name)\\s*=>|\\{[^}]*\\b\(name)\\b[^}]*\\}\\s*=")).count
-            #expect(bindings == 0, "\(name) is bound \(bindings) times in register.ts besides its import")
+            let others = code.matches(of: try Regex("\\b\(name)\\b(?!\\(\\s*\\$\\s*,)")).filter { found in
+                let before = code[..<found.range.lowerBound].last
+                return !(before.map { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "$" || $0 == "." } ?? false)
+            }.map { found in code[..<found.range.lowerBound].filter { $0 == "\n" }.count + 1 }
+            #expect(others.isEmpty, "\(name) is named in register.ts besides its import and calls handed $, on lines \(others)")
         }
     }
 
@@ -1991,7 +1995,7 @@ import XcrewTestSupport
     /// refers to, `wroteConfigValue` `WROTE_CONFIG`. A member's pair spells its address whole, with the key its const names.
     @Test func eachStatePairReachesItsOwnValue() throws {
         let register = try #require(try Self.sources().first { $0.name == "register.ts" }).text
-        let closures = DirectoryRule.blanked(register).matches(of: /\b(?:get|set):\s*(?:\([^)]*\)|\w+)\s*=>\s*\$\.state\./).count
+        let closures = DirectoryRule.blanked(register).matches(of: /\$\.state\.\w+\s*\(/).count
         let pairs = register.matches(of: /(\w+)Value: \{\s*get: [^\n]*?\$\.state\.get\(([^\n]*?)\),\s*set: [^\n]*?\$\.state\.set\(([^\n]*?), value, options\),?\s*\}/)
         #expect(!pairs.isEmpty && pairs.count * 2 == closures)
         for pair in pairs {

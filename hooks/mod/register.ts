@@ -561,13 +561,13 @@ export const register: Register = on => {
       toast: text => $.ui.toast(text),
       closePane: pane => $.ui.close(pane),
     } satisfies Partial<Reach>
-    const task = [...backgrounded.keys()].find(id => !backgrounded.get(id)?.read && e.text.includes(id))
+    const task = [...backgrounded.keys()].find(id => !backgrounded.get(id)?.taken && e.text.includes(id))
     const call = task === undefined ? undefined : backgrounded.get(task)
     if (task === undefined || !call) return next(e)
     // The notification ends the run: its log is followed no more.
     call.stop?.()
     const reading = readTask(reach, call, e.text)
-    backgrounded.set(task, { ...call, read: reading.then(Boolean) })
+    backgrounded.set(task, { ...call, taken: reading.then(Boolean) })
     const reply = await reading
     // A read that failed for it, its report's among them, is said with it.
     const context = [...(e.context ?? []), ...(reply?.notes ?? []), ...failedReads.take()]
@@ -584,11 +584,11 @@ export const register: Register = on => {
     const task = (e.props as { task?: { id?: string; status?: string; durationMs?: number } }).task
     const call = task?.id === undefined ? undefined : backgrounded.get(task.id)
     // A row drawn before its notification is read leaves the call to the reading; a later drawing says what it found.
-    if (task?.id !== undefined && call?.read) {
+    if (task?.id !== undefined && call?.taken) {
       backgrounded.delete(task.id)
       void quietly(() =>
         $.clock.after(0, async () => {
-          if (await call?.read) return
+          if (await call?.taken) return
           const now = await quietly(() => $.clock.now())
           if (now === undefined) return
           const usesBand = drawsBand((await quietly(() => $.session.surfaces())) ?? [])
@@ -869,7 +869,7 @@ export const register: Register = on => {
 type Ending = { tool: string; scope: string; key?: string; startedAt: number; earlierFailed: readonly number[]; server: string; kind: ToolKind; earlier: readonly number[]; usesBand: boolean; fullSuite: boolean; allOfScope: boolean; toolUseId?: string; by?: string }
 
 /** A call moved to the background, as its notification's reading needs it: once read, whether its result was. */
-type Backgrounded = Ending & { repeated: boolean; launches: boolean; log?: string; read?: Promise<boolean>; keyFor?: (scheme: string) => { scope: string; key: string }; stop?: () => void }
+type Backgrounded = Ending & { repeated: boolean; launches: boolean; log?: string; taken?: Promise<boolean>; keyFor?: (scheme: string) => { scope: string; key: string }; stop?: () => void }
 
 /**
  * Records how a run ended: its failures, the ledger when the CLI read the run (`isRead`) and
@@ -1396,9 +1396,9 @@ async function readXcodeStart({ spawn, root, now, after, buildValue, problemsVal
   const listings = listingsSeen()
   const answered = await answer({ spawn, root, now, after, buildValue, problemsValue }, ['project', '--xcode'])
   if (xcodeHostsServerOf(answered) === undefined) return undefined
-  const reply = xcodeSelectionOf(answered)
-  if (reply) xcodeStarted(reply.scheme, reply.activeProfile, listings)
-  xcodeSelection = reply ? { state: reply.state, follows: reply.follows } : null
+  const selection = xcodeSelectionOf(answered)
+  if (selection) xcodeStarted(selection.scheme, selection.activeProfile, listings)
+  xcodeSelection = selection ? { state: selection.state, follows: selection.follows } : null
   return xcodeSelection
 }
 
@@ -1726,10 +1726,10 @@ async function agentDescription({ listAgents }: Pick<Reach, 'listAgents'>, agent
 
 /** Reads the other worktrees' runs into the line: what the CLI answers, or what it held, until that ages out. */
 async function readElsewhere({ spawn, root, now, after, buildValue, problemsValue, elsewhereValue, invalidate }: AnswerReach & Pick<Reach, 'elsewhereValue' | 'invalidate'>): Promise<void> {
-  const reply = elsewhereOf(await answerInBackground({ spawn, root, now, after, buildValue, problemsValue }, ['runs']))
+  const elsewhere = elsewhereOf(await answerInBackground({ spawn, root, now, after, buildValue, problemsValue }, ['runs']))
   const at = await quietly(() => now())
   if (at === undefined) return
-  await quietly(() => updateValue(elsewhereValue, elsewhereState.initial, held => afterRead(held, reply, at)))
+  await quietly(() => updateValue(elsewhereValue, elsewhereState.initial, held => afterRead(held, elsewhere, at)))
   await quietly(() => invalidate('ui.render'))
 }
 
