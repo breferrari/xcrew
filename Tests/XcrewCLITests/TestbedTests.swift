@@ -618,7 +618,7 @@ struct TestbedEvidenceTests {
         var fake = try #require(context.machine.runner as? FakeRunner)
         fake.responses["sysctl -n hw.perflevel0.physicalcpu"] = .init(status: 0, stdout: "8\n")
         let slow = SlowRunner(fake)
-        let machine = Machine(environment: context.machine.environment, home: context.machine.home, runner: slow, processID: context.machine.processID, applications: context.machine.applications, now: context.machine.now, files: RootedFiles(roots: [context.machine.home, context.machine.applications]))
+        let machine = Machine(environment: context.machine.environment, home: context.machine.home, runner: slow, processID: context.machine.processID, applications: context.machine.applications, now: context.machine.now, files: RootedFiles(roots: [context.machine.home, context.machine.applications]), workingDirectory: context.machine.workingDirectory)
         let run = await Run("evidence", context: CheckContext(project: project, machine: machine), stdin: Self.input)
         #expect(run.text.contains("these test runs"), "\(run.text)")
         #expect(slow.peakArchiveReads >= 2)

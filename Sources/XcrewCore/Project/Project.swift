@@ -13,7 +13,7 @@ public struct Project: Sendable, Equatable {
 
     /// The project mcs or Claude Code names, else the working directory.
     public static func current(machine: Machine = .live) -> Project {
-        let path = machine.value("MCS_PROJECT_PATH") ?? machine.value("CLAUDE_PROJECT_DIR") ?? FileManager.default.currentDirectoryPath
+        let path = machine.value("MCS_PROJECT_PATH") ?? machine.value("CLAUDE_PROJECT_DIR") ?? machine.workingDirectory.path
         return Project(root: URL(fileURLWithPath: path, isDirectory: true), home: machine.home)
     }
 
