@@ -381,16 +381,16 @@ import XcrewTestSupport
         #expect(!report.notes.contains { $0.contains("changed line") })
     }
 
-    /// `Core` compiles `Core/Store.swift`, `CoreInterface` compiles `CoreInterface/StoreAPI.swift`, `Feature` compiles
-    /// `Feature/Page.swift` and `FeatureTests` compiles `FeatureTests/PageTests.swift`. No target lists `Loose.swift`.
+    /// `Core` compiles `Core/Core.swift`, `CoreInterface` compiles `CoreInterface/CoreInterface.swift`, `Feature` compiles
+    /// `Feature/Feature.swift` and `FeatureTests` compiles `FeatureTests/FeatureTests.swift`. No target lists `Loose.swift`.
     static let moduleFiles = """
         // !$*UTF8*$!
         { archiveVersion = 1; objects = {
           G = { isa = PBXGroup; sourceTree = "<group>"; children = (C, I, P, T); };
-          C = { isa = PBXFileReference; path = Core/Store.swift; sourceTree = "<group>"; };
-          I = { isa = PBXFileReference; path = CoreInterface/StoreAPI.swift; sourceTree = "<group>"; };
-          P = { isa = PBXFileReference; path = Feature/Page.swift; sourceTree = "<group>"; };
-          T = { isa = PBXFileReference; path = FeatureTests/PageTests.swift; sourceTree = "<group>"; };
+          C = { isa = PBXFileReference; path = Core/Core.swift; sourceTree = "<group>"; };
+          I = { isa = PBXFileReference; path = CoreInterface/CoreInterface.swift; sourceTree = "<group>"; };
+          P = { isa = PBXFileReference; path = Feature/Feature.swift; sourceTree = "<group>"; };
+          T = { isa = PBXFileReference; path = FeatureTests/FeatureTests.swift; sourceTree = "<group>"; };
           TC = { isa = PBXNativeTarget; name = Core; productType = "com.apple.product-type.framework"; buildPhases = (SC); };
           SC = { isa = PBXSourcesBuildPhase; files = (BC); };
           BC = { isa = PBXBuildFile; fileRef = C; };
@@ -413,15 +413,15 @@ import XcrewTestSupport
         let project = Project.temporary(containing: ["App.xcodeproj"])
         project.write(Self.moduleFiles, to: "App.xcodeproj/project.pbxproj")
         let root = ProjectLayout.canonical(project.root)
-        let files = ["Core/Store.swift", "CoreInterface/StoreAPI.swift", "Loose.swift", "FeatureTests/PageTests.swift"].map { "\(root)/\($0)" }
+        let files = ["Core/Core.swift", "CoreInterface/CoreInterface.swift", "Loose.swift", "FeatureTests/FeatureTests.swift"].map { "\(root)/\($0)" }
         let split = ChangedLineCoverage.unbuilt(files, in: WorkspaceGraph.read(project), holding: ["Feature", "CoreInterface", "CoreTesting"])
         #expect(split.unbuilt == [.init(target: "Core", files: 1)])
-        #expect(split.outside == ["CoreInterface/StoreAPI.swift", "Loose.swift", "FeatureTests/PageTests.swift"].map { "\(root)/\($0)" })
+        #expect(split.outside == ["CoreInterface/CoreInterface.swift", "Loose.swift", "FeatureTests/FeatureTests.swift"].map { "\(root)/\($0)" })
         let withBundle = ChangedLineCoverage.unbuilt(files, in: WorkspaceGraph.read(project), holding: ["Feature", "CoreInterface", "CoreTesting", "FeatureTests"])
         #expect(withBundle.unbuilt == split.unbuilt && withBundle.outside == split.outside, "the test bundle the coverage holds, as a run's does, changes nothing")
     }
 
-    /// A run's note names the module its coverage holds nothing of, read from the project's targets: `CartUI` builds `CartView.swift`
+    /// A run's note names the module its coverage holds nothing of, read from the project's targets: `Feature` builds `CartView.swift`
     /// and isn't in the coverage, which holds `Cart` alone.
     @Test(.enabled(if: Testbed.isCheckedOut, "no test bed"))
     func aRunsNoteNamesAModuleItsCoverageHoldsNothingOf() async throws {
@@ -431,27 +431,27 @@ import XcrewTestSupport
             { archiveVersion = 1; objects = {
               G = { isa = PBXGroup; sourceTree = "<group>"; children = (V); };
               V = { isa = PBXFileReference; path = Sources/Cart/CartView.swift; sourceTree = "<group>"; };
-              TU = { isa = PBXNativeTarget; name = CartUI; productType = "com.apple.product-type.framework"; buildPhases = (SU); };
+              TU = { isa = PBXNativeTarget; name = Feature; productType = "com.apple.product-type.framework"; buildPhases = (SU); };
               SU = { isa = PBXSourcesBuildPhase; files = (BU); };
               BU = { isa = PBXBuildFile; fileRef = V; };
             }; rootObject = G; }
             """, to: "App.xcodeproj/project.pbxproj")
-        #expect(try await note(project, run(project)) == "xcrew: 2 of 3 changed lines that can run ran in this test run. Not run: Cart.swift:6. This test run's coverage holds nothing of CartUI, where 1 changed file is.")
+        #expect(try await note(project, run(project)) == "xcrew: 2 of 3 changed lines that can run ran in this test run. Not run: Cart.swift:6. This test run's coverage holds nothing of Feature, where 1 changed file is.")
     }
 
     /// A module the run's coverage holds nothing of is named, apart from a file the coverage leaves out of a module it built.
     @Test func aModuleTheCoverageHoldsNothingOfIsNamed() {
-        let one = ChangedLineCoverage(outside: ["/p/StoreAPI.swift"], unbuilt: [.init(target: "Core", files: 2), .init(target: "Network", files: 3)])
-        #expect(one.sentence == "this test run's coverage holds nothing of Core or Network, where 5 changed files are. 1 changed file isn't in this run's coverage: StoreAPI.swift.")
-        let two = ChangedLineCoverage(lines: ["/p/Page.swift": [4: true]], unbuilt: [.init(target: "Core", files: 1)], runs: 2)
+        let one = ChangedLineCoverage(outside: ["/p/CoreInterface.swift"], unbuilt: [.init(target: "Core", files: 2), .init(target: "CoreTesting", files: 3)])
+        #expect(one.sentence == "this test run's coverage holds nothing of Core or CoreTesting, where 5 changed files are. 1 changed file isn't in this run's coverage: CoreInterface.swift.")
+        let two = ChangedLineCoverage(lines: ["/p/Feature.swift": [4: true]], unbuilt: [.init(target: "Core", files: 1)], runs: 2)
         #expect(two.sentence == "the 1 changed line that can run ran in these test runs. These test runs' coverage holds nothing of Core, where 1 changed file is.")
     }
 
     /// Across a branch's runs, a module is named so only when every run's coverage holds nothing of it.
     @Test func aModuleIsNamedSoOnlyWhenEveryRunHoldsNothingOfIt() {
-        let first = ChangedLineCoverage(unbuilt: [.init(target: "Core", files: 1), .init(target: "Network", files: 1)])
-        let second = ChangedLineCoverage(unbuilt: [.init(target: "Network", files: 1)])
-        #expect(ChangedLineCoverage.merged([first, second]).unbuilt == [.init(target: "Network", files: 1)])
+        let first = ChangedLineCoverage(unbuilt: [.init(target: "Core", files: 1), .init(target: "CoreTesting", files: 1)])
+        let second = ChangedLineCoverage(unbuilt: [.init(target: "CoreTesting", files: 1)])
+        #expect(ChangedLineCoverage.merged([first, second]).unbuilt == [.init(target: "CoreTesting", files: 1)])
     }
 
     /// `AppUITests`, a UI test target, builds its folder but for `Moved.swift`, which an exception set moves and which it
