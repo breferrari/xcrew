@@ -261,9 +261,9 @@ struct MobileText: Sendable {
 
     /// With `showTestTiming` on, a test run lists every passing test under `Test Results:`. This keeps the failures, the
     /// failing and skipped tests' lines, a repeated test's line counting its runs, which nothing else says, and the
-    /// summary, and counts the other passing tests, however few: the run's result bundle lists them all. Nil when there's
-    /// none to count, as when the summary counts an expected failure's line as no passing test, or the text is another
-    /// shape.
+    /// summary, and counts the other passing tests, however few: the run's result bundle lists them all. Nil when the
+    /// summary leaves none to count, as when the only other line is an expected failure's, which it doesn't count as
+    /// passed, or the text is another shape.
     func compacted() -> MobileText? {
         guard header.map({ MobileBuildMCPLine.isTestHeader($0.text) }) == true, let start = testResultsStart ?? cutListStart else { return nil }
         let headingWasCut = testResultsStart == nil

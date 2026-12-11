@@ -167,6 +167,8 @@ func failingRunText(passing: Int) -> String {
     @Test func aListWhoseSummaryCountsNoPassingTestIsLeftAsWritten() {
         let text = failingRunText(passing: 1).replacingOccurrences(of: "1 test failed, 1 passed", with: "1 test failed, 0 passed")
         #expect(ToolOutput(text: text, server: .mobileBuildMCP).compactTestText == nil)
+        let repeated = failingRunText(passing: 2).replacingOccurrences(of: "  ✅ FormatterTests/test_case0() (0.001s)", with: "  ✅ FormatterTests/test_case0(): passed 5 of 5 runs")
+        #expect(ToolOutput(text: repeated.replacingOccurrences(of: "1 test failed, 2 passed", with: "1 test failed, 1 passed"), server: .mobileBuildMCP).compactTestText == nil)
     }
 
     @Test func aListClaudeCodeAlreadyCutIsCountedWhole() {
