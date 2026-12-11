@@ -58,6 +58,16 @@ import XcrewTestSupport
         #expect(notification.replacingResult(with: "short") == first.replacingOccurrences(of: "one", with: "short") + "\n" + second)
     }
 
+    /// A text on several lines that starts with a line break, as an unfolded one does, follows a failed task's "Task
+    /// failed: " on its line, in the summary as in the result.
+    @Test func aShorterTextFollowsThePrefixOnItsLine() throws {
+        let failed = { (block: String) in "<task-notification>\n<task-id>kftef69ug</task-id>\n<status>failed</status>\n\(block)\n</task-notification>" }
+        let summary = try #require(TaskNotification(failed("<summary>Task failed: long</summary>")))
+        #expect(summary.replacingResult(with: "\n🧪 Test\n\nErrors (1):") == failed("<summary>Task failed: 🧪 Test\n\nErrors (1):</summary>"))
+        let result = try #require(TaskNotification(failed("<summary>MCP task kftef69ug failed.</summary>\n<result>\nTask failed: long\n</result>")))
+        #expect(result.replacingResult(with: "\n🧪 Test\n\nErrors (1):") == failed("<summary>MCP task kftef69ug failed.</summary>\n<result>\nTask failed: 🧪 Test\n\nErrors (1):\n</result>"))
+    }
+
     /// The result's own text in the notification's place: the shorter result Claude reads keeps the notification around it.
     @Test func aShorterResultKeepsTheNotification() throws {
         let notification = try #require(TaskNotification(try Self.fixture("taskNotification")))

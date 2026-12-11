@@ -68,14 +68,6 @@ struct FailedNotificationTests {
         #expect(result.replacingResult(with: "short") == Self.inResult("short"))
     }
 
-    /// A text on several lines that starts with a line break, as an unfolded one does, follows "Task failed: " on its line.
-    @Test func aShorterTextFollowsThePrefixOnItsLine() throws {
-        let summary = try #require(TaskNotification(Self.inSummary("long")))
-        #expect(summary.replacingResult(with: "\n🧪 Test\n\nErrors (1):") == Self.inSummary("🧪 Test\n\nErrors (1):"))
-        let result = try #require(TaskNotification(Self.inResult("Task failed: long")))
-        #expect(result.replacingResult(with: "\n🧪 Test\n\nErrors (1):") == Self.inResult("Task failed: 🧪 Test\n\nErrors (1):"))
-    }
-
     /// A killed task's notification carries nothing of the server's: it's read from the log, as before.
     @Test func aKilledTaskIsReadFromItsLogAlone() async throws {
         let killed = Self.inSummary(try Self.text()).replacingOccurrences(of: "<status>failed</status>", with: "<status>killed</status>")

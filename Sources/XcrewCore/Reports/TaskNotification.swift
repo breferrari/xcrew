@@ -8,8 +8,6 @@ public struct TaskNotification: Sendable, Equatable {
     public var status: String
     let text: String
     let body: Range<String.Index>?
-    /// Whether the body follows Claude Code's "Task failed: ".
-    let isPrefixed: Bool
 
     /// The first notification in `text`; nil when it has no status. The result may hold anything, tags included, so it
     /// runs to the last `</result>` line before its notification's end.
@@ -22,15 +20,12 @@ public struct TaskNotification: Sendable, Equatable {
             // A failed task's text follows the same prefix in a result block as in a summary.
             let prefix = status == "failed" ? text.range(of: "Task failed: ", options: .anchored, range: start.upperBound..<end.lowerBound) : nil
             body = (prefix?.upperBound ?? start.upperBound)..<end.lowerBound
-            isPrefixed = prefix != nil
         } else if status == "failed", let start = text.range(of: "<summary>Task failed: ", range: closing.upperBound..<ending),
                   let end = text.range(of: "</summary>", options: .backwards, range: start.upperBound..<ending) {
             // An MCP tool's error result, as MobileBuildMCP gives a failing run: Claude Code puts it in the summary.
             body = start.upperBound..<end.lowerBound
-            isPrefixed = true
         } else {
             body = nil
-            isPrefixed = false
         }
     }
 
@@ -48,10 +43,11 @@ public struct TaskNotification: Sendable, Equatable {
         }
     }
 
-    /// The notification with `result` in its result's place; after "Task failed: ", from its first line on, so the prefix
-    /// stays on that line.
+    /// The notification with `result` in its result's place, its leading line breaks dropped after "Task failed: " so the
+    /// prefix stays on the result's first line.
     public func replacingResult(with result: String) -> String {
         guard let body else { return text }
-        return text.replacingCharacters(in: body, with: isPrefixed ? String(result.drop(while: \.isNewline)) : result)
+        let prefixed = text[..<body.lowerBound].hasSuffix("Task failed: ")
+        return text.replacingCharacters(in: body, with: prefixed ? String(result.drop(while: \.isNewline)) : result)
     }
 }
