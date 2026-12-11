@@ -11,7 +11,9 @@ enum RunXcode {
         let bytes = line.utf8
         guard let end = CompilerDiagnostic.end(of: developerBytes, in: bytes) else { return nil }
         let before = bytes[..<bytes.index(end, offsetBy: -developer.utf8.count)]
-        let start = before.lastIndex { $0 == UInt8(ascii: " ") || $0 == UInt8(ascii: "\"") }.map { before.index(after: $0) } ?? before.startIndex
+        let start = before.indices.last { at in
+            (before[at] == UInt8(ascii: " ") || before[at] == UInt8(ascii: "\"")) && before.index(after: at) < before.endIndex && before[before.index(after: at)] == UInt8(ascii: "/")
+        }.map { before.index(after: $0) } ?? before.startIndex
         return URL(fileURLWithPath: String(Substring(before[start...])))
     }
 
@@ -20,9 +22,11 @@ enum RunXcode {
         Xcodes.install(at: app, files: files).map(\.build).flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    /// The build of the Xcode a MobileBuildMCP run's log names first, read only as far as that line.
+    /// The build of the Xcode a MobileBuildMCP run's log names in its head, the invocation that ends at the first blank
+    /// line, read no further.
     static func build(ofLog log: URL, on machine: Machine) -> String? {
-        guard let app = try? LogLines.first(in: log, app(in:)) else { return nil }
+        let found = try? LogLines.first(in: log) { line -> URL?? in line.isEmpty ? .some(nil) : app(in: line).map { .some($0) } }
+        guard let app = found ?? nil else { return nil }
         return build(ofApp: machine.onThisMachine(app), files: machine.files)
     }
 

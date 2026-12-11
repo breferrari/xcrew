@@ -481,3 +481,21 @@ test('a run whose Xcode build is unknown keeps its scope\'s usual time', async (
 test('a scope\'s Xcode build goes with the scope', () => {
   expect([...storedScopes(['xcode.k'])]).toEqual(['k'])
 })
+
+/** Two runs that end together on a new build start the scope afresh once: neither one's time is lost. */
+test('two runs ending together on another Xcode build both keep their time', async ($, on) => {
+  let release: () => void = () => {}
+  const bothAsked = new Promise<void>(resolve => { release = resolve })
+  let asked = 0
+  const overlapped = async () => {
+    asked += 1
+    if (asked === 2) release()
+    await bothAsked
+    return []
+  }
+  const { clock, store } = session(on, { overlapped, took: [30_000, 30_000], reports: [{ ok: true, xcodeBuild: '27C60' }, { ok: true, xcodeBuild: '27C60' }], stored: { [historyKey(scopeKey('/work/App', 'BuildProject'))]: [60_000], [xcodeKey(scopeKey('/work/App', 'BuildProject'))]: '27C52', [updatedKey(scopeKey('/work/App', 'BuildProject'))]: NOW } })
+  await start($, clock)
+  await Promise.all([callTool($, 'mcp__xcode__BuildProject'), callTool($, 'mcp__xcode__BuildProject')])
+  await clock.settle()
+  expect(store.get(historyKey(scopeKey('/work/App', 'BuildProject')))).toEqual([30_000, 30_000])
+})

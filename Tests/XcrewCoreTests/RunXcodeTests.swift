@@ -16,8 +16,7 @@ import XcrewTestSupport
 
         """
 
-    /// A MobileBuildMCP build's report, its log under the home holding `log`, on a Mac whose applications hold `apps`
-    /// and whose processes are `programs`.
+    /// A MobileBuildMCP build's report, its log holding `log`, on a Mac whose applications hold `apps`.
     func mobileReport(log: String, apps: [(name: String, build: String)]) async -> Report {
         let project = Project.temporary()
         let home = project.root.appending(path: "home")
@@ -44,6 +43,18 @@ import XcrewTestSupport
     @Test func aMobileBuildMCPRunNamesTheBuildOfTheXcodeItsLogNames() async {
         let report = await mobileReport(log: Self.logHead, apps: [("Xcode-27.2.0.app", "27C52"), ("Xcode-26.4.app", "17E192")])
         #expect(report.xcodeBuild == "27C52")
+    }
+
+    /// A path with a space is quoted whole.
+    @Test func anXcodeWhoseNameHasASpaceIsReadWhole() {
+        let line = #"    "/Applications/Xcode 27.app/Contents/Developer/usr/bin/xcodebuild" -scheme Feature build"#
+        #expect(RunXcode.app(in: Substring(line))?.path == "/Applications/Xcode 27.app")
+    }
+
+    /// The invocation is the log's head, which ends at its first blank line: a path further down isn't the one that ran.
+    @Test func aPathBelowTheHeadIsNotRead() async {
+        let log = "Command line invocation:\n    xcodebuild -scheme Feature build\n\nSwiftCompile normal arm64 /p/Kit.swift\n    /Applications/Xcode-27.2.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc\n"
+        #expect(await mobileReport(log: log, apps: [("Xcode-27.2.0.app", "27C52")]).xcodeBuild == nil)
     }
 
     @Test func aLogNamingNoXcodeNamesNoBuild() async {

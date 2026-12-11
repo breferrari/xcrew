@@ -981,7 +981,8 @@ async function endAfterResult({ spawn, root, now, after, buildValue, problemsVal
     key === undefined || xcodeBuild === undefined ? undefined : quietly(() => getStored(xcodeKey(key))),
   ])
   const overlapped = key !== undefined && overlappedOf(answer).length > 0
-  const rebuilt = typeof before === 'string' && before !== xcodeBuild
+  const isOtherBuild = (stored: unknown) => xcodeBuild !== undefined && typeof stored === 'string' && stored !== xcodeBuild
+  const rebuilt = isOtherBuild(before)
   await quietly(() => show(overlapped || rebuilt))
   if (key === undefined || overlapped) return
   // Another run of the scope may have ended while this one's check was out: the history is read again just before it's
@@ -989,7 +990,9 @@ async function endAfterResult({ spawn, root, now, after, buildValue, problemsVal
   const write = (durationWrites.get(key) ?? Promise.resolve()).then(async () => {
     // A failed run's time is kept apart: one that fails early would pull the usual time down. A scope gone stale since
     // the run began starts over whichever way the run ended.
-    const { passed, failed } = rebuilt ? { passed: [], failed: [] } : await earlierRuns({ getStored }, key, run.startedAt)
+    // The build is read again here too: a run that ended alongside on the same new build may have started afresh already.
+    const startsAfresh = xcodeBuild !== undefined && isOtherBuild(await quietly(() => getStored(xcodeKey(key))))
+    const { passed, failed } = startsAfresh ? { passed: [], failed: [] } : await earlierRuns({ getStored }, key, run.startedAt)
     const add = (runs: readonly number[]) => [...runs, elapsed].slice(-HISTORY)
     await quietly(() => setStored(historyKey(key), ok ? add(passed) : [...passed]))
     await quietly(() => setStored(failedKey(key), ok ? [...failed] : add(failed)))
