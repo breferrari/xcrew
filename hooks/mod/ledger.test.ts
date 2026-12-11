@@ -402,12 +402,12 @@ test('each branch keeps its own ledger, in the store, across sessions', async ($
   expect(await ledgerText($)).toContain(`Still red (1):\n- ${TEST}`)
 })
 
-test('a branch\'s ledger no run has written for two weeks is dropped', async ($, on) => {
-  const old = { entries: [{ test: 'Old/testGone', red: { scope: 'test_sim', at: 0, message: 'gone' } }], updated: Date.UTC(2026, 9, 1) }
+test('a branch\'s ledger no run has written for 30 days is dropped', async ($, on) => {
+  const old = { entries: [{ test: 'Old/testGone', red: { scope: 'test_sim', at: 0, message: 'gone' } }], updated: Date.UTC(2026, 8, 1) }
   const fresh = { entries: [{ test: 'New/testKept', red: { scope: 'test_sim', at: 0, message: 'kept' } }], updated: Date.UTC(2026, 9, 29) }
   let branch = 'feat/ledger'
   project(on, [FAILED], { branch: () => branch, stored: { 'ledger./work/App @ old': old, 'ledger./work/App @ fresh': fresh } })
-  // Writing this branch's ledger drops the ones no run has written for two weeks.
+  // Writing this branch's ledger drops the ones no run has written for 30 days.
   await run($)
   branch = 'old'
   expect(await ledgerText($)).toBe('No test has failed on old yet.')
@@ -517,10 +517,10 @@ test('two runs ending together each keep their entries', async ($, on) => {
   expect(text).toContain('Other/testOther')
 })
 
-test('a test no run has written for two weeks leaves the ledger, while the branch keeps it', async ($, on) => {
+test('a test no run has written for 30 days leaves the ledger, while the branch keeps it', async ($, on) => {
   const { clock } = project(on, [FAILED, { ok: false, failures: [{ title: 'Other/testOther', message: 'nope', isTest: true }] }])
   await run($, 'AppTests')
-  await clock.advance(15 * DAY_MS)
+  await clock.advance(31 * DAY_MS)
   await run($, 'OtherTests')
   const text = await ledgerText($)
   expect(text).not.toContain(TEST)

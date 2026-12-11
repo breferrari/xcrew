@@ -55,7 +55,7 @@ import XcrewTestSupport
     }
 
     /// A session's first record removes the stamps no session end removed for longer than they're kept, a session's
-    /// folder or an older xcrew's file, and leaves the newer ones: one left 15 days ago goes, one left 13 days ago stays.
+    /// folder or an older xcrew's file, and leaves the newer ones: one left 31 days ago goes, one left 29 days ago stays.
     @Test func aSessionsFirstRecordRemovesTheStampsLeftTooLong() throws {
         let given = context(nil).machine
         let now = Date(timeIntervalSince1970: 1_767_225_600)
@@ -65,9 +65,26 @@ import XcrewTestSupport
         SessionStamp.record("recent", on: machine, .mod, version: "0.13.0")
         try Data("{}".utf8).write(to: sessions.appending(path: "older.json"))
         let ago = { (days: Double) in now.addingTimeInterval(-days * 24 * 3600) }
-        try FileManager.default.setAttributes([.modificationDate: ago(15)], ofItemAtPath: sessions.appending(path: "old").path)
-        try FileManager.default.setAttributes([.modificationDate: ago(15)], ofItemAtPath: sessions.appending(path: "older.json").path)
-        try FileManager.default.setAttributes([.modificationDate: ago(13)], ofItemAtPath: sessions.appending(path: "recent").path)
+        try FileManager.default.setAttributes([.modificationDate: ago(31)], ofItemAtPath: sessions.appending(path: "old").path)
+        try FileManager.default.setAttributes([.modificationDate: ago(31)], ofItemAtPath: sessions.appending(path: "older.json").path)
+        try FileManager.default.setAttributes([.modificationDate: ago(29)], ofItemAtPath: sessions.appending(path: "recent").path)
+        SessionStamp.record(Self.session, on: machine, .briefing, version: "0.14.0")
+        #expect(Set(try FileManager.default.contentsOfDirectory(atPath: sessions.path)) == ["recent", Self.session])
+    }
+
+    /// Under a `cleanupPeriodDays` of 10, as the mod passes it, a stamp left 11 days ago goes and one left 9 days ago stays.
+    @Test func aStampIsKeptForTheDaysTheModPasses() throws {
+        let given = context(nil).machine
+        let now = Date(timeIntervalSince1970: 1_767_225_600)
+        let machine = Machine(environment: given.environment.merging(["XCREW_KEPT_DAYS": "10"]) { $1 }, home: given.home, runner: given.runner, processID: given.processID, now: { now }, files: given.files, workingDirectory: given.workingDirectory)
+        let sessions = machine.cacheFolder.appending(path: "sessions")
+        SessionStamp.record("old", on: machine, .mod, version: "0.13.0")
+        SessionStamp.record("recent", on: machine, .mod, version: "0.13.0")
+        try Data("{}".utf8).write(to: sessions.appending(path: "older.json"))
+        let ago = { (days: Double) in now.addingTimeInterval(-days * 24 * 3600) }
+        try FileManager.default.setAttributes([.modificationDate: ago(11)], ofItemAtPath: sessions.appending(path: "old").path)
+        try FileManager.default.setAttributes([.modificationDate: ago(11)], ofItemAtPath: sessions.appending(path: "older.json").path)
+        try FileManager.default.setAttributes([.modificationDate: ago(9)], ofItemAtPath: sessions.appending(path: "recent").path)
         SessionStamp.record(Self.session, on: machine, .briefing, version: "0.14.0")
         #expect(Set(try FileManager.default.contentsOfDirectory(atPath: sessions.path)) == ["recent", Self.session])
     }

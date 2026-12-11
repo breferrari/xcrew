@@ -111,12 +111,12 @@ test('/xcrew history lists each tool\'s usual duration, slowest first', async ($
 
 const DAY = 24 * 60 * 60_000
 
-test('/xcrew history drops a line no run has updated for two weeks', async ($, on) => {
+test('/xcrew history drops a line no run has updated for 30 days', async ($, on) => {
   const clock = mock.clock(on)
   const now = clock.now()
   mock.store(on, {
     [historyKey(scopeKey('', 'test_sim · › AppTests'))]: [60_000],
-    [updatedKey(scopeKey('', 'test_sim · › AppTests'))]: now - 15 * DAY,
+    [updatedKey(scopeKey('', 'test_sim · › AppTests'))]: now - 31 * DAY,
     [historyKey(scopeKey('', 'test_sim › AppTests'))]: [50_000],
     [updatedKey(scopeKey('', 'test_sim › AppTests'))]: now - DAY,
   })
@@ -130,9 +130,9 @@ test('/xcrew history drops a line no run has updated for two weeks', async ($, o
 })
 
 /** A month-old run says nothing about today's build: it mustn't count toward the usual time, or come back. */
-test('a run two weeks after its line was last updated starts the line afresh', async ($, on) => {
+test('a run 30 days after its line was last updated starts the line afresh', async ($, on) => {
   const clock = mock.clock(on)
-  mock.store(on, { [historyKey(scopeKey('', 'BuildProject'))]: [600_000, 600_000], [updatedKey(scopeKey('', 'BuildProject'))]: clock.now() - 15 * DAY })
+  mock.store(on, { [historyKey(scopeKey('', 'BuildProject'))]: [600_000, 600_000], [updatedKey(scopeKey('', 'BuildProject'))]: clock.now() - 31 * DAY })
   engine(on)
   on('tool.call', async () => {
     await clock.advance(30_000)
@@ -144,17 +144,35 @@ test('a run two weeks after its line was last updated starts the line afresh', a
   expect((await runCommand($, 'xcrew', 'history')).text).toContain('usual 0:30 · last 0:30 · 1 run  BuildProject')
 })
 
-test('/xcrew history keeps an undated line for two weeks from the first look', async ($, on) => {
+test('/xcrew history keeps an undated line for 30 days from the first look', async ($, on) => {
   const clock = mock.clock(on)
   mock.store(on, { [historyKey(scopeKey('', 'build_sim'))]: [60_000] })
   engine(on)
   await start($)
 
   expect((await runCommand($, 'xcrew', 'history')).text).toContain('build_sim')
-  await clock.advance(13 * DAY)
+  await clock.advance(29 * DAY)
   expect((await runCommand($, 'xcrew', 'history')).text).toContain('build_sim')
   await clock.advance(2 * DAY)
   expect((await runCommand($, 'xcrew', 'history')).text).toBe('No builds or test runs timed yet.')
+})
+
+/** Claude Code keeps sessions for `cleanupPeriodDays`: the history is kept that long too. */
+test('/xcrew history keeps a line for the days Claude Code keeps sessions', async ($, on) => {
+  const clock = mock.clock(on)
+  const now = clock.now()
+  mock.store(on, {
+    [historyKey(scopeKey('', 'build_sim'))]: [60_000],
+    [updatedKey(scopeKey('', 'build_sim'))]: now - 11 * DAY,
+    [historyKey(scopeKey('', 'test_sim'))]: [50_000],
+    [updatedKey(scopeKey('', 'test_sim'))]: now - 9 * DAY,
+  })
+  engine(on)
+  on('settings.read', () => ({ value: { cleanupPeriodDays: 10 } }))
+  await start($)
+  await clock.settle()
+
+  expect((await runCommand($, 'xcrew', 'history')).text).toBe('usual durations, over the last 10 runs of each tool\nusual 0:50 · last 0:50 · 1 run  test_sim')
 })
 
 test('/xcrew history with nothing timed yet says so', async ($, on) => {

@@ -135,7 +135,7 @@ test('runs another project left are no notes on this one', async ($, on) => {
 })
 
 test('red tests no run has written within the history\'s time are no longer news', async ($, on) => {
-  const old = NOW - 30 * 24 * 60 * 60_000
+  const old = NOW - 31 * 24 * 60 * 60_000
   const stale = { entries: [{ test: 'Old/testGone', red: { scope: 'test_sim', at: old, message: 'x' }, failing: 'test_sim', last: old }], updated: old }
   const clock = session(on, { ...runs(SLOW), 'ledger./work/App @ feat/card': stale })
   await start($, clock)

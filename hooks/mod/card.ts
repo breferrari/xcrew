@@ -26,7 +26,7 @@ export type ScopeHistory = { scope: string; runs: readonly number[]; tests?: num
  * What the card is made from: this folder and the checkout on it, the time now, the run scopes of its repository still
  * fresh, each with when a run last updated it, and the branch's ledger entries with when the ledger was last updated.
  */
-export type CardState = { folder: string; head: Head; now: number; scopes: readonly (ScopeHistory & { updated: unknown })[]; entries: readonly LedgerEntry[]; updated: unknown }
+export type CardState = { folder: string; head: Head; now: number; scopes: readonly (ScopeHistory & { updated: unknown })[]; entries: readonly LedgerEntry[]; updated: unknown; keptDays?: number }
 
 /**
  * The card as the CLI keeps it: its folder and branch, the time of its newest data and of its oldest, and its text, if
@@ -34,8 +34,8 @@ export type CardState = { folder: string; head: Head; now: number; scopes: reado
  * the ledger's entries when the ledger was last updated that long ago, else each red entry no run has touched for that
  * long.
  */
-export function savedCard({ folder, head, now, scopes, entries, updated }: CardState): SavedCard {
-  const red = isStale(updated, now) ? [] : entries.filter(entry => !entry.green && !isStale(entry.last, now))
+export function savedCard({ folder, head, now, scopes, entries, updated, keptDays }: CardState): SavedCard {
+  const red = isStale(updated, now, keptDays) ? [] : entries.filter(entry => !entry.green && !isStale(entry.last, now, keptDays))
   const text = cardText(scopes, red, label(head, true))
   const times = [...scopes.map(entry => entry.updated), ...red.map(entry => entry.last)].filter((time): time is number => typeof time === 'number')
   const [newest, oldest] = times.length > 0 ? [Math.max(...times), Math.min(...times)] : [now, now]

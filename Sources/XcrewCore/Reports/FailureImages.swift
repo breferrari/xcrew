@@ -19,8 +19,6 @@ public struct FailureImages: Sendable, Equatable {
         return "and \(count) more \(count == 1 ? "image" : "images") in \(folder)"
     }
 
-    /// How long a run's images are kept: as long as the shim keeps a build no checkout has run.
-    static let keptDays = 14
 
     /// A test's images among its exported attachments, moved to `<run>/<suite>/<test>/`: each snapshot comparison's
     /// reference, failing render and difference together, a repeated run's one comparison after another, the rest in the
@@ -68,7 +66,9 @@ public struct FailureImages: Sendable, Equatable {
         }
     }
 
-    /// How much the kept images may take: a UI suite's snapshots run to megabytes a failure.
+    /// How much the kept images may take, a chosen bound, unmeasured. The largest measure a failure on record is a whole
+    /// export, 1.3 to 2.7 MB with the recordings xcrew doesn't keep (docs/findings.md, *The cost of an unfiltered
+    /// export*): even at that size the cap holds 75 to 150 failed tests.
     static let keptBytes = 200 * 1024 * 1024
 
     /// The file in a run's folder that records the bytes its images take, written as they're kept.
@@ -77,7 +77,7 @@ public struct FailureImages: Sendable, Equatable {
     /// Removes each run's images kept longer than `keptDays`, then the oldest runs' while all of them take more than
     /// `limit`; the newest run's stay whatever their size. Each run's size is read from its record, so pruning costs the
     /// same however many runs are kept; a run kept before sizes were recorded is measured once and recorded.
-    static func prune(in folder: URL, keepingAtMost limit: Int = keptBytes, now: Date) {
+    static func prune(in folder: URL, keepingAtMost limit: Int = keptBytes, keptDays: Int, now: Date) {
         let kept = AgedEntries.removing(olderThan: Double(keptDays) * 24 * 3600, in: folder, now: now).map { (run: $0, bytes: recordedSize(of: $0)) }
         var total = kept.reduce(0) { $0 + $1.bytes }
         for (run, bytes) in kept.dropLast() where total > limit {

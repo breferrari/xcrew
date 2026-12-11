@@ -6,14 +6,14 @@ public enum Look {
     /// What `look` says about one test in `bundle`, or, with none named, about its failed UI tests: those whose failed
     /// runs kept a screen recording. Screens are kept under `folder`, in a folder per run, and runs kept there too long
     /// before `now` are removed.
-    public static func report(bundle: ResultBundle, named: String?, keptIn folder: URL, now: Date, cli: CLICommand) async -> String {
+    public static func report(bundle: ResultBundle, named: String?, keptIn folder: URL, now: Date, keptDays: Int, cli: CLICommand) async -> String {
         let listing = TestList(await bundle.tests())
         let failed = listing.json == nil ? nil : ResultBundle.failedTests(in: listing.nodes)
         if let named {
             let lookup = TestLookup(nodes: listing.nodes)
-            return await report(bundle: bundle, test: test(named, among: lookup), cases: lookup.cases, failed: failed, keptIn: folder, now: now, cli: cli)
+            return await report(bundle: bundle, test: test(named, among: lookup), cases: lookup.cases, failed: failed, keptIn: folder, now: now, keptDays: keptDays, cli: cli)
         }
-        return await report(bundle: bundle, test: nil, cases: ResultBundle.testCases(in: listing.nodes), failed: failed, keptIn: folder, now: now, cli: cli)
+        return await report(bundle: bundle, test: nil, cases: ResultBundle.testCases(in: listing.nodes), failed: failed, keptIn: folder, now: now, keptDays: keptDays, cli: cli)
     }
 
     /// The test a name means, among the bundle's: the name as given, `()` or not, a top-level test's by its function's
@@ -39,10 +39,10 @@ public enum Look {
     /// `failed` is the run's failed tests, nil when its test list couldn't be read. The run's size is recorded once all its
     /// tests are looked at: they're looked at side by side, and a measure taken before another's write would record too
     /// few.
-    static func report(bundle: ResultBundle, test: TestID?, cases: [TestID: [[String: Any]]], failed: [TestID]?, keptIn folder: URL, now: Date, cli: CLICommand) async -> String {
+    static func report(bundle: ResultBundle, test: TestID?, cases: [TestID: [[String: Any]]], failed: [TestID]?, keptIn folder: URL, now: Date, keptDays: Int, cli: CLICommand) async -> String {
         let name = URL(fileURLWithPath: bundle.path).lastPathComponent
         let run = bundle.runFolder(in: folder)
-        FailureImages.prune(in: folder, now: now)
+        FailureImages.prune(in: folder, keptDays: keptDays, now: now)
         if let test {
             let passedUnder = FailedRun.passedConfigurations(of: cases[test] ?? [])
             guard let read = FailedRun.read(activities: await bundle.activities(of: test), passedUnder: passedUnder) else {

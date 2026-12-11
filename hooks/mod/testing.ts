@@ -121,6 +121,8 @@ export function stubCli(
     runs?: () => unknown
     /** What `xcrew runs --overlapped` answers, for its arguments: the worktrees whose run went meanwhile, a promise of them that answers later, or the Error it fails with. */
     overlapped?: (args: readonly string[]) => unknown
+    /** Told each CLI call's arguments and the environment it was started with. */
+    sawEnv?: (args: readonly string[], env: Readonly<Record<string, string>>) => void
     /** What `xcrew flaky` answers for the marks and repeated run the mod pipes in: the marks after the run. */
     flaky?: (stdin: string | undefined) => unknown
     /** What `xcrew gone` answers for the folders it's asked about, or the Error it fails with. */
@@ -189,6 +191,7 @@ export function stubCli(
     return { exitCode: 0, stdout: printed ?? JSON.stringify(answer), stderr }
   }
   on('process.spawn', async function* (_, e) {
+    answers.sawEnv?.(e.argv.slice(1), e.env ?? {})
     const ran = await respond(e.argv, e.input)
     if (ran.stdout) yield { stream: 'stdout' as const, text: ran.stdout }
     if (ran.stderr) yield { stream: 'stderr' as const, text: ran.stderr }

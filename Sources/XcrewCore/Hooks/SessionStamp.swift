@@ -18,9 +18,6 @@ public struct SessionStamp: Codable, Equatable, Sendable {
         machine.value("CLAUDE_CODE_SESSION_ID")
     }
 
-    /// How long a stamp no session end removed is kept, as after a crash: the two weeks xcrew keeps its other unused
-    /// cache entries for. A choice, not a measurement; #395 reviews xcrew's retention ages.
-    static let keptDays = 14
 
     /// A session's stamp: each writer's field from its own file, else from the one file an older xcrew kept for both.
     public static func read(_ session: String, on machine: Machine) -> SessionStamp? {
@@ -43,7 +40,7 @@ public struct SessionStamp: Codable, Equatable, Sendable {
         let folder = self.folder(session, on: machine)
         let file = folder.appending(path: field.rawValue)
         guard (try? String(contentsOf: file, encoding: .utf8)) != version else { return }
-        if !FileManager.default.fileExists(atPath: folder.path) { prune(folder.deletingLastPathComponent(), now: machine.now()) }
+        if !FileManager.default.fileExists(atPath: folder.path) { prune(folder.deletingLastPathComponent(), keptDays: KeptDays.on(machine), now: machine.now()) }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? Data(version.utf8).write(to: file, options: .atomic)
     }
@@ -70,7 +67,8 @@ public struct SessionStamp: Codable, Equatable, Sendable {
         return name.isEmpty ? "_" : name
     }
 
-    static func prune(_ folder: URL, now: Date) {
+    /// Removes the stamps no session end removed, as after a crash, once kept longer than a session is.
+    static func prune(_ folder: URL, keptDays: Int, now: Date) {
         AgedEntries.removing(olderThan: Double(keptDays) * 24 * 3600, in: folder, now: now)
     }
 }

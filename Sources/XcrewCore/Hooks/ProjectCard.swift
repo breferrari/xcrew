@@ -28,8 +28,6 @@ public enum ProjectCard {
     }
 
     static let version = 1
-    /// As long as the mod keeps its history (`HISTORY_KEPT_MS` in hooks/mod/timing.ts).
-    static let keptDays = 14
     /// A day in milliseconds, the unit every age here is counted in.
     static let day: Int64 = 86_400_000
 
@@ -61,7 +59,7 @@ public enum ProjectCard {
         }
         let others = (try? FileManager.default.contentsOfDirectory(at: Self.folder(on: machine), includingPropertiesForKeys: nil)) ?? []
         for other in others where other != file {
-            if let card = read(other), (card.version ?? version) <= version, isStale(card, now: now) { try? FileManager.default.removeItem(at: other) }
+            if let card = read(other), (card.version ?? version) <= version, isStale(card, now: now, keptDays: KeptDays.on(machine)) { try? FileManager.default.removeItem(at: other) }
         }
     }
 
@@ -74,7 +72,7 @@ public enum ProjectCard {
     public static func text(folder: String, branch: String, on machine: Machine) -> String? {
         let now = machine.now()
         guard let entry = read(file(folder: folder, branch: branch, on: machine)), (entry.version ?? version) <= version,
-              entry.folder == folder, entry.branch == branch, !isStale(entry, now: now), let text = entry.text
+              entry.folder == folder, entry.branch == branch, !isStale(entry, now: now, keptDays: KeptDays.on(machine)), let text = entry.text
         else { return nil }
         let age = "as of the run \(ago(milliseconds: Self.milliseconds(now.timeIntervalSince1970 * 1000) - Self.milliseconds(entry.updated)))"
         var lines = text.components(separatedBy: "\n")
@@ -84,7 +82,7 @@ public enum ProjectCard {
 
     /// The mod's `isStale`, for the card's oldest line: more than the kept days before now, in whole milliseconds as
     /// the mod counts them.
-    static func isStale(_ entry: Entry, now: Date) -> Bool {
+    static func isStale(_ entry: Entry, now: Date, keptDays: Int) -> Bool {
         milliseconds(now.timeIntervalSince1970 * 1000) - milliseconds(entry.oldest ?? entry.updated) > Int64(keptDays) * day
     }
 

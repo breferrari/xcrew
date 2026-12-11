@@ -389,7 +389,7 @@ struct BundleFailuresTests {
         let path = try Raw.bundle("nested")
         let attaches = TestID(xcresultID: "Outer/Inner/attaches()")
         let bundle = ResultBundle(path: path, runner: Self.NestedExport(), exportFolder: { root.appending(path: "export-\(UUID().uuidString)") })
-        let added = await FailureNotes.adding(to: MobileText(try Raw.text("nested")), from: bundle, keepingImagesIn: (root.appending(path: "images"), Date()),
+        let added = await FailureNotes.adding(to: MobileText(try Raw.text("nested")), from: bundle, keepingImagesIn: (root.appending(path: "images"), Date(), 30),
                                               bundleIDs: [TestID(suite: "Inner", name: "attaches"): .found(attaches)], cli: .bare)
         #expect(added?.images[attaches]?.paths.count == 1)
         #expect(added?.text.text.contains("✗ Inner / attaches(): Expectation failed: Kit.name == \"Other\"") == true)
@@ -760,7 +760,7 @@ struct BundleFailuresTests {
         let runner = RecordingRunner(FakeRunner())
         let ambiguous = TestLookup.Resolution.ambiguous([TestID(xcresultID: "A/Inner/fails()"), TestID(xcresultID: "B/Inner/fails()")])
         let added = await FailureNotes.adding(to: MobileText(try Raw.text("nested")), from: ResultBundle(path: try Raw.bundle("nested"), runner: runner),
-                                              keepingImagesIn: (FileManager.default.temporaryDirectory.appending(path: "xcrew-tests-\(UUID().uuidString)"), Date()),
+                                              keepingImagesIn: (FileManager.default.temporaryDirectory.appending(path: "xcrew-tests-\(UUID().uuidString)"), Date(), 30),
                                               bundleIDs: [TestID(suite: "Inner", name: "fails"): ambiguous], cli: .bare)
         #expect(added?.text.text.contains("""
               ✗ Inner / fails(): Expectation failed: Kit.name == "Other"

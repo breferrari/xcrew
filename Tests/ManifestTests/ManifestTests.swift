@@ -1331,15 +1331,23 @@ import XcrewTestSupport
         #expect(numbered.isEmpty, "calls with a time written at the call: \(numbered)")
     }
 
-    /// Everything xcrew keeps that nothing uses any more goes after one age: the shim's unused builds and root keys, the
-    /// mod's history, a failed test's images, the card, and a session's stamp no session end removed. Each prunes its own;
-    /// the age is one choice.
-    @Test func everythingUnusedIsKeptForOneAge() throws {
+    /// What xcrew records about a project's work is kept as long as Claude Code keeps sessions: the mod reads
+    /// `cleanupPeriodDays`, defaults to the CLI's own fallback, and passes the CLI the variable it reads.
+    @Test func recordsAreKeptForClaudeCodesSessionAge() throws {
+        let timing = try text("hooks/mod/timing.ts")
+        let fallback = try #require(timing.firstMatch(of: /KEPT_DAYS_DEFAULT = (\d+)/)?.1, "timing.ts no longer names KEPT_DAYS_DEFAULT")
+        #expect(Int(fallback) == KeptDays.fallback)
+        #expect(KeptDays.fallback == 30, "cleanupPeriodDays' documented default")
+        let register = try text("hooks/mod/register.ts")
+        #expect(register.contains("key: 'cleanupPeriodDays'"))
+        #expect(register.contains("\(KeptDays.variable): "), "the mod's spawn doesn't pass \(KeptDays.variable)")
+    }
+
+    /// `xcrew space` says how long the launcher keeps an unused build, as the launcher's `-mtime` does.
+    @Test func spaceSaysHowLongTheLauncherKeepsABuild() throws {
         let shim = try text("libexec/xcrew").matches(of: /-mtime \+(\d+)/).map { Int($0.output.1) }
-        #expect(!shim.isEmpty, "libexec/xcrew prunes nothing by -mtime any more, so this test holds no age of its")
-        let history = try #require(try text("hooks/mod/timing.ts").firstMatch(of: /HISTORY_KEPT_MS = (\d+) \* 24 \* 60 \* 60_000/)?.1, "timing.ts no longer says HISTORY_KEPT_MS in days")
-        let ages = shim + [Int(history), FailureImages.keptDays, ProjectCard.keptDays, SessionStamp.keptDays]
-        #expect(Set(ages).count == 1, "the shim's -mtime, HISTORY_KEPT_MS and the keptDays of FailureImages, ProjectCard and SessionStamp differ: \(ages)")
+        #expect(Set(shim) == [14])
+        #expect(try text("Sources/XcrewCore/Storage/Space.swift").contains("removes a build unused for two weeks"))
     }
 
     /// Every field `xcrew evidence` reads from the mod's ledger is one the ledger's types declare: a field renamed on one
@@ -1731,7 +1739,7 @@ import XcrewTestSupport
         let mod = try FileManager.default.contentsOfDirectory(atPath: Self.repository.appending(path: "hooks/mod").path).filter { $0.hasSuffix(".ts") && !$0.hasSuffix(".test.ts") }
         let spawns = try mod.flatMap { try text("hooks/mod/\($0)").matches(of: /spawn\(\{[^\n]*/).map { String($0.0) } }
         #expect(!spawns.isEmpty)
-        for spawn in spawns { #expect(spawn.contains("env: { XCREW_ROOT: root }"), "\(spawn)") }
+        for spawn in spawns { #expect(spawn.contains("env: { XCREW_ROOT: root, "), "\(spawn)") }
         // A skill runs the launcher by the path Claude Code fills in; the launcher sets the root itself.
         for skill in ["skills/setup/SKILL.md", "skills/reference/SKILL.md"] {
             #expect(try text(skill).contains("`\(Self.launcher) "), "\(skill)")

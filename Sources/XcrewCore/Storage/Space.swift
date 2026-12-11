@@ -287,7 +287,7 @@ public enum Space {
             ("Archives", developer.appending(path: "Archives")),
             ("Previews", developer.appending(path: "UserData/Previews")),
             ("SwiftPM's cache", machine.home.appending(path: "Library/Caches/org.swift.swiftpm")),
-            ("xcrew's cache (its launcher removes a build unused for \(FailureImages.keptDays) days)", machine.cacheFolder),
+            ("xcrew's cache (its launcher removes a build unused for two weeks)", machine.cacheFolder),
         ]).filter { machine.files.exists($0.1) }
         guard !folders.isEmpty else { return nil }
         let sizes = await sizes(of: folders.map(\.1.path), using: machine.runner, measuring: du)
