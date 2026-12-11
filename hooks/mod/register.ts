@@ -193,7 +193,7 @@ export const register: Register = on => {
       await quietly(() => update($, setupState, () => false))
       return result
     }
-    const cli: Reach = {
+    const reach: Reach = {
       spawn: request => $.process.spawn(request),
       root: $.plugin.root,
       now: () => $.clock.now(),
@@ -203,11 +203,11 @@ export const register: Register = on => {
       getProblems: () => $.state.get(PROBLEMS),
       setProblems: (value, options) => $.state.set(PROBLEMS, value, options),
     }
-    const offer = setupOfferOf(await answer(cli, ['project', '--profiles']))
+    const offer = setupOfferOf(await answer(reach, ['project', '--profiles']))
     return offer === undefined ? result : withContext(result, offer)
   }).catch(async ($, e, next) => next(e))
   on('tool.call', { tool: FILE_EDITOR }, async ($, e, next) => {
-    const cli: Reach = {
+    const reach: Reach = {
       spawn: request => $.process.spawn(request),
       root: $.plugin.root,
       now: () => $.clock.now(),
@@ -220,7 +220,7 @@ export const register: Register = on => {
     const path = e.tool === 'Write' || e.tool === 'Edit' ? e.file_path : undefined
     // An edit to a file a generator writes waits for the person: the next generate would overwrite it.
     if (path !== undefined && mayBeGenerated(path)) {
-      const generated = generatedOf(await answer(cli, ['project', '--generated', path]))
+      const generated = generatedOf(await answer(reach, ['project', '--generated', path]))
       if (generated) {
         const shown = generatedPart(path)
         const question = editQuestion(shown, generated)
@@ -232,10 +232,10 @@ export const register: Register = on => {
     // for a name a manifest may have: a YAML file's only in a project whose generator reads YAML.
     const mayBe = path !== undefined && mayBeManifest(path, isYaml(path) && (await quietly(() => readsYaml($))) === true)
     const isFirstEdit = path !== undefined && mayBe && !marksOf(await quietly(() => read($, staleState))).some(mark => path in (mark.files ?? {}))
-    const before = isFirstEdit ? hashOf(await answer(cli, ['project', '--hash', path])) : undefined
+    const before = isFirstEdit ? hashOf(await answer(reach, ['project', '--hash', path])) : undefined
     const result = await next(e)
     if (path === undefined || result.deny !== undefined || result.isError || !mayBe) return result
-    const edit = manifestEditOf(await answer(cli, ['project', '--manifest', path]))
+    const edit = manifestEditOf(await answer(reach, ['project', '--manifest', path]))
     if (!edit) return result
     if (!(await markStale($, stale => marked(stale, edit, { path, before: before ?? null })))) return result
     // An edit that puts the manifests back clears the app's mark, and needs no generate.
@@ -247,7 +247,7 @@ export const register: Register = on => {
   on('tool.call', async ($, e, next) => {
     const parsed = parseTool(e.tool)
     if (!parsed) return next(e)
-    const cli: Reach = {
+    const reach: Reach = {
       spawn: request => $.process.spawn(request),
       root: $.plugin.root,
       now: () => $.clock.now(),
@@ -266,12 +266,12 @@ export const register: Register = on => {
       const forwarded = forwardedTool(parsed, e as unknown as Record<string, unknown>)
       if (forwarded && result.deny === undefined) lost(forwarded)
       // MobileBuildMCP answers its session tools in text, which the CLI reads.
-      else if (observe(parsed, result.text ?? '').needsReading) await quietly(async () => observeSession(sessionOf(await answer(cli, ['session'], result.text ?? ''))))
+      else if (observe(parsed, result.text ?? '').needsReading) await quietly(async () => observeSession(sessionOf(await answer(reach, ['session'], result.text ?? ''))))
       // A call that failed may have a way around it, which the CLI names: an Xcode MCP call whose connection closed, or a
       // MobileBuildMCP error with another route. Not an Xcode MCP tool MobileBuildMCP proxies, through a bridge of its own
       // that reconnecting the plugin's server doesn't restart.
       if (parsed.proxied || result.isError !== true) return result
-      const notes = notesOf(await answer(cli, ['note', '--server', parsed.server, '--error'], result.text ?? ''))
+      const notes = notesOf(await answer(reach, ['note', '--server', parsed.server, '--error'], result.text ?? ''))
       return notes.length > 0 ? withContext(result, ...notes) : result
     }
     const target = describe(parsed, e as unknown as Record<string, unknown>)
@@ -412,7 +412,7 @@ export const register: Register = on => {
     const repeated = kind === 'test' && isRepeatedRun(e as unknown as Record<string, unknown>)
     // A run that ended before the ticker read its log's scheme has the CLI find that log, from the tool and its start.
     const findsScheme = needsScheme && key === undefined
-    const report = await asked(cli, [...reportArgs(parsed.server, kind, result.isError === true, repeated, listsPassed()), ...(findsScheme ? ['--tool', name, '--since', String(started)] : [])], result.text ?? '')
+    const report = await asked(reach, [...reportArgs(parsed.server, kind, result.isError === true, repeated, listsPassed()), ...(findsScheme ? ['--tool', name, '--since', String(started)] : [])], result.text ?? '')
     const reported = 'answer' in report ? report.answer : undefined
     const reportedOutcome = reportOf(reported, result.isError === true)
     // A report the CLI couldn't give leaves the server's result as it came, and says why.
@@ -513,14 +513,14 @@ export const register: Register = on => {
   })
   // Claude's question before a full test run: which tests the branch's changes can break.
   on('tool.call', { tool: AFFECTED_TOOL_NAME }, async ($, e) => {
-    const cli: RunReach = {
+    const reach: RunReach = {
       spawn: request => $.process.spawn(request),
       root: $.plugin.root,
       now: () => $.clock.now(),
       getBuild: () => $.state.get(BUILD),
       setBuild: (value, options) => $.state.set(BUILD, value, options),
     }
-    const read = await asked(cli, affectedArgs(e as unknown as Record<string, unknown>))
+    const read = await asked(reach, affectedArgs(e as unknown as Record<string, unknown>))
     // An answer the CLI couldn't give says why, after what that leaves.
     return { result: 'failed' in read ? `${affectedText(undefined)} ${read.failed}` : affectedText(read.answer) }
   })
@@ -528,19 +528,19 @@ export const register: Register = on => {
   on('tool.call', { tool: LEDGER_TOOL_NAME }, async $ => ({ result: await ledgerNow($) }))
   // Claude's look at a failed UI test: the steps before the failure and the screen at it.
   on('tool.call', { tool: LOOK_TOOL_NAME }, async ($, e) => {
-    const cli: RunReach = {
+    const reach: RunReach = {
       spawn: request => $.process.spawn(request),
       root: $.plugin.root,
       now: () => $.clock.now(),
       getBuild: () => $.state.get(BUILD),
       setBuild: (value, options) => $.state.set(BUILD, value, options),
     }
-    return { result: await cliText(cli, lookArgs(e as unknown as Record<string, unknown>)) }
+    return { result: await cliText(reach, lookArgs(e as unknown as Record<string, unknown>)) }
   })
   // Claude's evidence for a pull request's body.
   on('tool.call', { tool: EVIDENCE_TOOL_NAME }, async $ => ({ result: await evidenceNow($) }))
   on('command.run', { command: 'xcrew' }, async ($, e) => {
-    const cli: RunReach = {
+    const reach: RunReach = {
       spawn: request => $.process.spawn(request),
       root: $.plugin.root,
       now: () => $.clock.now(),
@@ -555,7 +555,7 @@ export const register: Register = on => {
       const args = ['doctor', '--text-and-problems', ...(session ? ['--session', session] : [])]
       const askedFor = ++problemsAsked
       // What the doctor waits on shows until it answers, as a bridge waiting on Xcode's approval may take long.
-      const read = await asked(cli, args, undefined, async line => $.ui.status(`xcrew doctor: ${line}`))
+      const read = await asked(reach, args, undefined, async line => $.ui.status(`xcrew doctor: ${line}`))
       await quietly(() => $.ui.status(undefined))
       const both = 'answer' in read ? textAndProblemsOf(read.answer) : undefined
       // A doctor that couldn't run isn't run again here: the band reads it on the next prompt, as after any failed read.
@@ -567,7 +567,7 @@ export const register: Register = on => {
       await quietly(() => applyNewestProblems($, askedFor, both.problems))
       return { text: both.text }
     }
-    if (subcommand === 'xcode') return { text: await cliText(cli, ['xcode']) }
+    if (subcommand === 'xcode') return { text: await cliText(reach, ['xcode']) }
     // What reads under them failed is said after them.
     if (subcommand === 'history') return { text: failedReads.withText(await history($)) }
     if (subcommand === 'ledger') return { text: failedReads.withText(await ledgerNow($)) }
@@ -593,7 +593,7 @@ export const register: Register = on => {
   }))
   // The one unmatched session start hook: offers `/xcrew`, and looks for problems without holding the session up.
   on('session.start', async ($, e, next) => {
-    const cli: RunReach = {
+    const reach: RunReach = {
       spawn: request => $.process.spawn(request),
       root: $.plugin.root,
       now: () => $.clock.now(),
@@ -604,7 +604,7 @@ export const register: Register = on => {
     await $.command.register(COMMAND)
     for (const tool of [LEDGER_TOOL, AFFECTED_TOOL, LOOK_TOOL, EVIDENCE_TOOL]) await quietly(() => $.tool.register(tool))
     startOver()
-    void quietly(() => buildInBackground(cli))
+    void quietly(() => buildInBackground(reach))
     void quietly(() => loadProblems($))
     void quietly(() => readXcodeStart($))
     // The card is saved from the history as it's left: fresh, and this version's.
@@ -794,10 +794,10 @@ async function dropCurrent($: EngineInterface, stale: StaleProject, { stamps }: 
   const marks = marksOf(stale)
   const files = [...new Set(marks.flatMap(mark => Object.keys(mark.files ?? {})))]
   const apps = stamps ? [...new Set(marks.filter(mark => mark.stamp !== undefined).map(mark => mark.app))] : []
-  const cli = reachOf($)
+  const reach = reachOf($)
   const [hashes, stampsNow] = await Promise.all([
-    Promise.all(files.map(async file => [file, hashOf(await answer(cli, ['project', '--hash', file]))] as const)).then(Object.fromEntries),
-    Promise.all(apps.map(async app => [app, stampOf(await answer(cli, ['project', '--stamp', app === '' ? '.' : app]))] as const)).then(Object.fromEntries),
+    Promise.all(files.map(async file => [file, hashOf(await answer(reach, ['project', '--hash', file]))] as const)).then(Object.fromEntries),
+    Promise.all(apps.map(async app => [app, stampOf(await answer(reach, ['project', '--stamp', app === '' ? '.' : app]))] as const)).then(Object.fromEntries),
   ])
   const undoneAfterRefusal = marks.filter(mark => isUndoneAfterRefusal(mark, hashes))
   const kept = (mark: Mark) => undoneAfterRefusal.some(other => sameMark(other, mark))
@@ -1410,11 +1410,11 @@ async function applyProblems($: EngineInterface, problems: Problem[], at?: numbe
   const now = at ?? (await $.clock.now())
   found = problems
   seenAt = noticed(found, seenAt, now)
-  const cli = reachOf($)
-  await showVisibleProblems(cli)
+  const reach = reachOf($)
+  await showVisibleProblems(reach)
   // New warnings were all found now, so one redraw ends their time together.
   if (found.some(problem => problem.status === 'warn' && seenAt[problem.id] === now)) {
-    await quietly(() => $.clock.after(WARNING_FOR_MS + 1, () => void quietly(() => showVisibleProblems(cli))))
+    await quietly(() => $.clock.after(WARNING_FOR_MS + 1, () => void quietly(() => showVisibleProblems(reach))))
   }
 }
 
