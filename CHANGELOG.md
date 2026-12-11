@@ -3,8 +3,7 @@
 ## Unreleased
 
 - A branch switched outside the session, as in another terminal, is the one a run's ledger, `/xcrew ledger` and the card name from the next ask on. It used to take up to 5 seconds to show.
-- After `claude --resume`, the line above the prompt shows the last finished run again: a pass until your next prompt, a failure until the next run, `/xcrew failures` or `/xcrew close`.
-- A finished run stays on the line above the prompt until you've seen it, not for a set time: a pass until you send your next prompt, however long that takes, and a failure until the next run, `/xcrew failures` or `/xcrew close`. Before, a pass went after 3 minutes and a failure after 30, whether or not you had looked.
+- A finished run stays on the line above the prompt until you've seen it, not for a set time: a pass until you send your next prompt at the terminal, however long that takes, and a failure until the next build or test run, `/xcrew failures` or `/xcrew close`. Before, a pass went after 3 minutes and a failure after 30, whether or not you had looked. After `claude --resume`, the line shows the last finished run again, by the same rule.
 - A crash note shows the crashed thread's frames down to the test's own frame however deep it is, and the whole thread when no frame is the project's. Before, it stopped at 10 frames, which could end above the test's frame, and showed 5 when no frame was the project's.
 - The `affected` tool gives every selected test target its `-only-testing:` argument and names every scheme with all its targets. It used to stop at 20 arguments and 10 names and point to `xcrew affected` for the rest.
 - The ledger, `/xcrew ledger` and a pull request's evidence show a failed test's message line whole, not cut at 100 characters.

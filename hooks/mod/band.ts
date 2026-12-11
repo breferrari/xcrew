@@ -103,7 +103,6 @@ function text(parts: Segment[]): string {
 /** The two elements of a `ui.render` hook's element table that this mod's trees use. */
 export type Elements = { Box: ElementConstructor<any>; Text: ElementConstructor<any> }
 
-
 /** A row of pieces, each separator drawn inside its value's text. */
 function line({ Box, Text }: Elements, parts: Segment[]): RenderElement {
   const children: RenderElement[] = []
