@@ -124,10 +124,11 @@ import XcrewTestSupport
         #expect(Look.test(test.lookName, among: TestLookup(cases: [test: []])) == test)
     }
 
-    /// The line naming the failed tests not shown names each as a `look` command on this bundle takes it, one shell word.
+    /// The line naming the failed tests not shown names each as a `look` command takes it, one shell word, and gives the
+    /// command on this bundle once.
     @Test func theLineOnTestsNotShownNamesEachAsAShellWord() {
         let tests = [TestID(suite: "Suite", name: "test"), TestID(xcresultID: "Outer/Inner/fails()"), TestID(xcresultID: "xctest (1) encountered an error")]
-        #expect(Look.moreLine(tests, bundle: "/runs/Run.xcresult", cli: .bare) == "and 3 more failed tests: `xcrew look Suite/test --bundle /runs/Run.xcresult`, `xcrew look 'Outer/Inner/fails()' --bundle /runs/Run.xcresult` and `xcrew look 'xctest (1) encountered an error' --bundle /runs/Run.xcresult`")
+        #expect(Look.moreLine(tests, bundle: "/runs/Run.xcresult", cli: .bare) == "and 3 more failed tests: `Suite/test`, `'Outer/Inner/fails()'` and `'xctest (1) encountered an error'`; `xcrew look <Suite/test> --bundle /runs/Run.xcresult` shows one")
     }
 
     /// A crash's case is headed by its own name, as `look` takes it, with no `/` after it.

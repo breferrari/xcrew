@@ -3,8 +3,8 @@ import Testing
 import XcrewTestSupport
 @testable import XcrewCore
 
-/// A list names every item, however many: no size is set for any of them, and an item named elsewhere still costs the
-/// reader a command to find it.
+/// A list of names names every one, however many: a name left out would cost the reader a command to find it. The
+/// briefing alone counts each plan's schemes, and `xcrew plans` names them.
 @Suite struct NamedListTests {
     static let seven = (1...7).map { "T\($0)" }
 

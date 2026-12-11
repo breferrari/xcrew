@@ -105,9 +105,10 @@ public enum Look {
         "xcrew: no failed test in \(name) kept a screen recording, as a UI test's failed run does; `\(TestID.lookCommand(naming: "<Suite/test>", bundle: bundle, cli: cli))` shows one test's steps"
     }
 
-    /// The line naming the failed tests not shown, each as a `look` command on this bundle takes it.
+    /// The line naming the failed tests not shown, each as a `look` command takes it, and the command on this bundle once.
     static func moreLine(_ unshown: [TestID], bundle: String, cli: CLICommand) -> String {
-        "and \(unshown.count) more failed \(unshown.count == 1 ? "test" : "tests")" + ResultBundle.listed(unshown.map { "`\($0.lookCommand(bundle: bundle, cli: cli))`" })
+        "and \(unshown.count) more failed \(unshown.count == 1 ? "test" : "tests")" + ResultBundle.listed(unshown.map { "`\(ShellWord.word($0.lookName))`" })
+            + "; `\(TestID.lookCommand(naming: "<Suite/test>", bundle: bundle, cli: cli))` shows one"
     }
 
     /// One test's failed runs, each with its steps, failure and screen, then where it passed; nil when none failed. A

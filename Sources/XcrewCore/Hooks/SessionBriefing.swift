@@ -20,7 +20,7 @@ public struct SessionBriefing: Sendable {
         let layout = project.layout(.repository)
         guard layout.isApplePlatform else { return nil }
         let containers = layout.containers.map { project.root.appending(path: $0) }
-        async let plans = Self.testPlans(in: containers, cli: cli)
+        async let plans = Self.testPlans(in: containers)
         async let offer = project.hasSchemeToBuild ? nil : Self.setupOffer(for: project, using: machine.runner, cli: cli)
         async let status = MobileBuildMCPStatus.assess(machine)
         async let bootedNow = booted()
@@ -33,7 +33,7 @@ public struct SessionBriefing: Sendable {
         let lines = [cli.filling(routing).trimmingCharacters(in: .whitespacesAndNewlines)] + notes.map { "- **xcrew:** \($0)" }
         let card = ProjectCard.text(folder: project.canonicalRoot, branch: ProjectCard.branchKey(await head), on: machine)
         let planned = (await plans).map { "- **xcrew:** \($0)" }
-        return lines.joined(separator: "\n") + (card.map { "\n\n" + $0 } ?? "") + (planned.isEmpty ? "" : "\n\nTest plans here:\n" + planned.joined(separator: "\n"))
+        return lines.joined(separator: "\n") + (card.map { "\n\n" + $0 } ?? "") + (planned.isEmpty ? "" : "\n\nTest plans here:\n" + planned.joined(separator: "\n") + "\n`\(cli("plans"))` names each plan's schemes.")
     }
 
     /// The Xcode the project pins, read from its file alone: whether the server started with it is the doctor's to say,
@@ -56,11 +56,11 @@ public struct SessionBriefing: Sendable {
     }
 
     /// Each test plan the schemes run by default that tests under several configurations, so Claude knows a test can fail
-    /// under one and pass under another, and that `look` says which; every one, its schemes counted with `cli`'s `plans`
-    /// for their names. Read beside the other checks, since a large workspace has many schemes to read.
-    static func testPlans(in containers: [URL], cli: CLICommand) async -> [String] {
+    /// under one and pass under another, and that `look` says which; every one, its schemes counted. Read beside the other
+    /// checks, since a large workspace has many schemes to read.
+    static func testPlans(in containers: [URL]) async -> [String] {
         TestPlans.configured(containers: containers).map { found in
-            "\(found.sentence(countingSchemesFor: cli)) A test can fail under one and pass under another; `look` names which."
+            "\(found.sentence(countingSchemes: true)) A test can fail under one and pass under another; `look` names which."
         }
     }
 

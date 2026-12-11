@@ -14,22 +14,21 @@ public enum TestPlans {
 
         /// The plan, every scheme that runs it by default and every one that only names it, and its configurations, in a
         /// sentence: what a test result and `xcrew plans` say.
-        var sentence: String { sentence(countingSchemesFor: nil) }
+        var sentence: String { sentence(countingSchemes: false) }
 
-        /// The same with the schemes counted and `cli`'s `plans` named for them, when `cli` is given: the briefing's, which
-        /// a large app's schemes would carry past the cap on a session-start hook's context.
-        func sentence(countingSchemesFor cli: CLICommand?) -> String {
+        /// The same, with the schemes only counted when `countingSchemes`: the briefing's, which a large app's schemes
+        /// would carry past the cap on a session-start hook's context.
+        func sentence(countingSchemes: Bool) -> String {
             let group = { (names: [String]) in
-                cli == nil ? (names.count == 1 ? "scheme " : "schemes ") + String(ResultBundle.listed(names.map { "`\($0)`" }).dropFirst(2)) : Space.counted(names.count, "scheme")
+                countingSchemes ? Space.counted(names.count, "scheme") : (names.count == 1 ? "scheme " : "schemes ") + String(ResultBundle.listed(names.map { "`\($0)`" }).dropFirst(2))
             }
-            let pointer = cli.map { " (`\($0("plans"))` names \(schemes.count + namedBy.count == 1 ? "it" : "them"))" } ?? ""
             let defaults = "the default of \(group(schemes))"
             let whose = if namedBy.isEmpty {
-                ", \(defaults)\(pointer),"
+                ", \(defaults),"
             } else if schemes.isEmpty {
-                ", which \(group(namedBy)) \(namedBy.count == 1 ? "names" : "name") but \(namedBy.count == 1 ? "doesn't" : "don't") run by default\(pointer),"
+                ", which \(group(namedBy)) \(namedBy.count == 1 ? "names" : "name") but \(namedBy.count == 1 ? "doesn't" : "don't") run by default,"
             } else {
-                ", \(defaults) and named by \(group(namedBy))\(pointer),"
+                ", \(defaults) and named by \(group(namedBy)),"
             }
             return "Test plan `\(plan)`\(whose) runs each test under each of its configurations\(ResultBundle.listed(configurations))."
         }
