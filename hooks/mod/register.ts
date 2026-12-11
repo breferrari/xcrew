@@ -73,9 +73,19 @@ type Reach = {
   /** `$.state.get` and `$.state.set` of the band's problems. */
   getProblems: GetState<BandProblems | null>
   setProblems: SetState<BandProblems | null>
+  /** `$.store.get`, `$.store.set`, `$.store.keys` and `$.store.delete`, unversioned. */
+  getStored: (key: string) => Promise<unknown>
+  setStored: (key: string, value: unknown) => Promise<void>
+  storedKeys: () => Promise<string[]>
+  dropStored: (key: string) => Promise<void>
+  /** `$.session.cwd`. */
+  cwd: () => Promise<string>
 }
 
-/** What a run of the CLI reaches without the band: the run and the build it runs. A read that says its failure takes `Reach`. */
+/** What a read of the CLI reaches that says its failure on the band. */
+type AnswerReach = Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'getBuild' | 'setBuild' | 'getProblems' | 'setProblems'>
+
+/** What a run of the CLI reaches without the band: the run and the build it runs. */
 type RunReach = Pick<Reach, 'spawn' | 'root' | 'now' | 'getBuild' | 'setBuild'>
 
 /**
@@ -91,6 +101,11 @@ function reachOf($: EngineInterface): Reach {
     setBuild: (value, options) => $.state.set(BUILD, value, options),
     getProblems: () => $.state.get(PROBLEMS),
     setProblems: (value, options) => $.state.set(PROBLEMS, value, options),
+    getStored: key => $.store.get(key),
+    setStored: (key, value) => $.store.set(key, value),
+    storedKeys: () => $.store.keys(),
+    dropStored: key => $.store.delete(key),
+    cwd: () => $.session.cwd(),
   }
 }
 
@@ -192,7 +207,7 @@ export const register: Register = on => {
       await quietly(() => update($, setupState, () => false))
       return result
     }
-    const reach: Reach = {
+    const reach = {
       spawn: request => $.process.spawn(request),
       root: $.plugin.root,
       now: () => $.clock.now(),
@@ -201,12 +216,12 @@ export const register: Register = on => {
       setBuild: (value, options) => $.state.set(BUILD, value, options),
       getProblems: () => $.state.get(PROBLEMS),
       setProblems: (value, options) => $.state.set(PROBLEMS, value, options),
-    }
+    } satisfies Partial<Reach>
     const offer = setupOfferOf(await answer(reach, ['project', '--profiles']))
     return offer === undefined ? result : withContext(result, offer)
   }).catch(async ($, e, next) => next(e))
   on('tool.call', { tool: FILE_EDITOR }, async ($, e, next) => {
-    const reach: Reach = {
+    const reach = {
       spawn: request => $.process.spawn(request),
       root: $.plugin.root,
       now: () => $.clock.now(),
@@ -215,7 +230,7 @@ export const register: Register = on => {
       setBuild: (value, options) => $.state.set(BUILD, value, options),
       getProblems: () => $.state.get(PROBLEMS),
       setProblems: (value, options) => $.state.set(PROBLEMS, value, options),
-    }
+    } satisfies Partial<Reach>
     const path = e.tool === 'Write' || e.tool === 'Edit' ? e.file_path : undefined
     // An edit to a file a generator writes waits for the person: the next generate would overwrite it.
     if (path !== undefined && mayBeGenerated(path)) {
@@ -246,7 +261,7 @@ export const register: Register = on => {
   on('tool.call', async ($, e, next) => {
     const parsed = parseTool(e.tool)
     if (!parsed) return next(e)
-    const reach: Reach = {
+    const reach = {
       spawn: request => $.process.spawn(request),
       root: $.plugin.root,
       now: () => $.clock.now(),
@@ -255,7 +270,10 @@ export const register: Register = on => {
       setBuild: (value, options) => $.state.set(BUILD, value, options),
       getProblems: () => $.state.get(PROBLEMS),
       setProblems: (value, options) => $.state.set(PROBLEMS, value, options),
-    }
+      getStored: key => $.store.get(key),
+      setStored: (key, value) => $.store.set(key, value),
+      cwd: () => $.session.cwd(),
+    } satisfies Partial<Reach>
     const name = parsed.tool
     const kind = kindOf(parsed)
     const launches = launchesAfterBuild(parsed)
@@ -294,7 +312,7 @@ export const register: Register = on => {
     if (parsed.server === 'MobileBuildMCP' && input.scheme === undefined) await step('readXcodeStart', () => quietly(() => readXcodeStart($)))
     const needsScheme = parsed.server === 'MobileBuildMCP' && !namesScheme(parsed, input)
     const fallbackScheme = needsScheme ? await step('profileScheme', () => profileScheme($)) : undefined
-    const root = await step('sessionRoot', () => sessionRoot($))
+    const root = await step('sessionRoot', () => sessionRoot(reach))
     const estimate = needsScheme && fallbackScheme === undefined ? undefined : scopeKey(root, historyOf(parsed, input, fallbackScheme))
     let scope = historyOf(parsed, input, fallbackScheme)
     let key = needsScheme ? undefined : estimate
@@ -304,7 +322,7 @@ export const register: Register = on => {
     }
 
     const started = await quietly(() => $.clock.now())
-    const { passed: estimated, failed: estimatedFailed } = await step('earlierRuns', () => earlierRuns($, estimate, started))
+    const { passed: estimated, failed: estimatedFailed } = await step('earlierRuns', () => earlierRuns(reach, estimate, started))
     const usual = estimated.length > 0 ? average(estimated) : undefined
     const usesBand = drawsBand((await step('surfaces', () => quietly(() => $.session.surfaces()))) ?? [])
     // While this run goes, the other worktrees' runs are read too, so the line under it stays current.
@@ -381,7 +399,7 @@ export const register: Register = on => {
     const writesAtStart = ledgerWritesQueued
     let knownPassed: boolean | undefined
     void quietly(async () => {
-      knownPassed = await asksForPassed($, kind)
+      knownPassed = await asksForPassed(reach, kind)
     })
     const listsPassed = () => kind === 'test' && ((knownPassed ?? true) || ledgerWritesQueued !== writesAtStart)
     // However the call ends, the run stops counting, unless it goes on in the background; one that failed beneath leaves
@@ -390,7 +408,7 @@ export const register: Register = on => {
       ticker?.cancel()
       if (!usesBand) void quietly(() => $.ui.status(undefined))
     }
-    void keepWait($, name, waitedFrom, steps)
+    void keepWait(reach, name, waitedFrom, steps)
     const result = await next(e).catch(async (error: unknown) => {
       stopFollowing()
       if (usesBand) await quietly(() => update($, runState, () => null))
@@ -425,7 +443,7 @@ export const register: Register = on => {
     // its real end comes later, as a task notification (`UserMessage` below).
     // The runs before this one are its own scheme's, read again when its log named another than the one worked out; a run
     // whose log named none is measured against the usual time it was shown with.
-    const { passed: earlier, failed: earlierFailed } = key === undefined || key === estimate ? { passed: estimated, failed: estimatedFailed } : await earlierRuns($, key, started)
+    const { passed: earlier, failed: earlierFailed } = key === undefined || key === estimate ? { passed: estimated, failed: estimatedFailed } : await earlierRuns(reach, key, started)
     const run: Ending = { tool: name, scope, ...(key === undefined ? {} : { key }), startedAt: started, earlierFailed, server: parsed.server, kind, earlier, usesBand, fullSuite: isFullSuiteRun(parsed, input), allOfScope: runsAllOfScope(parsed, input), ...(e.tool_use_id ? { toolUseId: e.tool_use_id } : {}), ...(by === undefined ? {} : { by }) }
     if (outcome.isUnread && buildsProject(parsed)) {
       if (outcome.backgroundTask) {
@@ -512,40 +530,76 @@ export const register: Register = on => {
   })
   // Claude's question before a full test run: which tests the branch's changes can break.
   on('tool.call', { tool: AFFECTED_TOOL_NAME }, async ($, e) => {
-    const reach: RunReach = {
+    const reach = {
       spawn: request => $.process.spawn(request),
       root: $.plugin.root,
       now: () => $.clock.now(),
       getBuild: () => $.state.get(BUILD),
       setBuild: (value, options) => $.state.set(BUILD, value, options),
-    }
+    } satisfies Partial<Reach>
     const read = await asked(reach, affectedArgs(e as unknown as Record<string, unknown>))
     // An answer the CLI couldn't give says why, after what that leaves.
     return { result: 'failed' in read ? `${affectedText(undefined)} ${read.failed}` : affectedText(read.answer) }
   })
   // Claude's read of the ledger, for a pull request's test plan.
-  on('tool.call', { tool: LEDGER_TOOL_NAME }, async $ => ({ result: await ledgerNow($) }))
+  on('tool.call', { tool: LEDGER_TOOL_NAME }, async $ => {
+    const reach = {
+      spawn: request => $.process.spawn(request),
+      root: $.plugin.root,
+      now: () => $.clock.now(),
+      after: (ms, fn) => $.clock.after(ms, fn),
+      getBuild: () => $.state.get(BUILD),
+      setBuild: (value, options) => $.state.set(BUILD, value, options),
+      getProblems: () => $.state.get(PROBLEMS),
+      setProblems: (value, options) => $.state.set(PROBLEMS, value, options),
+      getStored: key => $.store.get(key),
+    } satisfies Partial<Reach>
+    return { result: await ledgerNow(reach) }
+  })
   // Claude's look at a failed UI test: the steps before the failure and the screen at it.
   on('tool.call', { tool: LOOK_TOOL_NAME }, async ($, e) => {
-    const reach: RunReach = {
+    const reach = {
       spawn: request => $.process.spawn(request),
       root: $.plugin.root,
       now: () => $.clock.now(),
       getBuild: () => $.state.get(BUILD),
       setBuild: (value, options) => $.state.set(BUILD, value, options),
-    }
+    } satisfies Partial<Reach>
     return { result: await cliText(reach, lookArgs(e as unknown as Record<string, unknown>)) }
   })
   // Claude's evidence for a pull request's body.
-  on('tool.call', { tool: EVIDENCE_TOOL_NAME }, async $ => ({ result: await evidenceNow($) }))
-  on('command.run', { command: 'xcrew' }, async ($, e) => {
-    const reach: RunReach = {
+  on('tool.call', { tool: EVIDENCE_TOOL_NAME }, async $ => {
+    const reach = {
       spawn: request => $.process.spawn(request),
       root: $.plugin.root,
       now: () => $.clock.now(),
+      after: (ms, fn) => $.clock.after(ms, fn),
       getBuild: () => $.state.get(BUILD),
       setBuild: (value, options) => $.state.set(BUILD, value, options),
-    }
+      getProblems: () => $.state.get(PROBLEMS),
+      setProblems: (value, options) => $.state.set(PROBLEMS, value, options),
+      getStored: key => $.store.get(key),
+      storedKeys: () => $.store.keys(),
+      cwd: () => $.session.cwd(),
+    } satisfies Partial<Reach>
+    return { result: await evidenceNow(reach) }
+  })
+  on('command.run', { command: 'xcrew' }, async ($, e) => {
+    const reach = {
+      spawn: request => $.process.spawn(request),
+      root: $.plugin.root,
+      now: () => $.clock.now(),
+      after: (ms, fn) => $.clock.after(ms, fn),
+      getBuild: () => $.state.get(BUILD),
+      setBuild: (value, options) => $.state.set(BUILD, value, options),
+      getProblems: () => $.state.get(PROBLEMS),
+      setProblems: (value, options) => $.state.set(PROBLEMS, value, options),
+      getStored: key => $.store.get(key),
+      setStored: (key, value) => $.store.set(key, value),
+      storedKeys: () => $.store.keys(),
+      dropStored: key => $.store.delete(key),
+      cwd: () => $.session.cwd(),
+    } satisfies Partial<Reach>
     const subcommand = (e.args ?? '').trim()
     if (subcommand === 'doctor') {
       // Named, the session is the one the doctor's session checks read, as a process the mod starts isn't told it.
@@ -568,10 +622,10 @@ export const register: Register = on => {
     }
     if (subcommand === 'xcode') return { text: await cliText(reach, ['xcode']) }
     // What reads under them failed is said after them.
-    if (subcommand === 'history') return { text: failedReads.withText(await history($)) }
-    if (subcommand === 'ledger') return { text: failedReads.withText(await ledgerNow($)) }
-    if (subcommand === 'flaky') return { text: failedReads.withText(await ledgerNow($, flakyText)) }
-    if (subcommand === 'evidence') return { text: failedReads.withText(await evidenceNow($)) }
+    if (subcommand === 'history') return { text: failedReads.withText(await history(reach)) }
+    if (subcommand === 'ledger') return { text: failedReads.withText(await ledgerNow(reach)) }
+    if (subcommand === 'flaky') return { text: failedReads.withText(await ledgerNow(reach, flakyText)) }
+    if (subcommand === 'evidence') return { text: failedReads.withText(await evidenceNow(reach)) }
     if (subcommand === 'failures') {
       await dismissFailedRun($)
       return { text: await openFailures($) }
@@ -592,13 +646,20 @@ export const register: Register = on => {
   }))
   // The one unmatched session start hook: offers `/xcrew`, and looks for problems without holding the session up.
   on('session.start', async ($, e, next) => {
-    const reach: RunReach = {
+    const reach = {
       spawn: request => $.process.spawn(request),
       root: $.plugin.root,
       now: () => $.clock.now(),
+      after: (ms, fn) => $.clock.after(ms, fn),
       getBuild: () => $.state.get(BUILD),
       setBuild: (value, options) => $.state.set(BUILD, value, options),
-    }
+      getProblems: () => $.state.get(PROBLEMS),
+      setProblems: (value, options) => $.state.set(PROBLEMS, value, options),
+      getStored: key => $.store.get(key),
+      storedKeys: () => $.store.keys(),
+      dropStored: key => $.store.delete(key),
+      cwd: () => $.session.cwd(),
+    } satisfies Partial<Reach>
     const started = await next(e)
     await $.command.register(COMMAND)
     for (const tool of [LEDGER_TOOL, AFFECTED_TOOL, LOOK_TOOL, EVIDENCE_TOOL]) await quietly(() => $.tool.register(tool))
@@ -607,8 +668,8 @@ export const register: Register = on => {
     void quietly(() => loadProblems($))
     void quietly(() => readXcodeStart($))
     // The card is saved from the history as it's left: fresh, and this version's.
-    void quietly(() => pruneHistory($)).then(() => saveCard($))
-    void quietly(() => pruneGone($))
+    void quietly(() => pruneHistory(reach)).then(() => saveCard(reach))
+    void quietly(() => pruneGone(reach))
     return started
   })
   // A `/clear` or a `/resume` fires no session start, the process going on under another conversation: that one starts
@@ -696,15 +757,15 @@ async function recordEnding($: EngineInterface, run: Ending, outcome: Report, is
     // Long enough that the person has likely looked away; their notification settings decide how it arrives.
     if (elapsed >= LONG_RUN_MS) await quietly(() => $.ui.notify(outcomeLine(tool, ending)))
   }
-  void quietly(() => endAfterResult($, run, outcome.ok, ended, elapsed, show))
+  void quietly(() => endAfterResult(reachOf($), run, outcome.ok, ended, elapsed, show))
   await quietly(() => recordRun($, scope, outcome.ok, outcome.failures, outcome.cause))
   // Only what the CLI read goes in the ledger: without it, or from a log's verdict alone, the outcome says no test's own.
   const readTests = kind === 'test' && isRead && !outcome.isVerdictOnly
-  if (readTests) await quietly(() => recordLedger($, { scope, at: ended, ok: outcome.ok, failures: outcome.failures, repeated: outcome.repeated ?? [], ...(outcome.passed ? { passed: outcome.passed } : {}), bundle: outcome.bundle, ...(run.allOfScope ? {} : { narrowed: true as const }) }))
+  if (readTests) await quietly(() => recordLedger(reachOf($), { scope, at: ended, ok: outcome.ok, failures: outcome.failures, repeated: outcome.repeated ?? [], ...(outcome.passed ? { passed: outcome.passed } : {}), bundle: outcome.bundle, ...(run.allOfScope ? {} : { narrowed: true as const }) }))
   // A failed run may have stopped early: its count is no total for the next run's.
   if (key !== undefined && outcome.ok && outcome.tests !== undefined) await quietly(() => $.store.set(testsKey(key), outcome.tests))
-  saveCard($)
-  if (kind === 'test' && run.server === 'MobileBuildMCP') tidy($)
+  saveCard(reachOf($))
+  if (kind === 'test' && run.server === 'MobileBuildMCP') tidy(reachOf($))
   // A whole suite run again and again: past the budget, the tests the change can break would do.
   // Only a run the CLI read and that ran tests counts: a test build that failed ran none.
   const ranTests = outcome.tests === undefined ? outcome.ok || outcome.failures.some(failure => failure.isTest) : outcome.tests > 0
@@ -719,11 +780,11 @@ async function recordEnding($: EngineInterface, run: Ending, outcome: Report, is
  * run on its own (docs/findings.md, *Runs that overlap another checkout's*). A CLI that can't answer counts as none, as
  * before the check; a run kept under no scope asks nothing.
  */
-async function endAfterResult($: EngineInterface, run: Ending, ok: boolean, ended: number, elapsed: number, show: (overlapped: boolean) => Promise<void>): Promise<void> {
+async function endAfterResult({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, setStored, storedKeys, cwd }: Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'getBuild' | 'setBuild' | 'getProblems' | 'setProblems' | 'getStored' | 'setStored' | 'storedKeys' | 'cwd'>, run: Ending, ok: boolean, ended: number, elapsed: number, show: (overlapped: boolean) => Promise<void>): Promise<void> {
   const key = run.key
   // The run went from the call's start for `elapsed`: the server's own duration where it gives one, else until the call
   // answered, or for a call moved to the background, until its notification.
-  const overlapped = key !== undefined && overlappedOf(await answerInBackground(reachOf($), ['runs', '--overlapped', '--since', String(run.startedAt), '--until', String(run.startedAt + elapsed)])).length > 0
+  const overlapped = key !== undefined && overlappedOf(await answerInBackground({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems }, ['runs', '--overlapped', '--since', String(run.startedAt), '--until', String(run.startedAt + elapsed)])).length > 0
   await quietly(() => show(overlapped))
   if (key === undefined || overlapped) return
   // Another run of the scope may have ended while this one's check was out: the history is read again just before it's
@@ -731,18 +792,18 @@ async function endAfterResult($: EngineInterface, run: Ending, ok: boolean, ende
   const write = (durationWrites.get(key) ?? Promise.resolve()).then(async () => {
     // A failed run's time is kept apart: one that fails early would pull the usual time down. A scope gone stale since
     // the run began starts over whichever way the run ended.
-    const { passed, failed } = await earlierRuns($, key, run.startedAt)
+    const { passed, failed } = await earlierRuns({ getStored }, key, run.startedAt)
     const add = (runs: readonly number[]) => [...runs, elapsed].slice(-HISTORY)
-    await quietly(() => $.store.set(historyKey(key), ok ? add(passed) : [...passed]))
-    await quietly(() => $.store.set(failedKey(key), ok ? [...failed] : add(failed)))
-    const updated = await quietly(() => $.store.get(updatedKey(key)))
-    await quietly(() => $.store.set(updatedKey(key), typeof updated === 'number' ? Math.max(updated, ended) : ended))
+    await quietly(() => setStored(historyKey(key), ok ? add(passed) : [...passed]))
+    await quietly(() => setStored(failedKey(key), ok ? [...failed] : add(failed)))
+    const updated = await quietly(() => getStored(updatedKey(key)))
+    await quietly(() => setStored(updatedKey(key), typeof updated === 'number' ? Math.max(updated, ended) : ended))
   })
   durationWrites.set(key, write)
   await write
   if (durationWrites.get(key) === write) durationWrites.delete(key)
   // The card's dates come from the run scopes, this one's now written.
-  saveCard($)
+  saveCard({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, storedKeys, cwd })
 }
 
 /** Each scope's duration writes in flight, one after another, so two runs ending together each keep their time. */
@@ -769,7 +830,7 @@ async function readTask($: EngineInterface, call: Backgrounded, text: string): P
   // A run going meanwhile keeps the band: this one ended earlier, in the background. This one, still followed there, isn't another.
   const usesBand = call.usesBand && !(await anotherRunGoing($, call.startedAt))
   // The runs that ended meanwhile count among the earlier ones; the server's time leaves out the wait for the notification.
-  const { passed: earlier, failed: earlierFailed } = await earlierRuns($, call.key, ended)
+  const { passed: earlier, failed: earlierFailed } = await earlierRuns(reachOf($), call.key, ended)
   const loop = await recordEnding($, { ...call, usesBand, earlier, earlierFailed }, outcome, true, ended, outcome.durationMs ?? ended - call.startedAt)
   // Given only once it reaches Claude: a note dropped above isn't counted as read.
   const notes = withConcurrencyOnce(outcome, call.scope, concurrencyGiven).notes
@@ -946,7 +1007,7 @@ async function asked({ spawn, root, now, getBuild, setBuild }: RunReach, args: s
  * The CLI's JSON answer for a call that waits on it, or nothing. A failure is said each time, with the call's result,
  * as the call goes without its fact; it shows on the band for as long as a warning does.
  */
-async function answer({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems }: Reach, args: string[], stdin?: string): Promise<unknown> {
+async function answer({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems }: AnswerReach, args: string[], stdin?: string): Promise<unknown> {
   return answerFor({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems }, args, stdin, true)
 }
 
@@ -954,11 +1015,11 @@ async function answer({ spawn, root, now, after, getBuild, setBuild, getProblems
  * The CLI's JSON answer for a read nobody waits on, as the band's, or nothing. A failure is said once, until the read
  * answers, with the next result of xcrew's tools; it shows on the band as any other.
  */
-async function answerInBackground({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems }: Reach, args: string[], stdin?: string): Promise<unknown> {
+async function answerInBackground({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems }: AnswerReach, args: string[], stdin?: string): Promise<unknown> {
   return answerFor({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems }, args, stdin, false)
 }
 
-async function answerFor({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems }: Reach, args: string[], stdin: string | undefined, waited: boolean): Promise<unknown> {
+async function answerFor({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems }: AnswerReach, args: string[], stdin: string | undefined, waited: boolean): Promise<unknown> {
   const conversation = conversations
   const asks = await quietly(() => now())
   const read = await asked({ spawn, root, now, getBuild, setBuild }, args, stdin)
@@ -1086,11 +1147,11 @@ function afterSetup($: EngineInterface): void {
  * Asks the CLI to drop this checkout's finished test-run bundles, which it does only once setup recorded that choice
  * (`xcrew tidy`). Deleting several gigabytes takes a moment, so it's never awaited, and one runs at a time.
  */
-function tidy($: EngineInterface): void {
+function tidy({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems }: AnswerReach): void {
   // One waiting is enough: it lists the folder when it starts, after the runs that ended meanwhile.
   if (tidyWaits) return
   tidyWaits = true
-  tidying = tidying.then(() => { tidyWaits = false; return answerInBackground(reachOf($), ['tidy']) }).catch(() => undefined)
+  tidying = tidying.then(() => { tidyWaits = false; return answerInBackground({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems }, ['tidy']) }).catch(() => undefined)
 }
 
 /** The tidy in flight, so test runs ending together delete one after another, and whether another waits behind it. */
@@ -1102,13 +1163,13 @@ let tidyWaits = false
  * plugin's prompt hooks on some plans, so the card can't ride on a prompt. After the ledger's own writes; best-effort,
  * never awaited, and saved one at a time.
  */
-function saveCard($: EngineInterface): void {
+function saveCard({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, storedKeys, cwd }: Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'getBuild' | 'setBuild' | 'getProblems' | 'setProblems' | 'getStored' | 'storedKeys' | 'cwd'>): void {
   cardWrites = cardWrites
     .then(async () => {
-      const card = await cardNow($)
+      const card = await cardNow({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, storedKeys, cwd })
       const saved = card && JSON.stringify(card)
       if (!saved || saved === lastSavedCard) return
-      await answerInBackground(reachOf($), ['card', '--save'], saved)
+      await answerInBackground({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems }, ['card', '--save'], saved)
       lastSavedCard = saved
     })
     .catch(() => undefined)
@@ -1119,38 +1180,38 @@ function saveCard($: EngineInterface): void {
  * ledger as `/xcrew ledger` shows it, read once the ledger's pending writes have landed. The card and the evidence read
  * the same.
  */
-async function branchState($: EngineInterface) {
+async function branchState({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, storedKeys, cwd }: Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'getBuild' | 'setBuild' | 'getProblems' | 'setProblems' | 'getStored' | 'storedKeys' | 'cwd'>) {
   await ledgerWrites
-  const [folder, now] = await Promise.all([$.session.cwd(), $.clock.now()])
-  const root = await sessionRoot($)
-  const kept = await storedHistory($)
-  const scopes = kept.filter(entry => entry.root === root && !isStale(entry.updated, now))
-  const { head, ledger } = await branchLedger($)
-  return { folder, now, head, scopes, entries: ledger?.entries ?? [], updated: ledger?.updated }
+  const [folder, at] = await Promise.all([cwd(), now()])
+  const projectRoot = await sessionRoot({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, cwd })
+  const kept = await storedHistory({ getStored, storedKeys })
+  const scopes = kept.filter(entry => entry.root === projectRoot && !isStale(entry.updated, at))
+  const { head, ledger } = await branchLedger({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored })
+  return { folder, now: at, head, scopes, entries: ledger?.entries ?? [], updated: ledger?.updated }
 }
 
 /** The card as the CLI keeps it: its folder and branch, the time of its newest data, and its text, if it has any. */
-async function cardNow($: EngineInterface): Promise<SavedCard | undefined> {
-  const { folder, now, head, scopes, entries, updated } = await branchState($)
-  return head ? savedCard({ folder, head, now, scopes, entries, updated }) : undefined
+async function cardNow({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, storedKeys, cwd }: Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'getBuild' | 'setBuild' | 'getProblems' | 'setProblems' | 'getStored' | 'storedKeys' | 'cwd'>): Promise<SavedCard | undefined> {
+  const { folder, now: at, head, scopes, entries, updated } = await branchState({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, storedKeys, cwd })
+  return head ? savedCard({ folder, head, now: at, scopes, entries, updated }) : undefined
 }
 
 /** The evidence for this branch, as the CLI words it from the ledger. */
-async function evidenceNow($: EngineInterface): Promise<string> {
-  const { head, entries } = await branchState($)
+async function evidenceNow({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, storedKeys, cwd }: Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'getBuild' | 'setBuild' | 'getProblems' | 'setProblems' | 'getStored' | 'storedKeys' | 'cwd'>): Promise<string> {
+  const { head, entries } = await branchState({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, storedKeys, cwd })
   if (!head) return EVIDENCE_UNAVAILABLE
   // Its stdout alone: the block is pasted into a pull request as it is, and stderr is the shim's and the tools' own.
-  return printedText(reachOf($), ['evidence'], evidenceInput(entries), ran => ran.stdout)
+  return printedText({ spawn, root, now, getBuild, setBuild }, ['evidence'], evidenceInput(entries), ran => ran.stdout)
 }
 
 /**
  * Every run scope the store holds under this version's keys, with its root, its passing and failed runs' durations, when
  * a run last updated it, and its test total.
  */
-async function storedHistory($: EngineInterface): Promise<{ key: string; root: string; scope: string; runs: number[]; failed: number[]; updated: unknown; tests?: number }[]> {
-  const scoped = historyScopes(await $.store.keys())
+async function storedHistory({ getStored, storedKeys }: Pick<Reach, 'getStored' | 'storedKeys'>): Promise<{ key: string; root: string; scope: string; runs: number[]; failed: number[]; updated: unknown; tests?: number }[]> {
+  const scoped = historyScopes(await storedKeys())
   return Promise.all(scoped.map(async ({ key, root, scope }) => {
-    const [runs, failed, updated, tests] = await Promise.all([historyKey, failedKey, updatedKey, testsKey].map(name => quietly(() => $.store.get(name(key)))))
+    const [runs, failed, updated, tests] = await Promise.all([historyKey, failedKey, updatedKey, testsKey].map(name => quietly(() => getStored(name(key)))))
     return { key, root, scope, runs: Array.isArray(runs) ? (runs as number[]) : [], failed: Array.isArray(failed) ? (failed as number[]) : [], updated, ...(typeof tests === 'number' ? { tests } : {}) }
   }))
 }
@@ -1161,13 +1222,13 @@ async function storedHistory($: EngineInterface): Promise<{ key: string; root: s
  */
 let sessionRootRead: string | undefined
 
-async function sessionRoot($: EngineInterface): Promise<string> {
+async function sessionRoot({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, cwd }: Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'getBuild' | 'setBuild' | 'getProblems' | 'setProblems' | 'cwd'>): Promise<string> {
   if (sessionRootRead !== undefined) return sessionRootRead
-  const current = await currentHead($)
+  const current = await currentHead({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems })
   const named = current?.root
   // Only a root the CLI named is kept: one it couldn't name yet, as while it builds, is asked for again.
   if (named !== undefined) sessionRootRead = named
-  return named ?? (await quietly(() => $.session.cwd())) ?? ''
+  return named ?? (await quietly(() => cwd())) ?? ''
 }
 
 /** Whether a timer reads the other worktrees' runs: set before any wait, so callers at once start one. */
@@ -1212,30 +1273,30 @@ async function readXcodeStart($: EngineInterface): Promise<{ state: string; foll
 }
 
 /** A scope's passing and failed runs before this one, read when it began: none once no run has updated it for weeks. */
-async function earlierRuns($: EngineInterface, key: string | undefined, now: number | undefined): Promise<{ passed: number[]; failed: number[] }> {
+async function earlierRuns({ getStored }: Pick<Reach, 'getStored'>, key: string | undefined, now: number | undefined): Promise<{ passed: number[]; failed: number[] }> {
   if (key === undefined) return { passed: [], failed: [] }
-  const [passed, failed, updated] = await Promise.all([historyKey, failedKey, updatedKey].map(name => quietly(() => $.store.get(name(key)))))
+  const [passed, failed, updated] = await Promise.all([historyKey, failedKey, updatedKey].map(name => quietly(() => getStored(name(key)))))
   // Runs from weeks ago say nothing about this one: they don't count, and this run starts the line afresh.
   if (now !== undefined && isStale(updated, now)) return { passed: [], failed: [] }
   return { passed: Array.isArray(passed) ? (passed as number[]) : [], failed: Array.isArray(failed) ? (failed as number[]) : [] }
 }
 
 /** Drops a scope's keys, its durations first: should a later delete fail, nothing is left to count or to be dated afresh. */
-async function dropScope($: EngineInterface, key: string): Promise<void> {
-  await quietly(() => $.store.delete(historyKey(key)))
-  await Promise.all(SCOPE_PREFIXES.filter(prefix => prefix !== DURATIONS_PREFIX).map(prefix => quietly(() => $.store.delete(`${prefix}${key}`))))
+async function dropScope({ dropStored }: Pick<Reach, 'dropStored'>, key: string): Promise<void> {
+  await quietly(() => dropStored(historyKey(key)))
+  await Promise.all(SCOPE_PREFIXES.filter(prefix => prefix !== DURATIONS_PREFIX).map(prefix => quietly(() => dropStored(`${prefix}${key}`))))
 }
 
 /**
  * Leaves the history with this version's keys, each holding runs a run wrote lately: a scope stored before keys held
  * their root, one no run has updated for as long as the history is kept, and one with no runs, all go.
  */
-async function pruneHistory($: EngineInterface): Promise<void> {
-  const [keys, now] = await Promise.all([$.store.keys(), $.clock.now()])
+async function pruneHistory({ now, getStored, storedKeys, dropStored }: Pick<Reach, 'now' | 'getStored' | 'storedKeys' | 'dropStored'>): Promise<void> {
+  const [keys, at] = await Promise.all([storedKeys(), now()])
   await Promise.all([...storedScopes(keys)].map(async key => {
-    const [runs, failed, updated] = await Promise.all([historyKey(key), failedKey(key), updatedKey(key)].map(name => $.store.get(name)))
-    if (keepsScope(key, runs, failed, updated, now)) return
-    await dropScope($, key)
+    const [runs, failed, updated] = await Promise.all([historyKey(key), failedKey(key), updatedKey(key)].map(name => getStored(name)))
+    if (keepsScope(key, runs, failed, updated, at)) return
+    await dropScope({ dropStored }, key)
   }))
 }
 
@@ -1243,8 +1304,8 @@ async function pruneHistory($: EngineInterface): Promise<void> {
  * Drops the scopes and ledgers of checkouts that are gone, as a worktree removed since, as the CLI finds them: each
  * checkout asked about once, apart from the card, which covers only the session's own; nothing when the CLI can't say.
  */
-async function pruneGone($: EngineInterface): Promise<void> {
-  const keys = await $.store.keys()
+async function pruneGone({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, storedKeys, dropStored }: Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'getBuild' | 'setBuild' | 'getProblems' | 'setProblems' | 'storedKeys' | 'dropStored'>): Promise<void> {
+  const keys = await storedKeys()
   const scopes = [...storedScopes(keys)].flatMap(key => {
     const root = keyParts(key)?.root
     return root ? [{ key, root }] : []
@@ -1255,10 +1316,10 @@ async function pruneGone($: EngineInterface): Promise<void> {
   })
   const roots = [...new Set([...scopes, ...ledgers].map(entry => entry.root))]
   if (roots.length === 0) return
-  const gone = new Set(goneOf(await answerInBackground(reachOf($), ['gone', ...roots])))
+  const gone = new Set(goneOf(await answerInBackground({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems }, ['gone', ...roots])))
   await Promise.all([
-    ...scopes.filter(entry => gone.has(entry.root)).map(entry => dropScope($, entry.key)),
-    ...ledgers.filter(entry => gone.has(entry.root)).map(entry => quietly(() => $.store.delete(entry.key))),
+    ...scopes.filter(entry => gone.has(entry.root)).map(entry => dropScope({ dropStored }, entry.key)),
+    ...ledgers.filter(entry => gone.has(entry.root)).map(entry => quietly(() => dropStored(entry.key))),
   ])
 }
 
@@ -1282,19 +1343,19 @@ async function countFullRun($: EngineInterface, scope: string, run: FullRun) {
 let headRead: { at: number; head: Head } | undefined
 const HEAD_FRESH_MS = 5_000
 
-async function currentHead($: EngineInterface): Promise<Head | undefined> {
-  const now = await quietly(() => $.clock.now())
-  if (headRead && now !== undefined && now - headRead.at < HEAD_FRESH_MS) return headRead.head
-  const head = headOf(await answer(reachOf($), ['project', '--branch']))
-  if (head && now !== undefined) headRead = { at: now, head }
+async function currentHead({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems }: AnswerReach): Promise<Head | undefined> {
+  const at = await quietly(() => now())
+  if (headRead && at !== undefined && at - headRead.at < HEAD_FRESH_MS) return headRead.head
+  const head = headOf(await answer({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems }, ['project', '--branch']))
+  if (head && at !== undefined) headRead = { at, head }
   return head
 }
 
 /** The checkout the CLI names, and its ledger. */
-async function branchLedger($: EngineInterface): Promise<{ head?: Head; ledger?: Ledger }> {
-  const head = await currentHead($)
+async function branchLedger({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored }: Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'getBuild' | 'setBuild' | 'getProblems' | 'setProblems' | 'getStored'>): Promise<{ head?: Head; ledger?: Ledger }> {
+  const head = await currentHead({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems })
   if (!head) return {}
-  const ledger = ledgerOf(await $.store.get(ledgerKey(head)))
+  const ledger = ledgerOf(await getStored(ledgerKey(head)))
   return { head, ...(ledger ? { ledger } : {}) }
 }
 
@@ -1336,12 +1397,12 @@ function takeVerdict<Kind extends VerdictKind>(id: string | undefined, kind: Kin
  * Keeps a call's wait before it reached its server when it came to a second or more: the steps timed, and the rest as
  * `other`. Bookkeeping: never awaited by the call.
  */
-async function keepWait($: EngineInterface, tool: string, from: number | undefined, steps: Step[]): Promise<void> {
-  const to = await quietly(() => $.clock.now())
+async function keepWait({ now, getStored, setStored }: Pick<Reach, 'now' | 'getStored' | 'setStored'>, tool: string, from: number | undefined, steps: Step[]): Promise<void> {
+  const to = await quietly(() => now())
   const wait = waitOf(tool, from, to, steps)
   if (!wait) return
-  const kept = keptTimings(await quietly(() => $.store.get(TIMINGS_KEY)), wait)
-  await quietly(() => $.store.set(TIMINGS_KEY, kept))
+  const kept = keptTimings(await quietly(() => getStored(TIMINGS_KEY)), wait)
+  await quietly(() => setStored(TIMINGS_KEY, kept))
 }
 
 /** Whether the next prompt is still to read the doctor: the first after a `/clear` or a `/resume`, or after a failed read. */
@@ -1474,10 +1535,10 @@ let ledgerWritesQueued = 0
  * done, holds a red with no green, so a passing run on a clean ledger reads no test list. A branch the CLI can't name
  * keeps no ledger, so nothing is asked; nor when the store can't be read, as bookkeeping never fails a run.
  */
-async function asksForPassed($: EngineInterface, kind: string): Promise<boolean> {
+async function asksForPassed({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored }: Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'getBuild' | 'setBuild' | 'getProblems' | 'setProblems' | 'getStored'>, kind: string): Promise<boolean> {
   if (kind !== 'test') return false
   await ledgerWrites
-  const read = await quietly(() => branchLedger($))
+  const read = await quietly(() => branchLedger({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored }))
   return (read?.ledger?.entries ?? []).some(entry => !entry.green)
 }
 
@@ -1487,35 +1548,35 @@ async function asksForPassed($: EngineInterface, kind: string): Promise<boolean>
  * alone, so no hook waits on the CLI through it. The marks are worked out from the ledger once the writes queued before
  * are done, and again when another run queued one meanwhile, so two runs ending together each count.
  */
-async function recordLedger($: EngineInterface, run: TestRun): Promise<void> {
-  const head = await currentHead($)
+async function recordLedger({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, setStored, storedKeys, dropStored }: Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'getBuild' | 'setBuild' | 'getProblems' | 'setProblems' | 'getStored' | 'setStored' | 'storedKeys' | 'dropStored'>, run: TestRun): Promise<void> {
+  const head = await currentHead({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems })
   if (!head) return
   const key = ledgerKey(head)
   for (;;) {
     const queued = ledgerWritesQueued
     await ledgerWrites
     // A repeated run's flaky marks are the CLI's to work out, from the marks kept and the run's repeated tests.
-    const marks = run.repeated?.length ? flakyMarksOf(await answer(reachOf($), ['flaky'], JSON.stringify({ marks: await keptMarks($, key), repeated: run.repeated }))) : undefined
+    const marks = run.repeated?.length ? flakyMarksOf(await answer({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems }, ['flaky'], JSON.stringify({ marks: await keptMarks({ getStored }, key), repeated: run.repeated }))) : undefined
     if (ledgerWritesQueued !== queued) continue
     ledgerWritesQueued += 1
-    ledgerWrites = ledgerWrites.then(() => writeLedger($, key, run, marks)).catch(() => undefined)
+    ledgerWrites = ledgerWrites.then(() => writeLedger({ getStored, setStored, storedKeys, dropStored }, key, run, marks)).catch(() => undefined)
     return
   }
 }
 
 /** The flaky marks a branch's ledger keeps, as the CLI works on them. */
-async function keptMarks($: EngineInterface, key: string): Promise<{ test: string; failed: number; runs: number; passes: number }[]> {
-  return (ledgerOf(await $.store.get(key))?.entries ?? []).flatMap(entry => (entry.flaky ? [{ test: entry.test, failed: entry.flaky.failed, runs: entry.flaky.runs, passes: entry.flaky.passes ?? 0 }] : []))
+async function keptMarks({ getStored }: Pick<Reach, 'getStored'>, key: string): Promise<{ test: string; failed: number; runs: number; passes: number }[]> {
+  return (ledgerOf(await getStored(key))?.entries ?? []).flatMap(entry => (entry.flaky ? [{ test: entry.test, failed: entry.flaky.failed, runs: entry.flaky.runs, passes: entry.flaky.passes ?? 0 }] : []))
 }
 
 /** Writes a run into its branch's ledger, and drops the ledgers no run has written for as long as the history is kept. */
-async function writeLedger($: EngineInterface, key: string, run: TestRun, marks: ReturnType<typeof flakyMarksOf>): Promise<void> {
-  const ledger = ledgerOf(await $.store.get(key))
-  await $.store.set(key, afterTestRun(ledger, run, marks))
-  const keys = await $.store.keys()
+async function writeLedger({ getStored, setStored, storedKeys, dropStored }: Pick<Reach, 'getStored' | 'setStored' | 'storedKeys' | 'dropStored'>, key: string, run: TestRun, marks: ReturnType<typeof flakyMarksOf>): Promise<void> {
+  const ledger = ledgerOf(await getStored(key))
+  await setStored(key, afterTestRun(ledger, run, marks))
+  const keys = await storedKeys()
   const others = keys.filter(stored => stored.startsWith(LEDGER_PREFIX) && stored !== key)
-  const stored = Object.fromEntries(await Promise.all(others.map(async other => [other, await $.store.get(other)] as const)))
-  await Promise.all(staleLedgers(stored, run.at).map(stale => quietly(() => $.store.delete(stale))))
+  const stored = Object.fromEntries(await Promise.all(others.map(async other => [other, await getStored(other)] as const)))
+  await Promise.all(staleLedgers(stored, run.at).map(stale => quietly(() => dropStored(stale))))
 }
 
 /**
@@ -1570,24 +1631,24 @@ async function followElsewhere($: EngineInterface): Promise<void> {
 }
 
 /** The ledger of the branch checked out now, after the writes of a run that just ended, as `text` words it. */
-async function ledgerNow($: EngineInterface, text: (ledger: Ledger | undefined, head: Head) => string = ledgerText): Promise<string> {
+async function ledgerNow({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored }: Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'getBuild' | 'setBuild' | 'getProblems' | 'setProblems' | 'getStored'>, text: (ledger: Ledger | undefined, head: Head) => string = ledgerText): Promise<string> {
   await ledgerWrites
-  const { head, ledger } = await branchLedger($)
+  const { head, ledger } = await branchLedger({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored })
   return head ? text(ledger, head) : LEDGER_UNAVAILABLE
 }
 
 /** `/xcrew history`: this repository's scopes, those a run updated within the history's time; an undated one is dated now. */
-async function history($: EngineInterface): Promise<string> {
-  const root = await sessionRoot($)
-  const everyScope = await storedHistory($)
-  const stored = everyScope.filter(entry => entry.root === root)
+async function history({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, getStored, setStored, storedKeys, dropStored, cwd }: Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'getBuild' | 'setBuild' | 'getProblems' | 'setProblems' | 'getStored' | 'setStored' | 'storedKeys' | 'dropStored' | 'cwd'>): Promise<string> {
+  const projectRoot = await sessionRoot({ spawn, root, now, after, getBuild, setBuild, getProblems, setProblems, cwd })
+  const everyScope = await storedHistory({ getStored, storedKeys })
+  const stored = everyScope.filter(entry => entry.root === projectRoot)
   const keys = stored.map(entry => entry.key)
   const updated = Object.fromEntries(stored.map(entry => [entry.key, entry.updated]))
   // Dating and dropping lines is bookkeeping: without a clock the history still shows, all of it.
-  const now = await quietly(() => $.clock.now())
-  const { kept, stamp, gone } = now === undefined ? { kept: keys, stamp: [], gone: [] } : keptHistory(keys, updated, now)
-  await Promise.all(stamp.map(key => quietly(() => $.store.set(updatedKey(key), now))))
-  await Promise.all(gone.map(key => dropScope($, key)))
+  const at = await quietly(() => now())
+  const { kept, stamp, gone } = at === undefined ? { kept: keys, stamp: [], gone: [] } : keptHistory(keys, updated, at)
+  await Promise.all(stamp.map(key => quietly(() => setStored(updatedKey(key), at))))
+  await Promise.all(gone.map(key => dropScope({ dropStored }, key)))
   const byKey = new Map(stored.map(entry => [entry.key, entry]))
   return historyText(kept.flatMap(key => {
     const entry = byKey.get(key)
