@@ -256,8 +256,7 @@ public struct ResultBundle: Sendable {
 
     /// A crash log's summary, and the test's line: the crashed thread's frame in `test` itself, or without one, its first
     /// frame with a source file of its own, below the runtime's frames. The summary's frames run down to that frame,
-    /// however deep, or with none, through the whole thread: in the three crash captures it was the fifth of 72 and 83
-    /// frames, and the whole thread about 5,000 characters (docs/findings.md).
+    /// however deep, or with none, through the whole thread (docs/findings.md, *A crash's frames, to the test's own*).
     static func crashReport(log: String, test: TestID? = nil) -> (summary: [String], location: String?)? {
         guard let newline = log.firstIndex(of: "\n"),
               let report = parse(String(log[log.index(after: newline)...])) as? [String: Any],
