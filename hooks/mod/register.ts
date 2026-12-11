@@ -864,6 +864,9 @@ export const register: Register = on => {
       failedReads.seenAtPrompt()
       void quietly(() => showVisibleProblems({ problemsValue: reach.problemsValue }))
     }
+    // Between your prompts the build's sources change only by an edit made in this turn, which the next prompt picks up;
+    // the shim is asked again after each (docs/findings.md, *When the mod asks the shim again*).
+    if (e.origin?.kind === 'composer') void quietly(() => updateValue(reach.buildValue, buildState.initial, () => null))
     void (async () => {
       if (!drawsBand((await quietly(() => $.session.surfaces())) ?? [])) return
       void quietly(() => followElsewhere(reach))
@@ -1090,28 +1093,23 @@ async function start({ spawn, root }: Pick<Reach, 'spawn' | 'root'>, program: st
 type WaitsOn = (line: string) => Promise<unknown>
 
 /**
- * The build to run: one named in the last 30 s, else the shim's, which builds it when there's none for this version or
- * waits for the build another caller started, its lock keeping to one build at a time. Waited for through `start`, so
- * no hook waits on it outside a `$` call. A build that failed is remembered for 30 s with why, so calls don't each
- * build again (docs/findings.md, *Building after a reload*).
+ * The build to run: the one the shim named since your last prompt or the session's start, else the shim's, which builds
+ * it when there's none for this version or waits for the build another caller started, its lock keeping to one build at
+ * a time. Waited for through `start`, so no hook waits on it outside a `$` call. A build that failed is remembered with
+ * why until then too, so calls don't each build again (docs/findings.md, *Building after a reload*).
  */
 async function build({ spawn, root, now, buildValue }: RunReach): Promise<string | FailedBuild | undefined> {
-  const at = await now()
-  const known = knownBuild(await readValue(buildValue, buildState.initial), at)
+  const known = knownBuild(await readValue(buildValue, buildState.initial))
   if (known !== 'ask') return known
-  return askForBuild({ spawn, root, now, buildValue }, at)
+  return askForBuild({ spawn, root, now, buildValue })
 }
 
-/**
- * Asks the shim for the build, building it when there's none, and remembers its answer as of `at`, else of its end. A
- * shim that ends well naming none leaves the command to the shim.
- */
-async function askForBuild({ spawn, root, now, buildValue }: RunReach, at?: number): Promise<string | FailedBuild | undefined> {
+/** Asks the shim for the build, building it when there's none, and remembers its answer. A shim that ends well naming none leaves the command to the shim. */
+async function askForBuild({ spawn, root, buildValue }: RunReach): Promise<string | FailedBuild | undefined> {
   const ran = await start({ spawn, root }, shimPath(root), ['--binary-path'])
-  const when = at ?? (await now())
   const named = namedBuild(ran.stdout)
   const shimSaid = named ?? ((ran.exitCode ?? 0) === 0 ? undefined : { failed: buildFailure(ran) })
-  await updateValue(buildValue, buildState.initial, () => (typeof shimSaid === 'object' ? { path: null, at: when, failed: shimSaid.failed } : { path: shimSaid ?? null, at: when }))
+  await updateValue(buildValue, buildState.initial, () => (typeof shimSaid === 'object' ? { path: null, failed: shimSaid.failed } : { path: shimSaid ?? null }))
   return shimSaid
 }
 
