@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import type { On } from 'claude-code'
+import type { On, SessionMessage } from 'claude-code'
 import type { Problem } from './cli'
 import { RESTART_CHECK } from './problems'
 import { runCommand, stubCli, submitPrompt } from './testing'
@@ -13,6 +13,7 @@ const BAND = {
 const PIN: Problem = { status: 'warn', id: 'xcode/pin', message: 'The project pins Xcode 26.4, which isn\'t installed: xcodes install 26.4' }
 const UNSIGNED: Problem = { status: 'warn', id: 'xcode-mcp/unsigned-agents-off', message: 'Xcode accepts unsigned agents: defaults write com.apple.dt.Xcode IDEAllowUnauthenticatedAgents -bool NO' }
 const STALE: Problem = { status: 'warn', id: RESTART_CHECK, message: "the config changed after this session's MobileBuildMCP started: restart Claude Code to load it" }
+const OLD_RULES: Problem = { status: 'warn', id: 'xcrew/briefing-current', message: "this session's rules are xcrew 0.20.1's, and xcrew 0.21.0 is running: restart Claude Code to load 0.21.0's" }
 const NOT_APPROVED: Problem = { status: 'fail', id: 'xcode-mcp/claude-approved', message: "Claude Code isn't approved in Xcode: call XcodeOpenWorkspace and approve it" }
 
 /** Stands for the engine: the doctor prints `problems` whenever asked, and the band draws nothing of its own. */
@@ -200,6 +201,97 @@ test('a cleared conversation reads the doctor once, on its first prompt, and sho
   expect(doctorRuns()).toBe(2)
 })
 
+test('a compacted conversation, briefed again, reads the doctor once on its next prompt', async ($, on) => {
+  const { calls, clock } = sessionWith(on, [PIN])
+  const summary: SessionMessage = { role: 'user', text: 'the summary', toolUses: [] }
+  on('session.compact', () => ({ messages: [summary] }))
+  const doctorRuns = () => calls.filter(call => call.args[0] === 'doctor' && call.args.includes('--problems')).length
+  await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+
+  await $.session.compact({ trigger: 'manual', messages: [summary] })
+  await submitPrompt($, 'first after the compaction')
+  await clock.settle()
+  expect(doctorRuns()).toBe(2)
+  await submitPrompt($, 'second')
+  await clock.settle()
+  expect(doctorRuns()).toBe(2)
+})
+
+test('a compaction that briefs Claude with the running xcrew\'s rules takes the warning off the band at the next prompt', async ($, on) => {
+  const problems: Problem[] = [OLD_RULES]
+  const { clock } = sessionWith(on, problems)
+  on('session.compact', (_, e) => ({ messages: e.messages }))
+  await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'before', toolUses: [] }] })
+  problems.length = 0
+  await submitPrompt($, 'after')
+  await clock.settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /restart Claude Code/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a subagent\'s compaction leaves the main conversation\'s briefing as it was, so the next prompt reads nothing again', async ($, on) => {
+  const { calls, clock } = sessionWith(on, [PIN])
+  on('session.compact', (_, e) => ({ messages: e.messages }))
+  await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  await $.session.compact({ trigger: 'auto', agentId: 'helper', messages: [{ role: 'user', text: 'before', toolUses: [] }] })
+  await submitPrompt($, 'after')
+  await clock.settle()
+  expect(calls.filter(call => call.args[0] === 'doctor' && call.args.includes('--problems')).length).toBe(1)
+})
+
+test('a compaction computed ahead of time installs nothing, so the next prompt reads nothing again', async ($, on) => {
+  const { calls, clock } = sessionWith(on, [PIN])
+  on('session.compact', (_, e) => ({ messages: e.messages }))
+  await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  await $.session.compact({ trigger: 'precompute', messages: [{ role: 'user', text: 'before', toolUses: [] }] })
+  await submitPrompt($, 'after')
+  await clock.settle()
+  expect(calls.filter(call => call.args[0] === 'doctor' && call.args.includes('--problems')).length).toBe(1)
+})
+
+test('a compaction gives a failed read after it one more try, though the session already spent its own', async ($, on) => {
+  let failing = false
+  const problems: Problem[] = [OLD_RULES]
+  const { clock } = sessionWith(on, problems, () => failing)
+  on('session.compact', (_, e) => ({ messages: e.messages }))
+  const compacted = () => $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'before', toolUses: [] }] })
+  await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  failing = true
+  await compacted()
+  await submitPrompt($, 'fails')
+  await clock.settle()
+  await submitPrompt($, 'fails again, the session\'s one retry')
+  await clock.settle()
+  await compacted()
+  await submitPrompt($, 'fails after the second compaction')
+  await clock.settle()
+  failing = false
+  problems.length = 0
+  await submitPrompt($, 'one more try')
+  await clock.settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /restart Claude Code/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a compaction that was skipped leaves the briefing as it was, so the next prompt reads nothing again', async ($, on) => {
+  const { calls, clock } = sessionWith(on, [PIN])
+  on('session.compact', () => ({ skip: 'not now' }))
+  await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'before', toolUses: [] }] })
+  await submitPrompt($, 'after')
+  await clock.settle()
+  expect(calls.filter(call => call.args[0] === 'doctor').length).toBe(1)
+})
+
 test('a session that ends another way reads nothing again', async ($, on) => {
   const { calls, clock } = sessionWith(on, [PIN])
   await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
@@ -246,6 +338,28 @@ test('a config MobileBuildMCP hasn\'t loaded outranks a failure, and stays past 
   await ui.unmount()
 })
 
+test('a failing check comes before rules from an earlier xcrew, which never hide it behind one more', async ($, on) => {
+  const { clock } = sessionWith(on, [OLD_RULES, NOT_APPROVED])
+  await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await clock.advance(3 * 60_000)
+  expect(await ui.find({ type: 'Text', text: /isn't approved/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^\(\+1 more\)$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /restart Claude Code to load 0\.21\.0's/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('rules from an earlier xcrew stay past two minutes, and come before a warning', async ($, on) => {
+  const { clock } = sessionWith(on, [PIN, OLD_RULES])
+  await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await clock.advance(3 * 60_000)
+  expect(await ui.find({ type: 'Text', text: /restart Claude Code to load 0\.21\.0's/ })).toBeDefined()
+  await ui.unmount()
+})
+
 test('the restart outranks a finished run', async ($, on) => {
   const { clock } = sessionWith(on, [STALE])
   await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
@@ -254,6 +368,17 @@ test('the restart outranks a finished run', async ($, on) => {
   await clock.settle()
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: /restart Claude Code to load it/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('rules from an earlier xcrew give way to a finished run, which a build can act on', async ($, on) => {
+  const { clock } = sessionWith(on, [OLD_RULES])
+  await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  await $.tool.call({ tool: 'mcp__xcode__BuildProject' } as never)
+  await clock.settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /restart Claude Code/ })).toBeUndefined()
   await ui.unmount()
 })
 
