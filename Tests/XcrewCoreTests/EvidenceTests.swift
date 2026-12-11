@@ -175,8 +175,24 @@ import XcrewTestSupport
     @Test func twelveTestsSharingAScopeNameItOnce() async throws {
         let tests = (1...12).map { "CartTests/testCase\($0)" }
         let text = try #require(await Self.pack(try Self.input(tests.map { Self.entry($0, message: "failed \($0)", redIn: Self.sixSuites, greenIn: Self.sixSuites) })))
-        #expect(text.block == (["## Evidence", "", "Tests this branch took from red to green:", "- 12 tests failed, then passed, in `\(Self.sixSuites)`:"]
-            + tests.map { "  - `\($0)` (\"failed \($0)\"). \(Self.unknown)" }).joined(separator: "\n"))
+        #expect(text.block == """
+            ## Evidence
+
+            Tests this branch took from red to green:
+            - 12 tests failed, then passed, in `\(Self.sixSuites)`:
+              - `CartTests/testCase1` ("failed CartTests/testCase1"). \(Self.unknown)
+              - `CartTests/testCase2` ("failed CartTests/testCase2"). \(Self.unknown)
+              - `CartTests/testCase3` ("failed CartTests/testCase3"). \(Self.unknown)
+              - `CartTests/testCase4` ("failed CartTests/testCase4"). \(Self.unknown)
+              - `CartTests/testCase5` ("failed CartTests/testCase5"). \(Self.unknown)
+              - `CartTests/testCase6` ("failed CartTests/testCase6"). \(Self.unknown)
+              - `CartTests/testCase7` ("failed CartTests/testCase7"). \(Self.unknown)
+              - `CartTests/testCase8` ("failed CartTests/testCase8"). \(Self.unknown)
+              - `CartTests/testCase9` ("failed CartTests/testCase9"). \(Self.unknown)
+              - `CartTests/testCase10` ("failed CartTests/testCase10"). \(Self.unknown)
+              - `CartTests/testCase11` ("failed CartTests/testCase11"). \(Self.unknown)
+              - `CartTests/testCase12` ("failed CartTests/testCase12"). \(Self.unknown)
+            """)
     }
 
     /// Tests red in a selection and green in the whole suite name each scope once.
@@ -195,8 +211,9 @@ import XcrewTestSupport
             """)
     }
 
-    /// Tests red in one scope and green in different ones share no group: each line names its own two.
-    @Test func testsGreenInDifferentScopesStayApart() async throws {
+    /// A test alone in its pair of scopes keeps its one line, naming both, even beside a test red in the same scope and
+    /// green in another.
+    @Test func aTestAloneInItsScopesKeepsItsLine() async throws {
         let selection = "test_sim · App › AppTests/CartTests"
         let text = try #require(await Self.pack(try Self.input([Self.entry("CartTests/test1", redIn: selection, greenIn: selection), Self.entry("CartTests/test2", redIn: selection)])))
         #expect(text.block == """
@@ -215,7 +232,7 @@ import XcrewTestSupport
         let text = try #require(await Self.pack(try Self.input([
             Self.entry("CartTests/testA", redIn: selection),
             Self.entry("StoreTests/testB", message: "expected `nil`"),
-            Self.entry("CartTests/testC", redIn: selection, flaky: (2, 5)),
+            Self.entry("CartTests/testC", redIn: selection).replacingOccurrences(of: #","last""#, with: #","flaky":{"failed":2,"runs":5,"passes":14,"needed":14,"settled":true},"last""#),
             Self.entry("StoreTests/testD"),
             Self.entry("ProfileTests/testE", redIn: "test_sim · App › AppTests/ProfileTests", greenIn: "test_sim · App › AppTests/ProfileTests"),
         ])))
@@ -225,11 +242,13 @@ import XcrewTestSupport
             Tests this branch took from red to green:
             - 2 tests failed in `\(selection)`, then passed in `test_sim · App`:
               - `CartTests/testA` ("failed"). \(Self.unknown)
-              - `CartTests/testC` ("failed"). \(Self.unknown)
+              - `CartTests/testC` ("failed"). \(Self.unknown) Flaky: it failed 2 of 5 runs, then passed 14 in a row in repeated runs, of 14 needed.
             - 2 tests failed, then passed, in `test_sim · App`:
               - `StoreTests/testB` ("expected `nil`"). \(Self.unknown)
               - `StoreTests/testD` ("failed"). \(Self.unknown)
             - `ProfileTests/testE`: failed in `test_sim · App › AppTests/ProfileTests` ("failed"), then passed in `test_sim · App › AppTests/ProfileTests`. \(Self.unknown)
+
+            Passes needed: enough in a row that a test failing at the rate it was seen failing would pass them all under 5% of the time. From few runs, that rate can understate a rarer flake.
             """)
     }
 
@@ -237,7 +256,23 @@ import XcrewTestSupport
     @Test func everyStillRedTestIsListed() async throws {
         let tests = (1...12).map { "CartTests/testRed\($0)" }
         let text = try #require(await Self.pack(try Self.input(tests.map { Self.entry($0, green: false) })))
-        #expect(text.block == (["## Evidence", "", "Still red:"] + tests.map { "- `\($0)`: \"failed\"" }).joined(separator: "\n"))
+        #expect(text.block == """
+            ## Evidence
+
+            Still red:
+            - `CartTests/testRed1`: "failed"
+            - `CartTests/testRed2`: "failed"
+            - `CartTests/testRed3`: "failed"
+            - `CartTests/testRed4`: "failed"
+            - `CartTests/testRed5`: "failed"
+            - `CartTests/testRed6`: "failed"
+            - `CartTests/testRed7`: "failed"
+            - `CartTests/testRed8`: "failed"
+            - `CartTests/testRed9`: "failed"
+            - `CartTests/testRed10`: "failed"
+            - `CartTests/testRed11`: "failed"
+            - `CartTests/testRed12`: "failed"
+            """)
     }
 
     /// A scope a group shares is scrubbed as every other text in the block.

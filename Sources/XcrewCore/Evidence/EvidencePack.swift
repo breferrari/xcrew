@@ -38,10 +38,10 @@ public enum EvidencePack {
             for group in grouped(rows, by: { [$0.entry.red.scope, $0.green.scope] }) {
                 let first = group[0], red = first.entry.red.scope, green = first.green.scope
                 if group.count == 1 {
-                    lines.append("- `\(first.entry.test)`: failed in `\(red)`\(said(first.entry.red.message)), then passed in `\(green)`.\(first.said)")
+                    lines.append("- `\(first.entry.test)`: failed in `\(red)`\(quotedMessage(first.entry.red.message)), then passed in `\(green)`.\(first.said)")
                 } else {
                     lines.append("- \(group.count) tests failed" + (red == green ? ", then passed, in `\(green)`:" : " in `\(red)`, then passed in `\(green)`:"))
-                    lines += group.map { "  - `\($0.entry.test)`\(said($0.entry.red.message)).\($0.said)" }
+                    lines += group.map { "  - `\($0.entry.test)`\(quotedMessage($0.entry.red.message)).\($0.said)" }
                 }
             }
             parts.append(lines)
@@ -158,12 +158,12 @@ public enum EvidencePack {
     }
 
     /// A failing run's message as its line gives it, ` ("message")`, or nothing without one.
-    static func said(_ message: String?) -> String {
+    static func quotedMessage(_ message: String?) -> String {
         message.map { " (\(quoted($0)))" } ?? ""
     }
 
     /// `items` in groups by `key`, each where its first item stood.
-    static func grouped<Item, Key: Hashable>(_ items: [Item], by key: (Item) -> Key) -> [[Item]] {
+    private static func grouped<Item, Key: Hashable>(_ items: [Item], by key: (Item) -> Key) -> [[Item]] {
         var order: [Key] = []
         var groups: [Key: [Item]] = [:]
         for item in items {
