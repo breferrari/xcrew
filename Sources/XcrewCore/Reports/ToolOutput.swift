@@ -366,32 +366,39 @@ public struct ToolOutput: Sendable {
         if case let .mobileBuildMCPJSON(result) = shape { result.data?.tests?.selected ?? [] } else { [] }
     }
 
-    /// A MobileBuildMCP test result without the passed tests its `testCases` lists, which it counts, saying that `pointer`
-    /// holds every test: the failed and skipped ones, and any of a status MobileBuildMCP 2.7.1 doesn't write, stay. Its
-    /// selection, given `unlisted`, the selected tests its result bundle doesn't list, is counted, those named. Nil for
-    /// anything else, or with nothing left out.
-    func compactingTestCases(pointer: String?, unlisted: [String]?) -> String? {
+    /// A MobileBuildMCP JSON test result with its passed test cases counted, when `bundle` names where every test is, and
+    /// its selection counted, given `unlisted`, the selected tests the bundle doesn't list; nil for anything else, or with
+    /// nothing to count.
+    func compactingTests(bundle: String?, unlisted: [String]?) -> String? {
         guard case let .mobileBuildMCPJSON(result) = shape, result.schema == MobileBuildMCPResult.testResultSchema else { return nil }
         return editingData { data in
-            var edited = false
-            if let pointer, let cases = data["testCases"] as? [[String: Any]] {
-                let staying = cases.filter { $0["status"] as? String != "passed" }
-                let passed = cases.count - staying.count
-                if passed > 0 {
-                    data["testCases"] = staying.isEmpty ? nil : staying
-                    data["testCasesLeftOut"] = "\(passed) passed \(passed == 1 ? "test" : "tests") left out; the counts above are complete, and every test is in \(pointer)"
-                    edited = true
-                }
-            }
-            if let unlisted, var tests = data["tests"] as? [String: Any], let selected = tests["selected"] as? [String], !selected.isEmpty {
-                let count = "\(selected.count) \(selected.count == 1 ? "test" : "tests") selected"
-                tests["selected"] = unlisted.isEmpty ? "\(count), each one in the result bundle" : "\(count); the result bundle doesn't list the ones under selectedNotInBundle"
-                tests["selectedNotInBundle"] = unlisted.isEmpty ? nil : unlisted
-                data["tests"] = tests
-                edited = true
-            }
-            return edited
+            let counted = bundle.map { Self.countingPassedTests(in: &data, bundle: $0) } ?? false
+            let selection = unlisted.map { Self.countingSelection(in: &data, unlisted: $0) } ?? false
+            return counted || selection
         }
+    }
+
+    /// `testCases` without its passed entries, counted in `testCasesLeftOut`; the failed and skipped ones, and any of a
+    /// status MobileBuildMCP 2.7.1 doesn't write, stay. False with none passed.
+    static func countingPassedTests(in data: inout [String: Any], bundle: String) -> Bool {
+        guard let cases = data["testCases"] as? [[String: Any]] else { return false }
+        let staying = cases.filter { $0["status"] as? String != "passed" }
+        let passed = cases.count - staying.count
+        guard passed > 0 else { return false }
+        data["testCases"] = staying.isEmpty ? nil : staying
+        data["testCasesLeftOut"] = "\(passed) passed \(passed == 1 ? "test" : "tests") left out; the counts above are complete, and every test is in \(bundle)"
+        return true
+    }
+
+    /// `tests.selected` counted, with the selected tests the result bundle doesn't list, `unlisted`, named in
+    /// `selectedNotInBundle`. False with no selection.
+    static func countingSelection(in data: inout [String: Any], unlisted: [String]) -> Bool {
+        guard var tests = data["tests"] as? [String: Any], let selected = tests["selected"] as? [String], !selected.isEmpty else { return false }
+        let listed = unlisted.isEmpty ? "each one in the result bundle" : "the result bundle doesn't list the ones under selectedNotInBundle"
+        tests["selected"] = "\(selected.count) \(selected.count == 1 ? "test" : "tests") selected\(unlisted.isEmpty ? ", " : "; ")\(listed)"
+        tests["selectedNotInBundle"] = unlisted.isEmpty ? nil : unlisted
+        data["tests"] = tests
+        return true
     }
 
     /// A failing test run's text without the passing tests it lists, which it counts instead.

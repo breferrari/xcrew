@@ -15,10 +15,10 @@ struct PassingNotificationTests {
     }
 
     /// A passing run's JSON, its test cases `statuses` in order, counted as `counts` gives.
-    static func json(_ statuses: [String], counts: (passed: Int, failed: Int, skipped: Int), tests: String = "") -> String {
+    static func json(_ statuses: [String], counts: (passed: Int, failed: Int, skipped: Int)) -> String {
         let cases = statuses.enumerated().map { testCase($0.offset, $0.element) }.joined(separator: ",")
         let status = counts.failed == 0 ? "SUCCEEDED" : "FAILED"
-        return #"{"schema":"mobilebuildmcp.output.test-result","schemaVersion":"3","didError":false,"error":null,"data":{"summary":{"status":"\#(status)","durationMs":253932,"counts":{"passed":\#(counts.passed),"failed":\#(counts.failed),"skipped":\#(counts.skipped)},"target":"simulator"},"artifacts":{"buildLogPath":"~/Library/Developer/MobileBuildMCP/workspaces/app-0000/logs/test_sim.log","xcresultPath":"\#(bundle)"},\#(tests)"diagnostics":{"warnings":[],"errors":[],"testFailures":[]},"testCases":[\#(cases)]}}"#
+        return #"{"schema":"mobilebuildmcp.output.test-result","schemaVersion":"3","didError":false,"error":null,"data":{"summary":{"status":"\#(status)","durationMs":253932,"counts":{"passed":\#(counts.passed),"failed":\#(counts.failed),"skipped":\#(counts.skipped)},"target":"simulator"},"artifacts":{"buildLogPath":"~/Library/Developer/MobileBuildMCP/workspaces/app-0000/logs/test_sim.log","xcresultPath":"\#(bundle)"},"diagnostics":{"warnings":[],"errors":[],"testFailures":[]},"testCases":[\#(cases)]}}"#
     }
 
     static func notification(_ json: String) -> String {
@@ -59,6 +59,12 @@ struct PassingNotificationTests {
         #expect(data["testCasesLeftOut"] as? String == "3 passed tests left out; the counts above are complete, and every test is in \(Self.bundle)")
     }
 
+    /// A run that names no result bundle has nowhere that holds every test, as its build log doesn't: its passed tests stay.
+    @Test func aResultNamingNoBundleKeepsItsPassedTests() async {
+        let json = Self.json(["passed", "failed"], counts: (1, 1, 0)).replacingOccurrences(of: #","xcresultPath":"\#(Self.bundle)""#, with: "")
+        #expect(await Self.report(json).result == nil)
+    }
+
     /// No passed test listed: nothing to leave out, so the result comes back as it was.
     @Test func aResultWithNoPassedTestCasesIsLeftAsItIs() async {
         let report = await Self.report(Self.json(["failed", "skipped"], counts: (0, 1, 1)))
@@ -73,7 +79,7 @@ struct PassingNotificationTests {
 struct SelectedTestsTests {
     /// The report of `name`'s JSON, its `tests.selected` set to `selected`, completed in the background; its bundle's
     /// test list read when `listed`.
-    static func data(_ name: String, selected: [String], listed: Bool = true) async throws -> [String: Any] {
+    static func tests(_ name: String, selected: [String], listed: Bool = true) async throws -> [String: Any] {
         var json = try #require(try Raw.capture(name)["structuredContent"] as? [String: Any])
         var data = try #require(json["data"] as? [String: Any])
         var tests = data["tests"] as? [String: Any] ?? [:]
@@ -83,15 +89,13 @@ struct SelectedTestsTests {
         let text = String(decoding: try JSONSerialization.data(withJSONObject: json, options: [.sortedKeys, .withoutEscapingSlashes]), as: UTF8.self)
         let listing = listed ? ["xcrun xcresulttool get test-results tests --path \(try Raw.bundle(name)) --compact": CommandResult(status: 0, stdout: try Raw.file("\(name).tests.json"))] : [:]
         let report = await Report.make(kind: .test, notification: PassingNotificationTests.notification(text), log: nil, server: .mobileBuildMCP, home: Captured.home, runner: FakeRunner(responses: listing))
-        return try PassingNotificationTests.data(of: report)
+        return try #require(try PassingNotificationTests.data(of: report)["tests"] as? [String: Any])
     }
-
-    static func selection(of data: [String: Any]) -> [String: Any]? { data["tests"] as? [String: Any] }
 
     /// Nested suites, `Outer/Inner/…` in the bundle, selected as `Inner/…`; a suite selected whole.
     @Test func nestedSwiftTestingSelectorsAreListed() async throws {
         let selected = ["NestedTests/Arithmetic/subtractsNumbers", "NestedTests/Inner/addsNumbers", "NestedTests/Inner/attaches", "NestedTests/Inner/fails", "NestedTests/Inner/flaky", "NestedTests/Inner/passes", "NestedTests/Outer"]
-        let tests = try #require(Self.selection(of: try await Self.data("nested", selected: selected)))
+        let tests = try await Self.tests("nested", selected: selected)
         #expect(tests["selected"] as? String == "7 tests selected, each one in the result bundle", "\(tests)")
         #expect(tests["selectedNotInBundle"] == nil)
     }
@@ -99,19 +103,19 @@ struct SelectedTestsTests {
     /// A parameterized test, `parameterised(value:)` in the bundle, selected by its function's name.
     @Test func aParameterizedSelectorIsListed() async throws {
         let selected = ["KitTests/ShapesTests/fails", "KitTests/ShapesTests/knownIssue", "KitTests/ShapesTests/parameterised", "KitTests/ShapesTests/passes", "KitTests/ShapesTests/skipped", "KitTests/ShapesTests/waits"]
-        let tests = try #require(Self.selection(of: try await Self.data("shapes", selected: selected)))
+        let tests = try await Self.tests("shapes", selected: selected)
         #expect(tests["selected"] as? String == "6 tests selected, each one in the result bundle", "\(tests)")
     }
 
     /// XCTest's methods, and a target selected whole.
     @Test func xctestSelectorsAreListed() async throws {
-        let tests = try #require(Self.selection(of: try await Self.data("configurations", selected: ["KitTests/ProbeTests/testFails", "KitTests/ProbeTests/testPasses", "KitTests"])))
+        let tests = try await Self.tests("configurations", selected: ["KitTests/ProbeTests/testFails", "KitTests/ProbeTests/testPasses", "KitTests"])
         #expect(tests["selected"] as? String == "3 tests selected, each one in the result bundle", "\(tests)")
     }
 
     /// A selected test the bundle doesn't list keeps its name, and a target the run never had too.
     @Test func aSelectedTestTheBundleDoesntListKeepsItsName() async throws {
-        let tests = try #require(Self.selection(of: try await Self.data("nested", selected: ["NestedTests/Inner/passes", "NestedTests/Inner/neverRan", "OtherTests/Inner/passes"])))
+        let tests = try await Self.tests("nested", selected: ["NestedTests/Inner/passes", "NestedTests/Inner/neverRan", "OtherTests/Inner/passes"])
         #expect(tests["selected"] as? String == "3 tests selected; the result bundle doesn't list the ones under selectedNotInBundle", "\(tests)")
         #expect(tests["selectedNotInBundle"] as? [String] == ["NestedTests/Inner/neverRan", "OtherTests/Inner/passes"])
     }
@@ -119,7 +123,7 @@ struct SelectedTestsTests {
     /// Without the bundle's list, nothing says which are in it: the selection stays as it came.
     @Test func withoutTheBundlesListTheSelectionStays() async throws {
         let selected = ["NestedTests/Inner/passes", "NestedTests/Inner/neverRan"]
-        let tests = try #require(Self.selection(of: try await Self.data("nested", selected: selected, listed: false)))
+        let tests = try await Self.tests("nested", selected: selected, listed: false)
         #expect(tests["selected"] as? [String] == selected)
     }
 }
