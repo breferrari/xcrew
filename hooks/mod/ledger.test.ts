@@ -53,10 +53,12 @@ function project(on: On, reports: Partial<Report>[], options: { branch?: () => s
   })
   // The first call, with `holdFirst`, stays open until it settles, so another run can end meanwhile.
   let held = options.holdFirst
+  // A run takes longer than the reads its start begins, as a real one does: those settle before it answers.
   on('tool.call', async () => {
     const hold = held
     held = undefined
     await hold
+    await clock.settle()
     return { result: {}, text: 'the server\'s result' }
   })
   return { calls, clock, registered, store }
@@ -98,6 +100,18 @@ test('a test run asks the CLI for its passed tests only while its branch has a r
   await ledgerText($)
   await run($)
   expect(asked()).toEqual([false, true, false])
+})
+
+/** The read of the branch's ledger begins with the run, off the path to its result: one that hasn't answered by then asks. */
+test('a test run whose ledger read has not answered by its end asks for its passed tests', async ($, on) => {
+  let release = () => {}
+  const held = new Promise<void>(resolve => { release = resolve })
+  // The first read names the session's root; the second, the ledger's, is held past the run's end.
+  let reads = 0
+  const { calls } = project(on, [PASSED], { beforeBranch: () => (++reads === 2 ? held : Promise.resolve()) })
+  await run($)
+  release()
+  expect(calls.filter(call => call.args[0] === 'report').map(call => call.args.includes('--passed'))).toEqual([true])
 })
 
 test('a run that a red was written during asks for its passed tests, and turns that red green', async ($, on) => {
@@ -377,15 +391,11 @@ test('a compile error never enters the ledger', async ($, on) => {
   expect(await ledgerText($)).toBe('No test has failed on feat/ledger yet.')
 })
 
-/** Past how long the mod shares the branch it last read: a switch outside the session shows after it. */
-const BRANCH_FRESH_MS = 5_000
-
 test('each branch keeps its own ledger, in the store, across sessions', async ($, on) => {
   let branch = 'feat/ledger'
-  const { clock } = project(on, [FAILED], { branch: () => branch })
+  project(on, [FAILED], { branch: () => branch })
   await run($)
   branch = 'main'
-  await clock.advance(BRANCH_FRESH_MS)
   expect(await ledgerText($)).toBe('No test has failed on main yet.')
   branch = 'feat/ledger'
   await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
@@ -396,42 +406,28 @@ test('a branch\'s ledger no run has written for two weeks is dropped', async ($,
   const old = { entries: [{ test: 'Old/testGone', red: { scope: 'test_sim', at: 0, message: 'gone' } }], updated: Date.UTC(2026, 9, 1) }
   const fresh = { entries: [{ test: 'New/testKept', red: { scope: 'test_sim', at: 0, message: 'kept' } }], updated: Date.UTC(2026, 9, 29) }
   let branch = 'feat/ledger'
-  const { clock } = project(on, [FAILED], { branch: () => branch, stored: { 'ledger./work/App @ old': old, 'ledger./work/App @ fresh': fresh } })
+  project(on, [FAILED], { branch: () => branch, stored: { 'ledger./work/App @ old': old, 'ledger./work/App @ fresh': fresh } })
   // Writing this branch's ledger drops the ones no run has written for two weeks.
   await run($)
   branch = 'old'
-  await clock.advance(BRANCH_FRESH_MS)
   expect(await ledgerText($)).toBe('No test has failed on old yet.')
   branch = 'fresh'
-  await clock.advance(BRANCH_FRESH_MS)
   expect(await ledgerText($)).toContain('New/testKept')
 })
 
-test('a test run, its ledger and its card share one answer to which branch is checked out', async ($, on) => {
-  const { calls } = project(on, [FAILED, FAILED])
-  await run($)
-  await run($)
-  expect(await ledgerText($)).toContain(TEST)
-  expect(calls.filter(call => call.args.includes('--branch'))).toHaveLength(1)
-})
-
-test('a branch switched in Bash, or outside the session once the answer is old, is read again', async ($, on) => {
+/** Each ask reads which branch is checked out (docs/findings.md, *The branch a run is on*). */
+test('a branch switched in Bash, or outside the session, shows at the next ask', async ($, on) => {
   let branch = 'feat/ledger'
-  const { clock, calls } = project(on, [FAILED], { branch: () => branch })
+  project(on, [FAILED], { branch: () => branch })
   await run($)
   expect(await ledgerText($)).toContain(TEST)
   branch = 'main'
-  await callTool($, 'Bash', { command: 'git switch main' })
   expect(await ledgerText($)).toBe('No test has failed on main yet.')
   branch = 'feat/ledger'
-  await clock.advance(BRANCH_FRESH_MS - 1)
-  expect(await ledgerText($)).toBe('No test has failed on main yet.')
-  await clock.advance(1)
   expect(await ledgerText($)).toContain(TEST)
-  expect(calls.filter(call => call.args.includes('--branch'))).toHaveLength(3)
 })
 
-test('a cleared or resumed conversation reads the branch again, however new the last answer', async ($, on) => {
+test('a cleared or resumed conversation reads the branch it is on', async ($, on) => {
   let branch = 'feat/ledger'
   project(on, [FAILED], { branch: () => branch })
   await run($)
@@ -727,11 +723,10 @@ test('/xcrew flaky says when a flaky test has since passed the runs needed', asy
 
 test('/xcrew flaky with none marked says so, and without a branch says why', async ($, on) => {
   let branch: string | Error = 'feat/ledger'
-  const { clock } = project(on, [FAILED], { branch: () => branch })
+  project(on, [FAILED], { branch: () => branch })
   await run($, 'AppTests/GreetingTests/testHello')
   expect((await runCommand($, 'xcrew', 'flaky')).text).toBe('No test is marked flaky on feat/ledger.')
   branch = new Error('timed out')
-  await clock.advance(BRANCH_FRESH_MS)
   // The read that failed is said after it.
   expect(String((await runCommand($, 'xcrew', 'flaky')).text)).toMatch(/^The ledger couldn't be read: xcrew's CLI didn't say which branch is checked out\. Run `\/xcrew doctor`\.\nxcrew project --branch couldn't run: ./)
 })
