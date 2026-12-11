@@ -945,11 +945,19 @@ import XcrewTestSupport
         let ci = try text(".github/workflows/ci.yml")
         let plugin = try #require(ci.firstMatch(of: /(?s)\n  plugin:\n(.*?)(?=\n  [a-z-]+:\n|\z)/), "no plugin job").output.1
         #expect(plugin.contains(/npm install --global @anthropic-ai\/claude-code@\d+\.\d+\.\d+\n/), "the plugin job installs no exact Claude Code version")
-        let ciOrder = ["npm install --global @anthropic-ai/claude-code@", "claude plugin test .", "scripts/api-types.sh", "scripts/typecheck.sh"].map { plugin.range(of: $0)?.lowerBound }
-        #expect(ciOrder.allSatisfy { $0 != nil } && ciOrder.compactMap { $0 } == ciOrder.compactMap { $0 }.sorted(), "the plugin job doesn't install, test, lay the types and type-check, in that order")
+        #expect(Self.inOrder(["npm install --global @anthropic-ai/claude-code@", "claude plugin test .", "scripts/api-types.sh", "scripts/typecheck.sh"], in: plugin), "the plugin job doesn't install, test, lay the types and type-check, in that order")
         let canary = try text(".github/workflows/canary.yml")
-        let canaryOrder = ["npm install --global @anthropic-ai/claude-code@latest", "scripts/api-types.sh", "scripts/typecheck.sh"].map { canary.range(of: $0)?.lowerBound }
-        #expect(canaryOrder.allSatisfy { $0 != nil } && canaryOrder.compactMap { $0 } == canaryOrder.compactMap { $0 }.sorted(), "the canary doesn't type-check against the newest Claude Code")
+        #expect(Self.inOrder(["npm install --global @anthropic-ai/claude-code@latest", "scripts/api-types.sh", "scripts/typecheck.sh"], in: canary[...]), "the canary doesn't type-check against the newest Claude Code")
+    }
+
+    /// Whether each of `texts` is in `text`, each after the one before it.
+    static func inOrder(_ texts: [String], in text: Substring) -> Bool {
+        var rest = text[...]
+        for each in texts {
+            guard let found = rest.range(of: each) else { return false }
+            rest = rest[found.upperBound...]
+        }
+        return true
     }
 
     /// Every job that builds Swift says which toolchain it used, so a failure on CI names the compiler that said no.

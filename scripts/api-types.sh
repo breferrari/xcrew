@@ -12,15 +12,17 @@ rm -rf "$types"
 # folder only. ~/.claude.json and ~/.claude are never read or written.
 config=$(mktemp -d)
 session=
+# The shell reports each job it stops as Terminated, which is this script working, not a failure: its notices are
+# dropped, and nothing else.
 stop() {
-  # The shell reports each job it stops as Terminated, which is this script working, not a failure.
-  exec 2>/dev/null
   if [ -n "$session" ]; then
     children=$(pgrep -P "$session" || true)
-    for child in $children; do kill "$child" 2>/dev/null || true; done
-    kill "$session" 2>/dev/null || true
-    pkill -P $$ -x tail 2>/dev/null || true
-    wait 2>/dev/null || true
+    {
+      for child in $children; do kill "$child" || true; done
+      kill "$session" || true
+      pkill -P $$ -x tail || true
+      wait || true
+    } 2>/dev/null
     for child in $children; do
       while kill -0 "$child" 2>/dev/null; do sleep 0.1; done
     done
