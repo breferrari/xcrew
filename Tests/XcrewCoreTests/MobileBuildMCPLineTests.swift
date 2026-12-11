@@ -11,7 +11,7 @@ import XcrewTestSupport
         #expect(MobileBuildMCPLine.passed("  ✅ ProbeTests/testPasses (0.000s)") == TestID(suite: "ProbeTests", name: "testPasses"))
     }
 
-    /// A compiler excerpt line, a line number then ` | `, padded or not, is part of the error above it; an error with
+    /// A compiler excerpt line, a line number then ` | ` or a bar, padded or not, is an excerpt; an error with
     /// ` | ` in its message, or the xctest log's dated runtime error, which starts with digits, isn't.
     @Test(arguments: [
         ("3 | func log(error: String) { print(value) }", true),
