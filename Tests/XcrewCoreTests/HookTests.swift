@@ -306,7 +306,7 @@ import XcrewTestSupport
         let machine = CheckContext.fake(project: project, environment: ["CLAUDE_PLUGIN_ROOT": "/plugins/xcrew"]).machine
         let text = await SessionBriefing(project: project, machine: machine).text(routing: "rules: run `{xcrew} doctor`\n") ?? ""
         #expect(text.hasPrefix("rules: run `/plugins/xcrew/libexec/xcrew doctor`\n"), "\(text)")
-        #expect(text.contains("`/plugins/xcrew/libexec/xcrew doctor`"), "\(text)")
+        #expect(text.contains("If the Xcode MCP's tools refuse too, run `/plugins/xcrew/libexec/xcrew doctor`."), "\(text)")
         #expect(!text.contains("{xcrew}"), "\(text)")
     }
 
