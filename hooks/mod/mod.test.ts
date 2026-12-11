@@ -206,7 +206,7 @@ test('a failed test run says so', async ($, on) => {
   expect(seen.toasts).toEqual(['✗ test_sim · 0:00'])
 })
 
-test('later runs compare with the average of earlier ones', async ($, on) => {
+test('later runs show the usual time of earlier ones', async ($, on) => {
   const clock = mock.clock(on)
   const seen = watch(on)
   const durations = [60_000, 80_000, 90_000]
@@ -220,10 +220,10 @@ test('later runs compare with the average of earlier ones', async ($, on) => {
     await clock.settle()
   }
 
-  expect(seen.toasts).toEqual(['✓ BuildProject · 1:00', '✓ BuildProject · 1:20 (avg 1:00)', '✓ BuildProject · 1:30 (avg 1:10)'])
+  expect(seen.toasts).toEqual(['✓ BuildProject · 1:00', '✓ BuildProject · 1:20 (usual 1:00)', '✓ BuildProject · 1:30 (usual 1:10)'])
 })
 
-test('a run far slower than usual says how much slower', async ($, on) => {
+test('a run much slower than usual shows its usual time beside it, and no verdict', async ($, on) => {
   const clock = mock.clock(on)
   const seen = watch(on, { [historyKey(at('build_sim · App'))]: [11_000, 11_000, 11_000, 11_000, 11_000] })
   on('tool.call', async () => {
@@ -234,12 +234,12 @@ test('a run far slower than usual says how much slower', async ($, on) => {
   await callTool($, 'mcp__MobileBuildMCP__build_sim')
   await clock.settle()
 
-  expect(seen.toasts).toEqual(['✓ build_sim · 0:22 (2× its usual 0:11)'])
+  expect(seen.toasts).toEqual(['✓ build_sim · 0:22 (usual 0:11)'])
 })
 
-test('slowness is only called out once there are five earlier runs to judge by', async ($, on) => {
+test('the usual time is the median of the earlier runs, so one cold run doesn\'t move it', async ($, on) => {
   const clock = mock.clock(on)
-  const seen = watch(on, { [historyKey(at('BuildProject'))]: [10_000, 10_000, 10_000, 10_000] })
+  const seen = watch(on, { [historyKey(at('BuildProject'))]: [10_000, 10_000, 90_000, 12_000] })
   on('tool.call', async () => {
     await clock.advance(30_000)
     return { result: {}, text: 'ok' }
@@ -248,7 +248,7 @@ test('slowness is only called out once there are five earlier runs to judge by',
   await callTool($, 'mcp__xcode__BuildProject')
   await clock.settle()
 
-  expect(seen.toasts).toEqual(['✓ BuildProject · 0:30 (avg 0:10)'])
+  expect(seen.toasts).toEqual(['✓ BuildProject · 0:30 (usual 0:11)'])
 })
 
 test('a run is timed by what the server reports, so a pre-build hook or a permission prompt is left out', async ($, on) => {
@@ -264,7 +264,7 @@ test('a run is timed by what the server reports, so a pre-build hook or a permis
   await callTool($, 'mcp__MobileBuildMCP__test_sim')
   await clock.settle()
 
-  expect(seen.toasts).toEqual(['✓ test_sim · 0:15 · 3 passed', '✓ test_sim · 0:15 (avg 0:15) · 3 passed'])
+  expect(seen.toasts).toEqual(['✓ test_sim · 0:15 · 3 passed', '✓ test_sim · 0:15 (usual 0:15) · 3 passed'])
 })
 
 // MARK: Live phase
@@ -693,12 +693,12 @@ test('a call the person denies leaves no trace: no time in the history, no outco
 
   await callTool($, 'mcp__MobileBuildMCP__build_sim')
   await clock.settle()
-  // The next run is still measured against the usual 1:30, not an average the denied 0:02 pulled down.
+  // The next run is still measured against the usual 1:30, not a usual time the denied 0:02 pulled down.
   await callTool($, 'mcp__MobileBuildMCP__build_sim')
   await clock.settle()
 
-  expect(seen.toasts).toEqual(['✓ build_sim · 1:30 (avg 1:30)'])
-  expect(notifications).toEqual(['✓ build_sim · 1:30 (avg 1:30)'])
+  expect(seen.toasts).toEqual(['✓ build_sim · 1:30 (usual 1:30)'])
+  expect(notifications).toEqual(['✓ build_sim · 1:30 (usual 1:30)'])
   expect(seen.cli.filter(call => call.args[0] === 'report').length).toBe(1)
 })
 

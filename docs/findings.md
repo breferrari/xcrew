@@ -52,6 +52,8 @@ Measured October 2026 (Xcode 27.1, MobileBuildMCP 2.7.1, Claude Code 2.1.312). T
 
 Counting modules from the log was tried and dropped: xcodebuild starts work on nearly every module early (33 of 35 had a task a quarter of the way into a clean build) and prints no line when one finishes, so the count sat near its total for most of the build.
 
+The usual time the gauge runs against, and each finished run is shown beside, is the median of the scope's earlier passing runs (December 12, 2026). Run times are heavy-tailed: one run after an Xcode update or with a cold cache takes several times the rest (the overlapped runs in *Runs that overlap another checkout's* took 64 and 78 s against 52 to 63 s alone), and one such run moves a mean, not a median. A finished run says `(usual 1:50)` beside its own time and no more: the band used to call a run "2× its usual" past 1.5 times the mean once 5 runs were behind it, two numbers nothing measured, so the reader now compares the two times.
+
 ## MobileBuildMCP's upkeep
 
 Measured 2026-10-28. MobileBuildMCP is most of what Xcrew sets up, so how it's kept up decides how much Xcrew can lean on it.

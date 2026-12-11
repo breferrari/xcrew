@@ -4,23 +4,17 @@ export function stopwatch(ms: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }
 
-export function average(values: readonly number[]): number {
-  return values.reduce((sum, value) => sum + value, 0) / values.length
+/** The usual of some run times: their median, the middle one or the mean of the middle two, so one run slowed by a
+ * cold cache or an Xcode update doesn't move it. */
+export function usualOf(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b)
+  const middle = Math.floor(sorted.length / 2)
+  return sorted.length % 2 === 1 ? (sorted[middle] ?? 0) : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2
 }
 
-/** Runs judged slow need this many earlier ones to compare with, and to take this many times as long. */
-const SLOW_AFTER_RUNS = 5
-const SLOW_RATIO = 1.5
-
-/** How a run compares with the earlier runs of its tool: `(avg 1:10)`, or `(2× its usual 1:50)` when far slower. */
-export function comparison(elapsed: number, earlier: readonly number[]): string | undefined {
-  if (earlier.length === 0) return undefined
-  const usual = average(earlier)
-  const ratio = elapsed / usual
-  if (earlier.length >= SLOW_AFTER_RUNS && ratio >= SLOW_RATIO) {
-    return `(${Number(ratio.toFixed(1))}× its usual ${stopwatch(usual)})`
-  }
-  return `(avg ${stopwatch(usual)})`
+/** A run's usual time beside its own, `(usual 1:10)`, for the reader to judge; none without earlier runs. */
+export function comparison(earlier: readonly number[]): string | undefined {
+  return earlier.length === 0 ? undefined : `(usual ${stopwatch(usualOf(earlier))})`
 }
 
 /** A gauge drawn like a status line's: heavy cells for the part done, light ones for the rest, to half a cell. */
