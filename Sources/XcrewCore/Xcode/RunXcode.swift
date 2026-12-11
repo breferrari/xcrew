@@ -2,14 +2,15 @@ import Foundation
 
 /// Which Xcode a run used, by its build: an Xcode update keeps the app's path and changes its build.
 enum RunXcode {
-    static let developerBytes = Array(".app/Contents/Developer".utf8)
+    static let developer = "/Contents/Developer"
+    static let developerBytes = Array((".app" + developer).utf8)
 
     /// The app a log line's path into an Xcode's developer folder is in, as xcodebuild's `Command line invocation:`
     /// names itself, `xcrun` or not (docs/findings.md, *Which Xcode a run used*).
     static func app(in line: Substring) -> URL? {
         let bytes = line.utf8
         guard let end = CompilerDiagnostic.end(of: developerBytes, in: bytes) else { return nil }
-        let before = bytes[..<bytes.index(end, offsetBy: -"/Contents/Developer".utf8.count)]
+        let before = bytes[..<bytes.index(end, offsetBy: -developer.utf8.count)]
         let start = before.lastIndex { $0 == UInt8(ascii: " ") || $0 == UInt8(ascii: "\"") }.map { before.index(after: $0) } ?? before.startIndex
         return URL(fileURLWithPath: String(Substring(before[start...])))
     }
@@ -21,7 +22,7 @@ enum RunXcode {
 
     /// The build of the Xcode a MobileBuildMCP run's log names first, read only as far as that line.
     static func build(ofLog log: URL, on machine: Machine) -> String? {
-        guard let app = (try? LogLines.first(in: log, app(in:))) ?? nil else { return nil }
+        guard let app = try? LogLines.first(in: log, app(in:)) else { return nil }
         return build(ofApp: machine.onThisMachine(app), files: machine.files)
     }
 
