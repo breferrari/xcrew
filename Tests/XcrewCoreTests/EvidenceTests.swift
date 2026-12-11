@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 import Testing
 @testable import XcrewCore
 import XcrewTestSupport
@@ -348,10 +347,10 @@ import XcrewTestSupport
     }
 
     /// The evidence for `tests`, each red in the bundle at `bundle` and green, read through `runner`.
-    static func packReading(_ tests: [String], bundle: URL, export: @escaping @Sendable () -> URL, runner: RecordingRunner, slow: SlowRunner? = nil, project: Project = .temporary()) async throws -> EvidencePack.Text {
+    static func packReading(_ tests: [String], bundle: URL, export: @escaping @Sendable () -> URL, runner: any CommandRunning, project: Project = .temporary()) async throws -> EvidencePack.Text {
         try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
         return try #require(await pack(try input(tests.map { entry(String($0.dropLast(2)), bundle: bundle.path) }), project: project) {
-            ResultBundle(path: $0, runner: slow ?? runner, exportFolder: export)
+            ResultBundle(path: $0, runner: runner, exportFolder: export)
         })
     }
 
@@ -491,17 +490,16 @@ import XcrewTestSupport
         #expect(Self.asked(runner, "export attachments").sorted() == ["otherFailure()", "seededFailure()"], "\(runner.asked)")
     }
 
-    /// Work run in order never runs more than its limit at once.
-    @Test func inOrderKeepsToItsLimit() async {
-        let running = Mutex((now: 0, most: 0))
+    /// Work run in order runs side by side, never more than its limit at once: the first two items wait for each other,
+    /// so work run one at a time never ends, and the test's time limit ends it.
+    @Test(.timeLimit(.minutes(1))) func inOrderRunsSideBySideWithinItsLimit() async {
+        let meeting = LookupConcurrencyTests.Rendezvous()
         let answers = await EvidencePack.inOrder(Array(1...12), atOnce: 2) { number in
-            running.withLock { $0.now += 1; $0.most = max($0.most, $0.now) }
-            try? await Task.sleep(for: .milliseconds(5))
-            running.withLock { $0.now -= 1 }
+            _ = await meeting.run([], stdin: nil)
             return number * 10
         }
         #expect(answers == [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120])
-        #expect(running.withLock { $0.most } <= 2)
+        #expect(await meeting.mostAtOnce == 2)
     }
 
     /// Exports of several suites and the reads each starts stay, together, within the one limit.
@@ -509,21 +507,8 @@ import XcrewTestSupport
         let root = Self.scratch()
         let tests = (1...3).flatMap { suite in (1...4).map { "Suite\(suite)/test\($0)()" } }
         let runner = SlowRunner()
-        _ = try await Self.packReading(tests, bundle: root.appending(path: "test_sim_1.xcresult"), export: try Self.snapshotExport([], in: root), runner: RecordingRunner(FakeRunner()), slow: runner)
-        #expect(runner.most <= FailureNotes.mostAtOnce, "\(runner.most)")
-    }
-
-    /// A runner that takes a moment over each command and keeps the most it ran at once.
-    final class SlowRunner: CommandRunning {
-        private let running = Mutex((now: 0, most: 0))
-        var most: Int { running.withLock { $0.most } }
-        func run(_ argv: [String], stdin: Data?) async -> CommandResult {
-            running.withLock { $0.now += 1; $0.most = max($0.most, $0.now) }
-            try? await Task.sleep(for: .milliseconds(5))
-            running.withLock { $0.now -= 1 }
-            return .notFound
-        }
-        func which(_ name: String) -> String? { nil }
+        _ = try await Self.packReading(tests, bundle: root.appending(path: "test_sim_1.xcresult"), export: try Self.snapshotExport([], in: root), runner: runner)
+        #expect(runner.most <= 4, "\(runner.most)")
     }
 
     /// Tests red in two runs keep each run's images: each bundle is exported for its own tests.

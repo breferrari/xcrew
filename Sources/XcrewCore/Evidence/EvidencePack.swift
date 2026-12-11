@@ -33,7 +33,7 @@ public enum EvidencePack {
             for ((entry, green), found) in zip(greened, looked) {
                 let flaky = entry.flaky.flatMap { flaky in flaky.needed.map { " Flaky: it failed \(flaky.failed) of \(flaky.runs) runs, then passed \(flaky.passes ?? 0) in a row in repeated runs, of \($0) needed." } } ?? ""
                 rows.append(Row(entry: entry, red: spelled(entry.red.scope), green: spelled(green.scope), said: "\(found.said)\(flaky)"))
-                if let paths = found.paths, attached.insert(paths).inserted { attach += ["- `\(entry.test)`, \(found.label.lowercased()):"] + paths.map { "  \($0)" } }
+                if let paths = found.paths, attached.insert(paths).inserted { attach += ["- `\(TestID(xcresultID: entry.test).shown)`, \(found.label.lowercased()):"] + paths.map { "  \($0)" } }
             }
             var lines = ["Tests this branch took from red to green:"]
             // As the ledger does, a scope the tests share is named once above them, but in the words of a pull request's
@@ -128,8 +128,8 @@ public enum EvidencePack {
         let lone = unique.count == 1
         let read: [Found]? = await bundle.attachments(identifiedBy: lone ? unique[0].xcresultID : unique[0].suite, onlyFailures: false) { export -> [Found]? in
             let named = FileManager.default.fileExists(atPath: export.appending(path: "manifest.json").path)
-            let files = Look.files(in: export)
             guard named || lone else { return nil }
+            let files = Look.files(in: export)
             guard named || !files.isEmpty else { return [Found()] }
             let snapshots = unique.map { named ? FailureImages.keep(of: $0, from: export, in: run) : nil }
             let unseen = zip(unique, snapshots).filter { $0.1 == nil }.map(\.0)
