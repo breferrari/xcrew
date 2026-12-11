@@ -14,7 +14,9 @@ import Testing
     /// for 1 of 5, 30 / (24 × 25) = 0.05 exactly at 19, not under it, and 30 / (25 × 26) = 0.046 at 20, so 20; for 1 of 20,
     /// 420 / (91 × 92) = 0.0502 at 71 and 420 / (92 × 93) = 0.0491 at 72, so 72. After 2 of 5 it is
     /// 4 × 5 × 6 / ((4 + n)(5 + n)(6 + n)): 120 / (12 × 13 × 14) = 0.055 at 8 and 120 / (13 × 14 × 15) = 0.044 at 9, so 9.
-    @Test(arguments: [(2, 5, 9), (1, 5, 20), (1, 20, 72)])
+    /// After 2 of 77, 76 × 77 × 78 / (208 × 209 × 210) = 456456 / 9129120 = 0.05 exactly at 132, which floating point
+    /// rounds to just under it: not under, so 133.
+    @Test(arguments: [(2, 5, 9), (1, 5, 20), (1, 20, 72), (2, 77, 133)])
     func thePassesNeededAreThoseThatWouldAllPassUnderFivePercentOfTheTime(failed: Int, runs: Int, needed: Int) {
         #expect(FlakyMark(test: "Suite/test", failed: failed, runs: runs, passes: 0).needed == needed)
     }
