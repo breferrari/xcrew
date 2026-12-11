@@ -532,3 +532,18 @@ test('a failed run stays on the band through prompts and time', async ($, on) =>
   expect(await ui.find({ type: 'Text', text: /BuildProject/ })).toBeDefined()
   await ui.unmount()
 })
+
+test('a long outcome takes the cut, so the band keeps where the failures are and the target at its width', () => {
+  const detail = `Foo.swift:3 ${'cannot convert value of type String to Int '.repeat(14)}`
+  const run = { tool: 'BuildProject', target: 'App on iPhone 18 | Unit', startedAt: 0, ended: { at: 50_000, elapsed: 50_000, ok: false, detail, hasFailures: true } }
+  const drawn = segments(run, 50_000, 80).map(segment => segment.text).join('')
+  expect(drawn).toBe('✗ BuildProject · 0:50 · Foo.swift:3… · /xcrew failures · App on iPhone 18 | Unit')
+  expect(drawn.length).toBe(80)
+})
+
+test('an outcome that fits, or a band of no known width, keeps the outcome whole', () => {
+  const run = { tool: 'BuildProject', target: 'App on iPhone 18 | Unit', startedAt: 0, ended: { at: 50_000, elapsed: 50_000, ok: false, detail: 'Foo.swift:3 cannot convert', hasFailures: true } }
+  const whole = '✗ BuildProject · 0:50 · Foo.swift:3 cannot convert · /xcrew failures · App on iPhone 18 | Unit'
+  expect(segments(run, 50_000, 200).map(segment => segment.text).join('')).toBe(whole)
+  expect(segments(run, 50_000).map(segment => segment.text).join('')).toBe(whole)
+})

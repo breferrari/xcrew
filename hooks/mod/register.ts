@@ -622,11 +622,11 @@ export const register: Register = on => {
     const run = await readValue(reach.runValue, runState.initial)
     const now = await $.clock.now()
     // A run going has the band; then the restart, which fixes most of what a finished run or a problem shows.
-    if (run && !run.ended) return withElsewhere(runTree(elements, run, now))
+    if (run && !run.ended) return withElsewhere(runTree(elements, run, now, e.viewport?.columns))
     const problems = await readValue(reach.problemsValue, problemsState.initial)
     if (problems?.isRestart) return withElsewhere(problemsTree(elements, problems))
     // A finished run stays until it's seen or acted on, so the doctor's line goes below it rather than waiting behind it.
-    const finished = run ? runTree(elements, await withListedFailures(reach, run), now) : undefined
+    const finished = run ? runTree(elements, await withListedFailures(reach, run), now, e.viewport?.columns) : undefined
     if (finished && problems) return withElsewhere(elements.Box({ flexDirection: 'column', children: [finished, problemsTree(elements, problems)] }))
     if (finished) return withElsewhere(finished)
     if (problems) return withElsewhere(problemsTree(elements, problems))
