@@ -4,8 +4,9 @@ import Testing
 @testable import XcrewCore
 import XcrewTestSupport
 
-/// `xcrew plans`: every test plan the project's schemes run by default that runs each test under several
-/// configurations, each with every scheme it's the default of, as the briefing and the note on a run of no tests point to.
+/// `xcrew plans`: every test plan the project's schemes name that runs each test under several configurations, each with
+/// the schemes that run it by default and those that only name it, as the briefing and the note on a run of no tests
+/// point to.
 @Suite struct PlansCommandTests {
     /// Every plan and every scheme, however many: 60 schemes share one plan here.
     @Test func everyPlanAndEverySchemeIsListed() async {

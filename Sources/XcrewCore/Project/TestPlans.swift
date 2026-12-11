@@ -4,7 +4,7 @@ import Foundation
 /// one and pass under another: those they run by default, or every one. Read from the schemes `TestSchemes` reads, never
 /// by walking the whole tree.
 public enum TestPlans {
-    /// Where every plan of several configurations, and every scheme it's the default of, is listed.
+    /// Where every plan of several configurations, with every scheme that runs it by default or names it, is listed.
     static let listedBy = "`xcrew plans` lists them all"
 
     struct Configured: Sendable, Equatable {
@@ -17,19 +17,22 @@ public enum TestPlans {
         /// The schemes that name it without it being their default, each once, in the order their names sort.
         var namedBy: [String] = []
 
-        /// The plan, the schemes it's the default of, a few and the rest counted with where they're listed, and its
-        /// configurations, in a sentence: what a hook's context, which has a cap, and a test result say.
+        /// The plan, the schemes that run it by default and those that only name it, a few of each and the rest counted
+        /// with where they're listed, and its configurations, in a sentence: what a hook's context, which has a cap, and a test result say.
         var sentence: String { sentence(schemesRest: TestPlans.listedBy) }
 
-        /// The sentence with every scheme it's the default of, as `xcrew plans` gives it; a few and the rest counted with
-        /// `schemesRest` when one is given.
+        /// The sentence with every scheme that runs it by default or names it, as `xcrew plans` gives it; a few of each and
+        /// the rest counted with `schemesRest` when one is given.
         func sentence(schemesRest: String?) -> String {
             let list = { (names: [String]) in String(ResultBundle.listed(names.map { "`\($0)`" }, rest: schemesRest).dropFirst(2)) }
             let scheme = { (names: [String]) in names.count == 1 ? "scheme" : "schemes" }
-            let whose = switch (schemes.isEmpty, namedBy.isEmpty) {
-            case (false, true): ", the default of \(scheme(schemes)) \(list(schemes)),"
-            case (true, _): ", which \(scheme(namedBy)) \(list(namedBy)) \(namedBy.count == 1 ? "names" : "name") but \(namedBy.count == 1 ? "doesn't" : "don't") run by default,"
-            case (false, false): ", the default of \(scheme(schemes)) \(list(schemes)) and named by \(scheme(namedBy)) \(list(namedBy)),"
+            let defaults = "the default of \(scheme(schemes)) \(list(schemes))"
+            let whose = if namedBy.isEmpty {
+                ", \(defaults),"
+            } else if schemes.isEmpty {
+                ", which \(scheme(namedBy)) \(list(namedBy)) \(namedBy.count == 1 ? "names" : "name") but \(namedBy.count == 1 ? "doesn't" : "don't") run by default,"
+            } else {
+                ", \(defaults) and named by \(scheme(namedBy)) \(list(namedBy)),"
             }
             return "Test plan `\(plan)`\(whose) runs each test under each of its configurations\(ResultBundle.listed(configurations, rest: "`\(file)` lists them all"))."
         }
@@ -60,7 +63,7 @@ public enum TestPlans {
                 let references = ((try? scheme.document.nodes(forXPath: "//TestAction/TestPlans/TestPlanReference")) ?? []).compactMap { $0 as? XMLElement }
                 // The plan a run takes when none is named: the default, or the only one.
                 let taken = references.first(where: { $0.attribute(forName: "default")?.stringValue == "YES" }) ?? (references.count == 1 ? references.first : nil)
-                for reference in everyNamed ? references : Array(taken.map { [$0] } ?? []) {
+                for reference in references where everyNamed || reference === taken {
                     guard let location = reference.attribute(forName: "reference")?.stringValue else { continue }
                     let plan = TestSchemes.resolve(location, from: base)
                     let key = TestSchemes.key(plan)
