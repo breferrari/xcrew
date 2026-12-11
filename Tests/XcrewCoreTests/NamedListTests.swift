@@ -42,8 +42,8 @@ import XcrewTestSupport
         #expect(!coverage.contains("more"), "\(coverage)")
     }
 
-    /// The schemes sharing a plan, in the briefing and in the note on a run of no tests, are each named; the briefing's
-    /// budget test guards its size.
+    /// The schemes sharing a plan are each named in the note on a run of no tests and in `xcrew plans`; the briefing counts
+    /// them.
     @Test func everySchemeSharingAPlanIsNamed() {
         let plan = TestPlans.Configured(plan: "App", schemes: Self.sixty, configurations: ["A", "B"])
         let sentence = plan.sentence
@@ -53,7 +53,8 @@ import XcrewTestSupport
     @Test func theRunsFinishTimesAreEachNamed() {
         let finished = (1...60).map { Date(timeIntervalSince1970: 1_800_000_000 + Double($0) * 3_600) }
         let line = BranchCoverage(sentence: "all 3 changed lines that can run ran in these test runs.", finished: finished).line(lastCommit: nil)
-        #expect(finished.allSatisfy { line.contains(EvidencePack.stamp($0)) } && !line.contains("more"), "\(line)")
+        #expect(line.components(separatedBy: " UTC").count - 1 == 60, "\(line)")
+        #expect(line.contains("2027-01-15 09:00 UTC") && line.contains("2027-01-17 20:00 UTC"), "\(line)")
     }
 
     @Test func everyConfigurationOfAPlanIsNamed() {
