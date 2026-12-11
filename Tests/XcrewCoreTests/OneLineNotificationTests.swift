@@ -57,10 +57,10 @@ struct OneLineNotificationTests {
     }
 
     /// The text cut before most of its 289 warnings counts the 289 its heading gives, not the few listed before the cut
-    /// (#571: a field run's said 39 of 305).
+    /// (#571: a field run's said 39 of 305), and says which were checked against the branch: only the listed ones.
     @Test func aCutNotificationCountsItsWarningsFromTheHeading() async throws {
         let result = try await Self.result(of: Self.notification)
-        #expect(result.contains("  (289 warnings outside the lines this branch changed left out; the full list is in "), "\(result)")
+        #expect(result.contains("  (85 warnings outside the lines this branch changed and 204 more cut from this result left out; the full list is in "), "\(result)")
     }
 
     /// The report of a notification whose text `body` gives, with the place of a warning in a line the branch changed.
@@ -71,13 +71,13 @@ struct OneLineNotificationTests {
         return await Report.make(kind: .test, notification: notification.replacingOccurrences(of: Self.body, with: body("\(file):5")), log: nil, server: .mobileBuildMCP, home: Captured.home, runner: runner, project: project)
     }
 
-    /// The note on the warnings in changed lines counts the run's warnings, as the line counting the rest does.
-    @Test func aCutNotificationsChangedLinesNoteCountsTheHeading() async throws {
+    /// The note on the warnings in changed lines counts only the warnings checked, those listed before the cut.
+    @Test func aCutNotificationsChangedLinesNoteCountsTheWarningsChecked() async throws {
         let report = await Self.reportWithAChangedWarning { place in
             "🧪 Test Errors (1): ✗ Failed to build workspace App with scheme App.: \(OutsideSchemeTests.refusal) Warnings (289): ⚠ unused x \(place) ⚠ 'old()' is deprecated: use new() instead [#DeprecatedDeclaration] /work/app/Modules/Kit/Sources/File.swift:99 ⚠ 'old… [truncated]"
         }
-        #expect(report.notes.contains("xcrew: 1 of 289 warnings are in lines this branch changed: Warn.swift:5 unused x."), "\(report.notes)")
-        #expect(try #require(report.result).contains("  (288 warnings outside the lines this branch changed left out; "))
+        #expect(report.notes.contains("xcrew: 1 of the 3 warnings listed before the result was cut are in lines this branch changed: Warn.swift:5 unused x."), "\(report.notes)")
+        #expect(try #require(report.result).contains("  (2 warnings outside the lines this branch changed and 286 more cut from this result left out; "))
     }
 
     /// Claude Code cut the middle of a result, after a warning in a changed line: the warnings cut away are still counted.
@@ -85,7 +85,7 @@ struct OneLineNotificationTests {
         let report = await Self.reportWithAChangedWarning { place in
             "\n🧪 Test\n\nErrors (1):\n\n  ✗ Failed to build workspace App with scheme App.: \(OutsideSchemeTests.refusal)\n\nWarnings (289):\n\n  ⚠ unused x\n    \(place)\n\n... [33393 characters truncated] ...\n\n❌ Test failed. (⏱️ 57.5s)\n"
         }
-        #expect(try #require(report.result).contains("  (288 warnings outside the lines this branch changed left out; "), "\(report.result ?? "")")
+        #expect(try #require(report.result).contains("  (288 warnings cut from this result left out; "), "\(report.result ?? "")")
     }
 
     /// The cut took MobileBuildMCP's line naming the log; the log the run was found by is named in its place.

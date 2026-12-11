@@ -45,20 +45,21 @@ public struct Report: Sendable, Equatable {
     }
 
     /// The warnings in lines the branch changed, a few named, marked as xcrew's; nothing when there are none.
-    static func warningsNote(_ inChanged: [ToolOutput.Warning], of total: Int) -> String? {
-        warningsSentence(inChanged, of: total, rest: inTheResult).map { "xcrew: " + $0 }
+    static func warningsNote(_ inChanged: [ToolOutput.Warning], of total: Int, cut: Bool = false) -> String? {
+        warningsSentence(inChanged, of: total, rest: inTheResult, cut: cut).map { "xcrew: " + $0 }
     }
 
     /// Where a result's warnings are all listed, for the ones its note only counts.
     static let inTheResult = "the result lists them all above"
 
     /// The warnings in the lines this branch changed, a few named and the rest counted with `rest`, which says where they
-    /// all are; every one without it.
-    static func warningsSentence(_ inChanged: [ToolOutput.Warning], of total: Int, rest: String?) -> String? {
+    /// all are; every one without it. Of a result `cut` inside its warnings, `total` is the ones listed before the cut.
+    static func warningsSentence(_ inChanged: [ToolOutput.Warning], of total: Int, rest: String?, cut: Bool = false) -> String? {
         guard !inChanged.isEmpty else { return nil }
         // Messages carry commas, so a semicolon parts them.
         let named = inChanged.map { "\(ToolOutput.basename($0.path ?? "")):\($0.line ?? 0) \($0.message)" }
-        return "\(inChanged.count) of \(total) warnings are in lines this branch changed\(ResultBundle.listed(named, separator: "; ", rest: rest))."
+        let of = cut ? "of the \(total) warnings listed before the result was cut" : "of \(total) warnings"
+        return "\(inChanged.count) \(of) are in lines this branch changed\(ResultBundle.listed(named, separator: "; ", rest: rest))."
     }
 
     /// What makes a run of no tests, after either note's evidence: the result doesn't tell them apart (docs/findings.md,
@@ -418,7 +419,7 @@ public struct Report: Sendable, Equatable {
 
         // The warnings in lines this branch changed, named: those are Claude's to fix. Nothing is said about the rest, or
         // about warnings the change causes in lines it left alone.
-        if let changedWarnings, let note = warningsNote(changedWarnings, of: warningCount) { notes.append(note) }
+        if let changedWarnings, let note = warningsNote(changedWarnings, of: warnings.count, cut: warningCount > warnings.count) { notes.append(note) }
 
         if let note = await coverage?.note { notes.append(note) }
 

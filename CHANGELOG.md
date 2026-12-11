@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- A build or test run moved to the background whose result Claude Code cut now counts the warnings it leaves out, and the ones in lines your branch changed, out of MobileBuildMCP's total, not only out of the ones listed before the cut, and names the run's build log by its path, as the same run's result in the foreground does. The log also gives that result what the cut took from it: the scheme a target is outside of, the Swift concurrency count, and a failure the Mac caused.
+- A build or test run moved to the background whose result Claude Code cut now says how many warnings the cut took, from MobileBuildMCP's total, apart from the ones xcrew read and found outside the lines your branch changed. Before, it counted only the ones listed before the cut. It names the run's build log by its path, as the same run's result in the foreground does, and the log gives the result what the cut took from it: the scheme a target is outside of, the Swift concurrency count, and a failure the Mac caused.
 
 ## 0.20.1 — 2026-12-10
 

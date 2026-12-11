@@ -506,9 +506,9 @@ struct MobileText: Sendable {
 
     /// The text with only the warnings `keep` holds, each with its location line, and one line in their section saying
     /// how many it left out, under a heading that then counts the warnings it lists, or with no heading after the run's
-    /// header; nil when it leaves none out, listed or cut away. What it leaves out is the run's `warningCount` less the warnings it keeps, so
-    /// a text cut inside its list counts the warnings after the cut too.
-    func keepingWarnings(_ keep: (RepeatedWarnings.Warning) -> Bool, leftOut: (Int) -> String) -> MobileText? {
+    /// header; nil when it leaves none out. `leftOut` words the warnings it dropped and those a cut inside the list took
+    /// before they could be read, the run's `warningCount` less the warnings listed.
+    func keepingWarnings(_ keep: (RepeatedWarnings.Warning) -> Bool, leftOut: (_ dropped: Int, _ cut: Int) -> String) -> MobileText? {
         let all = warnings
         var kept: [Line] = []
         var dropped = 0
@@ -532,13 +532,14 @@ struct MobileText: Sendable {
             let after = location(after: index) != nil ? index + 2 : index + 1
             if after < lines.count, lines[after].isBlank { skipping.insert(after) }
         }
+        let cut = warningCount - all.count
+        guard dropped > 0 || cut > 0 else { return nil }
         let listed = all.count - dropped
-        guard warningCount > listed else { return nil }
         let heading = kept.firstIndex { MobileBuildMCPLine.warningsCount(in: $0.text) != nil }
         if let heading { kept[heading] = Line("Warnings (\(listed)):") }
         let anchor = heading ?? kept.firstIndex { !$0.isBlank && $0.warning == nil } ?? 0
         let at = anchor + 1 < kept.count && kept[anchor + 1].isBlank ? anchor + 2 : anchor + 1
-        kept.insert(contentsOf: [Line("  " + leftOut(warningCount - listed)), Line("")], at: min(at, kept.count))
+        kept.insert(contentsOf: [Line("  " + leftOut(dropped, cut)), Line("")], at: min(at, kept.count))
         return MobileText(lines: kept)
     }
 
