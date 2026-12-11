@@ -4,8 +4,8 @@ export function stopwatch(ms: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }
 
-/** The usual of some run times: their median, the middle one or the mean of the middle two, so one run slowed by a
- * cold cache or an Xcode update doesn't move it. */
+/** The usual of some run times: their median, the middle one or the mean of the middle two, so from three runs on, one
+ * run slowed by a cold cache or an Xcode update doesn't set it. */
 export function usualOf(values: readonly number[]): number {
   const sorted = [...values].sort((a, b) => a - b)
   const middle = Math.floor(sorted.length / 2)

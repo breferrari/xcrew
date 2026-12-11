@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- A run's usual time is the median of its earlier runs, so one slow run after an Xcode update or a cold cache no longer moves it. A finished run shows `(usual 1:50)` beside its own time, on the band, in a toast and in `/xcrew history`, instead of `(avg …)` and a "2× its usual" verdict.
+- A run's usual time is the median of its earlier runs, so from three runs on, one slow run after an Xcode update or a cold cache doesn't set it. A finished run shows `(usual 1:50)` beside its own time, on the band and in a toast, instead of `(avg …)` or a "2× its usual" verdict. `/xcrew history` says `usual` where it said `avg`, and a scope's failed runs show their median too.
 - A run's outcome line on the band, in a toast and in a notification keeps its whole first error or failing test's name, cut only by the band's width or the toast's own limit; on the band, a subagent's words and then a long outcome are cut, to the column the band is drawn in, before `/xcrew failures` and the target are. Before, xcrew cut it at 100 characters.
 - After a MobileBuildMCP build or test whose log holds any Swift concurrency diagnostic, Claude reads the note on how many there are and where `xcrew concurrency` lists them. Before, the note came only at 10 or more.
 - A warning on the line above the prompt stays until the doctor finds it fixed, as a failing check does, instead of leaving after 2 minutes. A fix you make outside xcrew, as creating a missing simulator, shows only when the doctor runs again, so run `/xcrew doctor` after one. A note that incremental builds are on moves to `/xcrew doctor` alone, and a read of xcrew's CLI that failed shows until your next prompt.

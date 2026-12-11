@@ -1040,7 +1040,7 @@ import XcrewTestSupport
         }
         let elapsed = try #require(band.firstMatch(of: /"WHILE IT RUNS".*?\("(\d+:\d\d)", "text"\)/)).output.1
         let left = try #require(band.firstMatch(of: /"~(\d+:\d\d) left"/)).output.1
-        let usual = try #require(band.firstMatch(of: /"WHEN IT PASSES".*?\(avg (\d+:\d\d)\)/)).output.1
+        let usual = try #require(band.firstMatch(of: /"WHEN IT PASSES".*?\(usual (\d+:\d\d)\)/)).output.1
         #expect(seconds(elapsed) + seconds(left) == seconds(usual), "\(elapsed) + \(left) isn't the usual \(usual)")
     }
 
