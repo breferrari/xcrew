@@ -75,7 +75,9 @@ public struct AffectedTests: Sendable, Equatable, Codable {
 
     /// What to name for a selection out of a suite of `tests` test targets: past half of them, the scheme that tests every
     /// selected target with the fewest beyond them, alone; else the schemes that test only selected targets, and for each
-    /// selected target none of those tests, the scheme that tests it with the fewest beyond the selection.
+    /// selected target none of those tests, the scheme that tests it with the fewest beyond the selection. "Past half" is
+    /// a chosen line: a field report's 334 of about 350 targets wanted the scheme that tests them all, and 8 their own
+    /// schemes, and no measurement places it between them (docs/findings.md, *Which schemes, and how many*).
     static func reach(of schemes: [TestSchemes.Scheme], selections: Set<String>, mostOf tests: Int) -> (schemes: [TestSchemes.Scheme], whole: Reach?, nearest: [Reach]) {
         func reach(_ scheme: TestSchemes.Scheme) -> Reach {
             Reach(name: scheme.name, container: scheme.container, tests: scheme.targets.filter(selections.contains), others: scheme.targets.filter { !selections.contains($0) })
