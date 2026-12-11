@@ -1165,11 +1165,13 @@ import XcrewTestSupport
         "wroteConfig": "whether Claude has yet to be told the form wrote a config",
     ]
 
-    /// Privacy names every value the mod keeps.
+    /// Privacy names every value the mod keeps: each atom's key, written in the atom or in the const it takes.
     @Test func listingPrivacyNamesEveryValueTheModKeeps() throws {
         let register = try text("hooks/mod/register.ts")
-        // Each value's reference, written in its atom or as the const its atom and its hooks' closures share.
-        let atoms = register.matches(of: /\{ plugin: 'xcrew', key: '(\w+)' \}/).map { String($0.1) }
+        let consts = Dictionary(uniqueKeysWithValues: register.matches(of: /const (\w+) = \{ plugin: 'xcrew', key: '(\w+)' \}/).map { (String($0.1), String($0.2)) })
+        let atoms = register.matches(of: /[^\w.]atom\((?:\{ plugin: 'xcrew', key: '(\w+)' \}(?: as const)?|(\w+)),/).compactMap { call in
+            call.1.map(String.init) ?? call.2.flatMap { consts[String($0)] }
+        }
         let modules = try ["timing", "ledger"].map { try text("hooks/mod/\($0).ts") }.joined()
         let prefixes = modules.matches(of: /`(\w+)\.\$\{|_PREFIX = '(\w+)\.'/).map { String($0.1 ?? $0.2 ?? "") }
         #expect(atoms.contains("stale") && prefixes.contains("ledger"))
