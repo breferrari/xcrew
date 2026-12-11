@@ -160,7 +160,7 @@ The `/xcrew` commands answer without a turn for Claude.
 | --- | --- |
 | `xcrew affected` | The tests your branch's changes can break |
 | `xcrew concurrency` | A build's Swift concurrency diagnostics by compiler group and module, from its log |
-| `xcrew graph` | The project's modules, what each depends on, and where each import of one lands; `--owner` names the targets that build a file |
+| `xcrew graph` | The project's modules counted, and where each import of one in your own sources lands; `--owner` names the targets that build a file |
 | `xcrew why` | Why the last build failed, when the cause is this Mac rather than the code, and the fix |
 | `xcrew xcode-skills` | Copies the agent skills your Xcode ships into the project |
 
@@ -200,7 +200,7 @@ Every session in an Apple-platform project starts with this routing, plus anythi
 - **`xcrew affected`** lists the tests your branch's changes can break: the test targets of every target that owns a changed file or depends on one, at any depth, as the project declares them. When a change touches what it can't read (the project file, a scheme, an `.xcconfig`, a package or a manifest), it says to run everything, and why. It also names the shared schemes that test only those targets, such as a module's own scheme, since `-only-testing:` on a scheme that tests every module still builds them all; when the change reaches most of the suite, it names the one scheme that tests all of it instead. Claude can ask it too, through a tool of the mod's.
 - **`xcrew concurrency`** counts a build's Swift concurrency diagnostics by the compiler's own group (`SendableClosureCaptures`, `MutableGlobalVariable`…), with each group's title from your Xcode's docs, and by module. It says how many are in lines your branch changed (`--changed` keeps only those), and how many carry no group. It reads MobileBuildMCP's newest build log for the project, or `--log <file>`, each diagnostic once however often the log repeats it.
   After a build whose log holds many of them, Claude reads their count in one note, once per scheme a session and again when it rises by a share the mod sets.
-- **`xcrew graph`** shows the project's modules as its projects declare them, what each depends on, and where each import of one of them lands: on a direct dependency, on one reached only through others, on a module it doesn't depend on at all, or on one that depends on it. It states each as a fact. `--owner <file>` names the targets that build a file, and `--json` gives the whole graph.
+- **`xcrew graph`** counts the project's modules as its projects declare them, and places each import of one in your own sources: on a direct dependency, on one reached only through others, on a module it doesn't depend on at all, or on one that depends on it. It states each as a fact, and lists those that aren't on a direct dependency. Other projects' code, such as the packages Tuist checks out under `Tuist/.build`, is counted, not audited. `--owner <file>` names the targets that build a file, and `--json` gives the whole graph, each module's dependencies and tests included.
 
 ```
 ok    mobilebuildmcp/version             version 2.7.1

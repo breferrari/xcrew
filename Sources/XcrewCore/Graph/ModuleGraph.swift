@@ -18,6 +18,8 @@ public struct ModuleGraph: Sendable, Equatable, Codable {
         public let tests: [String]
         /// Frameworks it embeds without linking or naming them as dependencies; absent when none.
         public var embeds: [String]?
+        /// In other projects' code, such as a package's checkout; absent when not.
+        public var external: Bool?
     }
 
     /// Where an imported module sits relative to the target that imports it.
@@ -41,12 +43,16 @@ public struct ModuleGraph: Sendable, Equatable, Codable {
         public let placement: Placement
         /// Inside `#if`; absent when not.
         public var conditional: Bool?
+        /// In a source of other projects' code; absent when not.
+        public var external: Bool?
     }
 
     /// A direct dependency on a framework or library that none of the target's sources imports.
     public struct Unimported: Sendable, Equatable, Codable {
         public let target: String
         public let dependency: String
+        /// The target is in other projects' code; absent when not.
+        public var external: Bool?
     }
 
     public var modules: [Module] = []
@@ -122,11 +128,13 @@ public struct ModuleGraph: Sendable, Equatable, Codable {
         let testers = targets.values.filter(\.isTest).reduce(into: [String: [String]]()) { all, test in
             for dependency in declared[test.name] ?? [] { all[dependency, default: []].append(test.name) }
         }
+        let isExternal = { (target: String) in projectOf[target].flatMap { ProjectLayout.isOtherProjectsCode($0) ? true : nil } }
         graph.modules = moduleTargets.map { target in
             Module(
                 name: moduleNames[target.name, default: target.name], target: target.name, kind: target.kind, project: projectOf[target.name] ?? "",
                 dependencies: (declared[target.name] ?? []).sorted(), tests: testers[target.name, default: []].sorted(),
-                embeds: target.embedded.isEmpty ? nil : target.embedded.sorted()
+                embeds: target.embedded.isEmpty ? nil : target.embedded.sorted(),
+                external: isExternal(target.name)
             )
         }.sorted { ($0.name, $0.target) < ($1.name, $1.target) }
         var imported: [String: Set<String>] = [:]
@@ -135,6 +143,8 @@ public struct ModuleGraph: Sendable, Equatable, Codable {
         for (file, owners) in sources.sorted(by: { $0.key < $1.key }) {
             guard let text = try? String(contentsOfFile: file, encoding: .utf8) else { continue }
             let owners = owners.sorted()
+            let path = fromRoot(file)
+            let external: Bool? = ProjectLayout.isOtherProjectsCode(path) ? true : nil
             for found in SwiftImport.all(in: text) {
                 guard let candidates = byModule[found.module] else {
                     graph.otherImports[found.module, default: 0] += 1
@@ -150,13 +160,13 @@ public struct ModuleGraph: Sendable, Equatable, Codable {
                     let placed = candidates.map { ($0, placement(of: $0)) }
                     guard let (importedTarget, placement) = Placement.allCases.lazy.compactMap({ wanted in placed.first { $0.1 == wanted } }).first else { continue }
                     imported[owner, default: []].insert(importedTarget)
-                    graph.imports.append(Import(target: owner, file: fromRoot(file), line: found.line, module: found.module, placement: placement, conditional: found.isConditional ? true : nil))
+                    graph.imports.append(Import(target: owner, file: path, line: found.line, module: found.module, placement: placement, conditional: found.isConditional ? true : nil, external: external))
                 }
             }
         }
         graph.imports.sort { ($0.target, $0.file, $0.line) < ($1.target, $1.file, $1.line) }
         graph.unimported = targets.values.flatMap { target in
-            (declared[target.name] ?? []).filter { isImportable(targets[$0]?.kind ?? "") && !(imported[target.name]?.contains($0) ?? false) }.map { Unimported(target: target.name, dependency: $0) }
+            (declared[target.name] ?? []).filter { isImportable(targets[$0]?.kind ?? "") && !(imported[target.name]?.contains($0) ?? false) }.map { Unimported(target: target.name, dependency: $0, external: isExternal(target.name)) }
         }.sorted { ($0.target, $0.dependency) < ($1.target, $1.dependency) }
         return graph
     }

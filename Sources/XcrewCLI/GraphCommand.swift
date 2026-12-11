@@ -37,24 +37,27 @@ struct GraphCommand: Command {
         return graph.unread == nil ? 0 : 1
     }
 
+    /// A summary: the modules counted, and the imports in this project's own sources placed, those that aren't direct
+    /// dependencies one a line. Other projects' code, such as a package's checkout, is counted, not audited: the JSON
+    /// keeps all of it.
     func words(_ graph: ModuleGraph) -> [String] {
         if let unread = graph.unread { return ["The workspace couldn't be read: \(unread)"] }
-        var lines = ["\(Space.counted(graph.modules.count, "module")), as the projects declare them:"]
-        for module in graph.modules {
-            let dependencies = module.dependencies.isEmpty ? "depends on nothing" : "depends on \(module.dependencies.joined(separator: ", "))"
-            let tests = module.tests.isEmpty ? "" : "; tested by \(module.tests.joined(separator: ", "))"
-            lines.append("  \(module.name) (\(module.kind), \(module.project)): \(dependencies)\(tests)")
-        }
+        let others = graph.modules.count { $0.external == true }
+        var lines = ["\(Space.counted(graph.modules.count, "module"))\(others == 0 ? "" : ", \(others) of them in other projects' code"), as the projects declare them."]
+        let own = graph.imports.filter { $0.external != true }
         let counts = ModuleGraph.Placement.allCases.compactMap { placement in
-            let count = graph.imports.count { $0.placement == placement }
+            let count = own.count { $0.placement == placement }
             return count == 0 ? nil : "\(count) \(placement.rawValue)"
         }
-        lines.append(counts.isEmpty ? "No source imports these modules." : "Imports of these modules: \(counts.joined(separator: ", ")).")
-        for found in graph.imports where found.placement != .declared {
+        lines.append(counts.isEmpty ? "No source of this project imports them." : "Imports of them in this project's own sources: \(counts.joined(separator: ", ")).")
+        for found in own where found.placement != .declared {
             lines.append("  \(found.placement.rawValue): \(found.target) imports \(found.module) at \(found.file):\(found.line)\(found.conditional == true ? ", inside #if" : "")")
         }
-        if !graph.unimported.isEmpty {
-            lines.append("Depended on, imported by no source of the target: " + graph.unimported.map { "\($0.target) on \($0.dependency)" }.joined(separator: ", ") + ".")
+        let outside = graph.imports.count - own.count
+        if outside > 0 { lines.append("Not audited: \(Space.counted(outside, "import")) in other projects' code.") }
+        let unimported = graph.unimported.filter { $0.external != true }
+        if !unimported.isEmpty {
+            lines.append("Depended on, imported by no source of the target: " + unimported.map { "\($0.target) on \($0.dependency)" }.joined(separator: ", ") + ".")
         }
         lines += graph.notes.map { "Not read: \($0)." }
         return lines
