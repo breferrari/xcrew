@@ -281,6 +281,6 @@ struct WorktreePruneTests {
         let outcome = await WorktreePrune.apply(plan, machine: machine(runner))
         #expect(outcome.failed)
         #expect(outcome.text.contains("couldn't remove"))
-        #expect(!outcome.text.contains("removed its project card"))
+        #expect(!outcome.text.contains("removed its"))
     }
 }
