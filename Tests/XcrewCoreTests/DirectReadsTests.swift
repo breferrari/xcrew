@@ -55,7 +55,7 @@ struct DirectReadsTests {
         "Sources/XcrewCore/Storage/FinishedTestBundlesChoice.swift": [.project],
         "Sources/XcrewCore/Storage/KeptDays.swift": [.machineFolder],
         "Sources/XcrewCore/Storage/ProjectWorkspaces.swift": [.input],
-        "Sources/XcrewCore/Storage/WorktreePrune.swift": [.machineFolder],
+        "Sources/XcrewCore/Storage/LauncherStamps.swift": [.machineFolder],
         "Sources/XcrewCore/System/StandardInput.swift": [.input],
         "Sources/XcrewCore/System/TextFile.swift": [.input],
         "Sources/XcrewCore/Xcode/CIXcodes.swift": [.project],
@@ -117,6 +117,7 @@ struct DirectReadsTests {
     static let unseen: [String: String] = [
         "Sources/XcrewCore/Hooks/ProjectCard.swift": "`read(_:)` is given a card file `folder(on:)` makes from the Machine's cache",
         "Sources/XcrewCore/Storage/AgedEntries.swift": "its pruner is given the cache folder its callers make from the Machine",
+        "Sources/XcrewCore/Storage/LauncherStamps.swift": "it's given the cache folder its caller takes from the Machine",
     ]
 
     /// A file listed for the Machine's home or cache reads in a function that builds its path from the Machine: one that

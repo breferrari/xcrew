@@ -87,7 +87,7 @@ struct WorktreePruneTests {
     @Test func withoutConfirmItSaysWhatWouldGoAndRemovesNothing() async throws {
         let files = try everything()
         let runner = runner()
-        let plan = try #require(await WorktreePrune.plan(project: project, machine: machine(runner)))
+        let plan = try #require(try await WorktreePrune.plan(project: project, machine: machine(runner)))
         #expect(plan.checkouts.map(\.root) == [gone])
         let text = WorktreePrune.text(plan)
         #expect(text.contains(gone))
@@ -102,7 +102,7 @@ struct WorktreePruneTests {
     @Test func confirmedItRemovesEachPartAndLeavesTheLiveWorktreeAlone() async throws {
         let files = try everything()
         let runner = runner()
-        let plan = try #require(await WorktreePrune.plan(project: project, machine: machine(runner)))
+        let plan = try #require(try await WorktreePrune.plan(project: project, machine: machine(runner)))
         _ = await WorktreePrune.apply(plan, machine: machine(runner))
         #expect(runner.asked.contains("xcrun simctl shutdown U1"))
         #expect(runner.asked.contains("xcrun simctl delete U1"))
@@ -120,18 +120,18 @@ struct WorktreePruneTests {
     @Test func aGoneFolderCountsOnlyThroughWhatNamesIt() async throws {
         let card = try card(root + "/.claude/worktrees/carded", named: "carded")
         let runner = runner(workspaces: [])
-        let plan = try #require(await WorktreePrune.plan(project: project, machine: machine(runner)))
+        let plan = try #require(try await WorktreePrune.plan(project: project, machine: machine(runner)))
         #expect(plan.checkouts.map(\.root) == [root + "/.claude/worktrees/carded"])
         #expect(plan.checkouts.first?.cards == [card])
         #expect(plan.checkouts.first?.simulators == [])
-        #expect(plan.checkouts.first?.workspace == nil)
+        #expect(plan.checkouts.first?.workspaces == [])
         #expect(plan.checkouts.first?.stamp == nil)
     }
 
     /// A project a folder down in a removed worktree is gone with the worktree: the folder above it went too.
     @Test func aProjectInsideAGoneWorktreeIsGone() async throws {
         _ = try card(gone + "/App", named: "nested")
-        let plan = try #require(await WorktreePrune.plan(project: project, machine: machine(runner(workspaces: []))))
+        let plan = try #require(try await WorktreePrune.plan(project: project, machine: machine(runner(workspaces: []))))
         #expect(plan.checkouts.map(\.root) == [gone + "/App"])
     }
 
@@ -139,7 +139,7 @@ struct WorktreePruneTests {
     /// it isn't gone, and its simulator stays.
     @Test func aRecordedWorktreeWhoseFolderAboveIsMissingIsntGone() async throws {
         try record([("U1", home.path + "/share/wt")])
-        let plan = try #require(await WorktreePrune.plan(project: project, machine: machine(runner(workspaces: []))))
+        let plan = try #require(try await WorktreePrune.plan(project: project, machine: machine(runner(workspaces: []))))
         #expect(plan.checkouts.isEmpty)
     }
 
@@ -149,7 +149,7 @@ struct WorktreePruneTests {
         let key = RunLog.workspaceKey(root: other)
         try workspace(key, root: other)
         _ = try card(other, named: "other")
-        let plan = try #require(await WorktreePrune.plan(project: project, machine: machine(runner(workspaces: [key]))))
+        let plan = try #require(try await WorktreePrune.plan(project: project, machine: machine(runner(workspaces: [key]))))
         #expect(plan.checkouts.isEmpty)
     }
 
@@ -159,8 +159,8 @@ struct WorktreePruneTests {
         try workspace(goneKey, root: gone)
         let folder = ProjectLayout.canonicalPath(home.appending(path: "Library/Developer/MobileBuildMCP/workspaces/\(goneKey)").path)
         let runner = runner(running: ["/usr/bin/xcodebuild build -scheme App -derivedDataPath \(folder)/DerivedData"], workspaces: [goneKey])
-        let plan = try #require(await WorktreePrune.plan(project: project, machine: machine(runner)))
-        #expect(plan.checkouts.first?.workspace?.isBuilding == true)
+        let plan = try #require(try await WorktreePrune.plan(project: project, machine: machine(runner)))
+        #expect(plan.checkouts.first?.workspaces.first?.skipped == "a build is writing into it")
         #expect(WorktreePrune.text(plan).contains("a build is writing into it"))
         _ = await WorktreePrune.apply(plan, machine: machine(runner))
         #expect(!runner.asked.contains(purgeDelete))
@@ -171,9 +171,10 @@ struct WorktreePruneTests {
     @Test func aFailedStepIsSaidAndTheRestGoesOn() async throws {
         let files = try everything()
         let runner = runner(extra: ["xcrun simctl delete U1": .init(status: 1, stderr: "Invalid device: U1\n")])
-        let plan = try #require(await WorktreePrune.plan(project: project, machine: machine(runner)))
-        let said = await WorktreePrune.apply(plan, machine: machine(runner))
-        #expect(said.contains("Invalid device: U1"))
+        let plan = try #require(try await WorktreePrune.plan(project: project, machine: machine(runner)))
+        let outcome = await WorktreePrune.apply(plan, machine: machine(runner))
+        #expect(outcome.failed)
+        #expect(outcome.text.contains("Invalid device: U1"))
         #expect(runner.asked.contains(purgeDelete))
         #expect(WorktreeSimulatorRecord.read(recordFile).entries.map(\.udid) == ["U1", "U2"])
         #expect(!FileManager.default.fileExists(atPath: files.goneCard.path))
@@ -183,14 +184,103 @@ struct WorktreePruneTests {
     @Test func aRecordedSimulatorThatsGoneOnlyLosesItsLine() async throws {
         try record([("U9", gone)])
         let runner = runner(workspaces: [])
-        let plan = try #require(await WorktreePrune.plan(project: project, machine: machine(runner)))
+        let plan = try #require(try await WorktreePrune.plan(project: project, machine: machine(runner)))
         _ = await WorktreePrune.apply(plan, machine: machine(runner))
         #expect(!runner.asked.contains { $0.contains("U9") })
         #expect(WorktreeSimulatorRecord.read(recordFile).entries.isEmpty)
     }
 
     @Test func outsideGitThereIsNoPlan() async throws {
-        let plan = await WorktreePrune.plan(project: project, machine: machine(RecordingRunner(FakeRunner())))
-        #expect(plan == nil)
+        await #expect(throws: WorktreePrune.Refusal.notInGit) {
+            try await WorktreePrune.plan(project: project, machine: machine(RecordingRunner(FakeRunner())))
+        }
+    }
+
+    @Test func whenGitCantListItsWorktreesItSaysWhy() async throws {
+        let runner = runner(extra: ["git -C \(project.root.path) worktree list --porcelain": .init(status: 128, stderr: "fatal: not a git repository\n")])
+        await #expect(throws: WorktreePrune.Refusal.gitFailed("fatal: not a git repository")) {
+            try await WorktreePrune.plan(project: project, machine: machine(runner))
+        }
+    }
+
+    /// A project folder missing after the main checkout moved to a branch without it was never a worktree: its card and
+    /// workspace stay.
+    @Test func aFolderMissingAfterABranchSwitchKeepsItsCardAndWorkspace() async throws {
+        let legacy = root + "/Apps/Legacy"
+        let key = RunLog.workspaceKey(root: legacy)
+        try workspace(key, root: legacy)
+        _ = try card(legacy, named: "legacy")
+        let plan = try #require(try await WorktreePrune.plan(project: project, machine: machine(runner(workspaces: [key]))))
+        #expect(plan.checkouts.isEmpty)
+    }
+
+    /// A bare repository has no main checkout to look in: a folder in a linked worktree's `.claude/worktrees` isn't taken
+    /// for one of its worktrees.
+    @Test func aBareRepositorysLinkedWorktreeIsntTakenForItsMainCheckout() async throws {
+        _ = try card(live + "/.claude/worktrees/x", named: "x")
+        let bare = CommandResult(status: 0, stdout: "worktree \(root)\nbare\n\nworktree \(live)\nHEAD 2\nbranch refs/heads/linked\n")
+        let runner = runner(workspaces: [], extra: ["git -C \(project.root.path) worktree list --porcelain": bare])
+        try FileManager.default.createDirectory(at: URL(fileURLWithPath: live + "/.claude/worktrees"), withIntermediateDirectories: true)
+        let plan = try #require(try await WorktreePrune.plan(project: project, machine: machine(runner)))
+        #expect(plan.checkouts.isEmpty)
+    }
+
+    /// When simctl can't list the simulators, none is deleted and the record keeps every line.
+    @Test func whenSimctlCantListTheRecordKeepsItsSimulators() async throws {
+        try record([("U1", gone)])
+        let runner = runner(workspaces: [], extra: ["xcrun simctl list devices --json": .init(status: 1, stderr: "CoreSimulatorService connection became invalid\n")])
+        let plan = try #require(try await WorktreePrune.plan(project: project, machine: machine(runner)))
+        #expect(WorktreePrune.text(plan).contains("simctl couldn't list"))
+        _ = await WorktreePrune.apply(plan, machine: machine(runner))
+        #expect(!runner.asked.contains { $0.contains("U1") })
+        #expect(WorktreeSimulatorRecord.read(recordFile).entries.map(\.udid) == ["U1"])
+    }
+
+    /// A worktree moved with `git worktree move`, or another with the same folder name, may use the simulator the record
+    /// gives a gone path: one a live worktree's config names, by id or by name, stays.
+    @Test(arguments: ["simulatorId: U1", "simulatorName: xcrew-App-gone"])
+    func aSimulatorALiveWorktreesConfigNamesIsKept(line: String) async throws {
+        try record([("U1", gone)])
+        let config = URL(fileURLWithPath: live + "/.mobilebuildmcp/config.yaml")
+        try FileManager.default.createDirectory(at: config.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "profiles:\n  App:\n    scheme: App\n    \(line)\n".write(to: config, atomically: true, encoding: .utf8)
+        let runner = runner(workspaces: [])
+        let plan = try #require(try await WorktreePrune.plan(project: project, machine: machine(runner)))
+        #expect(WorktreePrune.text(plan).contains("kept: \(live) uses it"))
+        _ = await WorktreePrune.apply(plan, machine: machine(runner))
+        #expect(!runner.asked.contains { $0.contains("U1") && !$0.contains("list") })
+        #expect(WorktreeSimulatorRecord.read(recordFile).entries.map(\.udid) == ["U1"])
+    }
+
+    /// Without the running processes there's no telling a build writes into a workspace, so none is purged.
+    @Test func whenThePsListCantBeReadNoWorkspaceIsPurged() async throws {
+        try workspace(goneKey, root: gone)
+        let runner = runner(workspaces: [goneKey], extra: ["ps -axo pid=,ppid=,etime=,command=": .init(status: 1)])
+        let plan = try #require(try await WorktreePrune.plan(project: project, machine: machine(runner)))
+        #expect(WorktreePrune.text(plan).contains("the running processes couldn't be read"))
+        _ = await WorktreePrune.apply(plan, machine: machine(runner))
+        #expect(!runner.asked.contains(purgeDelete))
+    }
+
+    /// A folder under the stamps whose name ends in `.key`, as a worktree named `api.key` makes, isn't a stamp.
+    @Test func aFolderNamedLikeAStampIsntOne() async throws {
+        let stamp = try stamp(gone + "/api.key/App")
+        let plan = try #require(try await WorktreePrune.plan(project: project, machine: machine(runner(workspaces: []))))
+        #expect(plan.checkouts.map(\.root) == [gone + "/api.key/App"])
+        #expect(plan.checkouts.first?.stamp == stamp)
+    }
+
+    /// A removal that fails is said and not said done, and the outcome fails.
+    @Test func aFailedRemovalIsntSaidDone() async throws {
+        let file = try card(gone, named: "gone")
+        let folder = file.deletingLastPathComponent()
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
+        let runner = runner(workspaces: [])
+        let plan = try #require(try await WorktreePrune.plan(project: project, machine: machine(runner)))
+        let outcome = await WorktreePrune.apply(plan, machine: machine(runner))
+        #expect(outcome.failed)
+        #expect(outcome.text.contains("couldn't remove"))
+        #expect(!outcome.text.contains("removed its project card"))
     }
 }

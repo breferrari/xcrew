@@ -14,11 +14,19 @@ struct WorktreeCommand: Command {
     func run(_ invocation: Invocation) async throws -> Int32 {
         guard invocation.arguments.positional == ["prune"] else { throw UsageError(description: "worktree takes one verb: prune") }
         let context = invocation.context
-        guard let plan = await WorktreePrune.plan(project: context.project, machine: context.machine) else {
-            invocation.print("Not in a git repository: worktree prune cleans up after a repository's worktrees.")
+        let plan: WorktreePrune.Plan
+        do throws(WorktreePrune.Refusal) {
+            plan = try await WorktreePrune.plan(project: context.project, machine: context.machine)
+        } catch {
+            invocation.print(error.description)
             return 1
         }
-        invocation.print(invocation.arguments.has("confirm") ? await WorktreePrune.apply(plan, machine: context.machine) : WorktreePrune.text(plan))
-        return 0
+        guard invocation.arguments.has("confirm") else {
+            invocation.print(WorktreePrune.text(plan))
+            return 0
+        }
+        let outcome = await WorktreePrune.apply(plan, machine: context.machine)
+        invocation.print(outcome.text)
+        return outcome.failed ? 1 : 0
     }
 }

@@ -1408,6 +1408,26 @@ import XcrewTestSupport
         #expect(cli.contains(base.appending(path: "gone").path))
     }
 
+    /// `worktree prune` finds the launcher's stamps as the launcher does: its own `find` over the same tree names the
+    /// same checkouts, an in-progress stamp and a folder named like a stamp included.
+    @Test func pruneFindsTheLaunchersStampsAsTheLauncherDoes() async throws {
+        let shim = try text("libexec/xcrew")
+        let filter = "-type f -name '*.key' ! -name '*.key.[0-9]*.key'"
+        #expect(shim.contains("find \"$cache/roots\" \(filter) 2>/dev/null | while"))
+        let cache = FileManager.default.temporaryDirectory.appending(path: "xcrew-stamps-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: cache) }
+        for path in ["work/App.key", "work/App.key.4242.key", "work/api.key/App.key", "work/B.key.7x.key", "work/notes.txt"] {
+            let file = cache.appending(path: "roots/" + path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try "k\n".write(to: file, atomically: true, encoding: .utf8)
+        }
+        let roots = cache.appending(path: "roots").resolvingSymlinksInPath().path
+        let found = await SystemCommandRunner().run(["/bin/sh", "-c", "find \"$1\" \(filter)", "sh", roots], stdin: nil)
+        let launcher = found.stdout.split(separator: "\n").map { String($0.dropFirst(roots.count).dropLast(".key".count)) }.sorted()
+        #expect(launcher == ["/work/App", "/work/api.key/App"])
+        #expect(LauncherStamps.all(in: cache).keys.sorted() == launcher)
+    }
+
     /// Every field `xcrew evidence` reads from the mod's ledger is one the ledger's types declare: a field renamed on one
     /// side would make the command refuse the mod's JSON.
     @Test func theEvidenceInputReadsTheLedgersFields() throws {

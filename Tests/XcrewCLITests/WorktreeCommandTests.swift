@@ -28,7 +28,7 @@ struct WorktreeCommandTests {
         for confirm in [false, true] {
             let run = await Run(argv: ["worktree", "prune"] + (confirm ? ["--confirm"] : []), context: .fake(runner, project: project))
             #expect(run.status == 0)
-            #expect(run.text == "No gone worktree of this repository has anything xcrew made left.")
+            #expect(run.text == "No gone worktree of this repository has anything xcrew made left. A gone folder no worktree of it names is the space command's to report.")
         }
     }
 }
