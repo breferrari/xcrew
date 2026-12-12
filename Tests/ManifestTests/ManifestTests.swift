@@ -750,14 +750,22 @@ import XcrewTestSupport
         #expect(servers["sosumi"]?["url"] as? String == "https://sosumi.ai/mcp")
     }
 
-    /// The hosts the manifest declares are those its HTTP servers reach: no other part reaches one as xcrew ships it.
-    /// MobileBuildMCP's own reach stays off: its telemetry, and the scaffolding tools that download templates from GitHub.
+    /// The hosts the manifest declares are those its servers reach by URL: no other part reaches one as xcrew ships it.
     @Test func theManifestDeclaresTheHostsItsServersReach() throws {
         let declared = try #require((try json(".claude-plugin/plugin.json")["network"] as? [String: Any])?["hosts"] as? [String])
-        let reached = try servers().values.filter { $0["type"] as? String == "http" }.compactMap { ($0["url"] as? String).flatMap(URL.init(string:))?.host }
+        let reached = try servers().values.compactMap { ($0["url"] as? String).flatMap(URL.init(string:))?.host }
         #expect(declared == ["sosumi.ai"])
         #expect(Set(declared) == Set(reached))
-        #expect(!ConfigRenderer.workflows.contains("project-scaffolding"))
+    }
+
+    /// The config xcrew writes leaves off what makes MobileBuildMCP download from GitHub: the project-scaffolding workflow
+    /// (MobileBuildMCP 2.7.1's `manifests/workflows/project-scaffolding.yaml`), whose tools fetch templates, and
+    /// incremental builds, which fetch xcodemake. Its telemetry is off in the manifest, above.
+    @Test func theConfigLeavesOffWhatDownloadsFromGitHub() {
+        let config = ConfigRenderer.render(.init(container: "App.xcodeproj", testSimulator: "iPhone 17", appScheme: "App", testScheme: "App"), root: URL(fileURLWithPath: "/work/App"))
+        #expect(config.contains("  - simulator"))
+        #expect(!config.contains("project-scaffolding"))
+        #expect(!config.contains("incrementalBuildsEnabled: true"))
     }
 
     /// Claude Code strips a top-level field it doesn't know, and the directory flags it, so a misspelt field would do
