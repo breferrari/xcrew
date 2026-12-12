@@ -56,7 +56,7 @@ public enum WorktreeRemove {
     /// Without `confirming`, a path `git worktree list` doesn't name as a linked worktree is refused; with it, git refuses it.
     public static func plan(path: String, force: Bool, confirming: Bool, project: Project, machine: Machine) async throws(Refusal) -> Plan {
         let runner = machine.runner
-        let target = ProjectLayout.canonicalPath(URL(fileURLWithPath: path, relativeTo: machine.workingDirectory).standardized.path)
+        let target = ProjectLayout.canonicalPath(URL(fileURLWithPath: path, relativeTo: URL(fileURLWithPath: machine.workingDirectory.path, isDirectory: true)).absoluteURL.standardizedFileURL.path)
         let isIn = { (folder: String) in folder == target || folder.hasPrefix(target + "/") }
         guard ![project.root, machine.workingDirectory].contains(where: { isIn(ProjectLayout.canonicalPath($0.path)) }) else { throw .runsHere }
         async let listed = runner.run("git", "-C", project.root.path, "worktree", "list", "--porcelain")
