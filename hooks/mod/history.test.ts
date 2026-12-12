@@ -530,7 +530,8 @@ test('a run that began before its scope moved to a new Xcode build shows no usua
   expect(store.get(xcodeKey(key))).toBe('27C60')
   expect(toasts.filter(toast => toast.includes('usual'))).toEqual([])
   expect(store.get(historyKey(key))).toEqual([30_000, 30_000])
-/** The CLI keeps the card, images and stamps as long as the mod keeps the history: the mod tells it the days. */
+})
+
 /**
  * The CLI keeps the card, images and stamps as long as the mod keeps the history: once the setting is read, every call
  * is told the days, and none is told another number, which the CLI would record over the setting.
@@ -548,4 +549,9 @@ test('every CLI call is told the days Claude Code keeps sessions', async ($, on)
 /** A number past what both sides read alike, as `1e21`, which the CLI can't parse, keeps the default on both. */
 test('a kept age past a safe whole number is the default', () => {
   expect([1e21, Number.MAX_SAFE_INTEGER + 2, Number.MAX_SAFE_INTEGER].map(keptDaysOf)).toEqual([30, 30, Number.MAX_SAFE_INTEGER])
+})
+
+/** `cleanupPeriodDays` is "a whole number, minimum `1`"; anything else keeps records for its default of 30 days. */
+test('the kept days are the setting\'s whole number of at least 1, else 30', () => {
+  expect([45, 1, 0, -3, 1.5, '10', undefined, null].map(keptDaysOf)).toEqual([45, 1, 30, 30, 30, 30, 30, 30])
 })
