@@ -965,20 +965,20 @@ async function recordEnding({ spawn, root, now, after, buildValue, problemsValue
   // A whole suite run again and again: past the budget, the tests the change can break would do.
   // Only a run the CLI read and that ran tests counts: a test build that failed ran none.
   const ranTests = outcome.tests === undefined ? outcome.ok || outcome.failures.some(failure => failure.isTest) : outcome.tests > 0
-  const later = loopLater?.read.isSettled ? loopLater : undefined
-  if (later) loopLater = undefined
+  const later = [...loopLater.values()].filter(each => each.read.isSettled)
+  for (const each of later) loopLater.delete(each.scope)
   const count = readTests && ranTests && run.fullSuite ? await quietly(() => countFullRun({ loopValue }, scope)) : undefined
   const second = count === 2 && run.affected ? { read: run.affected, scope, selects: run.server === 'MobileBuildMCP' } : undefined
-  if (second && !second.read.isSettled) loopLater = second
-  const said = [later, second?.read.isSettled ? second : undefined].flatMap(each => {
-    const narrowed = each && narrowing(each.read.answer)
-    return each && narrowed ? [loopNote(each.scope, narrowed, each.selects)] : []
+  if (second && !second.read.isSettled) loopLater.set(second.scope, second)
+  const said = [...later, ...(second?.read.isSettled ? [second] : [])].flatMap(each => {
+    const narrowed = narrowing(each.read.answer)
+    return narrowed ? [loopNote(each.scope, narrowed, each.selects)] : []
   })
   return said.length > 0 ? said.join('\n') : undefined
 }
 
-/** A scope's second full run whose `affected` read hadn't answered by its result: its note goes on the next result. */
-let loopLater: { read: AffectedRead; scope: string; selects: boolean } | undefined
+/** Each scope's second full run whose `affected` read hadn't answered by its result: its note goes on a later result. */
+const loopLater = new Map<string, { read: AffectedRead; scope: string; selects: boolean }>()
 
 /** Starts the `affected` read when `scope` has had one full run this session, so this one is its second. */
 async function readAffectedAtSecond(reach: RunReach & Pick<Reach, 'loopValue'>, scope: string): Promise<AffectedRead | undefined> {
@@ -1669,7 +1669,7 @@ function startOver(): void {
   yamlRead = undefined
   agentDescriptions.clear()
   concurrencyGiven.clear()
-  loopLater = undefined
+  loopLater.clear()
   // The conversation before's failed reads were its own.
   failedReads.clear()
   conversations += 1

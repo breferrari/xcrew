@@ -91,6 +91,22 @@ test('an answer not back when the run ends rides on the next result, unwaited fo
   expect(loopNote(await callTool($, 'mcp__MobileBuildMCP__build_sim', {}))).toContain("that's the second full run of `test_sim` this session")
 })
 
+test('two scopes whose answers come late each get their note on a later result', async ($, on) => {
+  const answers: ((value: unknown) => void)[] = []
+  const held: Promise<unknown>[] = []
+  const { clock } = project(on, 70_000, { ok: true, tests: 40 }, () => {
+    const answer = new Promise(resolve => answers.push(resolve))
+    held.push(answer)
+    return answer
+  })
+  for (const scheme of ['A', 'B']) expect(await fullRuns($, clock, 2, 5 * MINUTE, 'mcp__MobileBuildMCP__test_sim', { scheme })).toEqual([undefined, undefined])
+  for (const answer of answers) answer(NARROWS)
+  await Promise.all(held)
+  await clock.advance(MINUTE)
+  const said = ((await callTool($, 'mcp__MobileBuildMCP__build_sim', {})).context ?? []).flatMap(note => note.split('\n')).filter(line => line.includes('full run'))
+  expect(said.map(line => line.slice(0, 50))).toEqual(["xcrew: that's the second full run of `test_sim · A", "xcrew: that's the second full run of `test_sim · B"])
+})
+
 test('a selection, a repeat or a run that skips tests is not a full run', async ($, on) => {
   const { clock, asked } = project(on, 70_000)
   const kinds = [{ extraArgs: ['-only-testing:AppTests'] }, { extraArgs: ['-only-testing:AppTests/GreetingTests/testHello', '-test-iterations', '5', '-test-repetition-relaunch-enabled', 'YES'] }, { extraArgs: ['-skip-testing:AppTests/SlowTests'] }]
