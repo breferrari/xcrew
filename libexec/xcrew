@@ -86,17 +86,58 @@ build_cli() {
     # An installed plugin builds once a version, so its scratch folder speeds no later build; a git
     # checkout keeps it for the next edit's.
     [ -e "$root/.git" ] || rm -rf "$cache/build"
-    # Builds no checkout has run for two weeks go. Another checkout's current build stays: the
-    # installed plugin and a development clone each keep theirs instead of rebuilding in turn. A build
-    # is a folder named by a key, the 16 hex characters `cut -c1-16` keeps; xcrew's other folders prune their own.
+    # Every build no stamp names goes, but this one: another checkout's current build stays, so the installed plugin and
+    # a development clone don't rebuild in turn. Only the stamps are read here: which checkouts are gone is looked up
+    # after the lock (prune_stamps). A build is a folder named by a key, the 16 hex characters `cut -c1-16` keeps;
+    # xcrew's other folders prune their own.
+    stamped=$(find "$cache/roots" -type f -name '*.key' -exec cat {} + 2>/dev/null | tr '\n' ' ') || true
     hex='[0-9a-f]'
     keyform="$hex$hex$hex$hex$hex$hex$hex$hex$hex$hex$hex$hex$hex$hex$hex$hex"
-    find "$cache" -mindepth 1 -maxdepth 1 -type d -name "$keyform" ! -name "$key" -mtime +14 -exec rm -rf {} + 2>/dev/null || true
-    find "$cache" -mindepth 1 -maxdepth 1 -type f -name "$keyform.failed" -mtime +14 -delete 2>/dev/null || true
-    # So do the stamps of checkouts no build has hashed for two weeks, as each plugin version's path is
-    # a new checkout; one still in use is hashed again on its next run.
-    find "$cache/roots" -type f -name '*.key' -mtime +14 -delete 2>/dev/null || true
+    for build in "$cache"/$keyform "$cache"/$keyform.failed; do
+        [ -e "$build" ] || continue
+        name=${build##*/}
+        name=${name%.failed}
+        [ "$name" != "$key" ] || continue
+        case " $stamped " in *" $name "*) continue ;; esac
+        rm -rf "$build"
+    done
 }
+
+# Drops the stamp of each checkout that's gone, as each plugin version is a new checkout whose folder Claude Code
+# removes 14 days after an update (docs/findings.md, *How long the launcher keeps a build*); the build it named goes at
+# the next build. A stamp another run is still writing, named for its process, is that run's.
+prune_stamps() {
+    find "$cache/roots" -type f -name '*.key' ! -name '*.key.[0-9]*.key' 2>/dev/null | while IFS= read -r kept; do
+        checkout=${kept#"$cache/roots"}
+        ! is_gone "${checkout%.key}" || rm -f "$kept"
+    done
+}
+
+# Whether the system says a path doesn't exist: a refusal, as macOS's privacy rules can give, isn't that answer.
+missing() {
+    [ ! -e "$1" ] || return 1
+    LC_ALL=C stat -f '' "$1" 2>&1 >/dev/null | grep -q ': No such file or directory$'
+}
+
+# Whether a checkout is gone, by the CLI's own rule (`xcrew gone`): its folder is missing and the folder above it is
+# there, so an unmounted share or drive isn't taken for gone, and one under /Volumes/<name> needs that volume mounted.
+is_gone() {
+    case $1 in /*) ;; *) return 1 ;; esac
+    missing "$1" || return 1
+    above=${1%/*}
+    ! missing "${above:-/}" || return 1
+    case $1 in
+    /Volumes/*)
+        volume=${1#/Volumes/}
+        mount | grep -qF " on /Volumes/${volume%%/*} (" || return 1
+        ;;
+    esac
+}
+
+if [ "${1:-}" = --prune-stamps ]; then
+    prune_stamps
+    exit 0
+fi
 
 if [ "${1:-}" = --build-under-lock ]; then
     key=$2
@@ -202,9 +243,12 @@ if [ ! -x "$binary" ]; then
     # A caller that goes, as a session that ends or a terminal that closes, hangs up and stops reading: the build, and
     # the lock it holds, carry on to the end without it.
     (trap '' HUP PIPE; exec lockf -k "$lock" "$root/libexec/xcrew" --build-under-lock "$key" "$seen")
+    # The checkouts are looked at after the lock, in a process nothing waits on, with nothing of this run's open: a
+    # folder on a share whose server went away can hang the look, and only that process with it; a session's end, which
+    # signals the hook's processes, doesn't stop it. One look at a time; a build while one still runs, or hangs, skips
+    # its own.
+    (trap '' HUP TERM; exec lockf -k -s -t 0 "$cache/.stamps.lock" "$root/libexec/xcrew" --prune-stamps) < /dev/null > /dev/null 2>&1 &
 fi
-# Marks this build as in use, for the cleanup above.
-touch "$cache/$key"
 
 # The mod runs the build directly, and asks here which one to run.
 if [ "${1:-}" = --binary-path ]; then

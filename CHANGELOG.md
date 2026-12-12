@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The plugin's manifest declares the one host it reaches, `sosumi.ai`, under `network.hosts`, and the README says what each MCP server reaches.
+- The launcher keeps a checkout's build while that checkout is there, instead of removing any build unused for two weeks, and removes an old plugin version's build at a build after Claude Code removes that version; a development clone's earlier build goes at its next build.
 - The note on a build's Swift concurrency diagnostics comes again when a build has some in a file no earlier note counted, as new code adding one does, even when an incremental build's count is lower than the one given.
 - Claude is sent to the `affected` tool at a scope's second full test run in a session, when the change can break fewer test targets than the suite, saying how many of how many, instead of after three full runs within 30 minutes adding up to 3 minutes of testing.
 - A run on another build of Xcode, as after an Xcode update, starts its scheme and test selection's usual time afresh, instead of comparing it with runs on the old toolchain.
