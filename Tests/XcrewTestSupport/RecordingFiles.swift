@@ -3,7 +3,7 @@ import Synchronization
 import XcrewCore
 
 /// Files read through the ones it wraps, keeping each file whose bytes were read, in order: what a test counts of what
-/// xcrew opens.
+/// xcrew opens. A look at a folder, a file's time or whether it's there isn't kept.
 public final class RecordingFiles: FileReading {
     public let wrapped: any FileReading
     private let opened = Mutex<[String]>([])

@@ -14,11 +14,13 @@ extension ShimTests {
         }
     }
 
-    /// The programs one run of the shim started, sorted.
+    /// The programs one run of the shim started, sorted. Only the stand-ins are on its `PATH`, so a program not in
+    /// `counted` isn't found and the run says so, rather than starting uncounted.
     func started(_ arguments: String..., input: String? = nil) async throws -> [String] {
         let log = root.deletingLastPathComponent().appending(path: "processes-\(UUID().uuidString).log")
-        let process = try await shim(arguments, environment: ["PROCESS_LOG": log.path], input: input)
+        let process = try await shim(arguments, environment: ["PROCESS_LOG": log.path, "PATH": root.appending(path: "fakebin").path], input: input)
         #expect(process.status == 0, "\(process.errors)")
+        #expect(!process.errors.contains("not found"), "\(process.errors)")
         let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
         return text.split(separator: "\n").map(String.init).sorted()
     }
@@ -42,10 +44,19 @@ extension ShimTests {
         #expect(try await started("--binary-path") == ["find"])
     }
 
-    /// The SessionEnd hook reads the session's id from the event and removes what the session left.
+    /// The SessionEnd hook reads the session's id from the event and removes what the session left: here, nothing.
     @Test func aSessionsEndStartsSixPrograms() async throws {
         try countingPrograms()
         _ = try await shim("help")
         #expect(try await started("hook", "session-end", input: Self.event("SessionEnd")) == ["cat", "mv", "rm", "sed", "tr", "tr"])
+    }
+
+    /// With a session's stamp left, the hook moves it aside and removes it: one more `rm`.
+    @Test func aSessionsEndWithItsStampLeftStartsSevenPrograms() async throws {
+        try countingPrograms()
+        _ = try await shim("help")
+        try FileManager.default.createDirectory(at: stamp, withIntermediateDirectories: true)
+        #expect(try await started("hook", "session-end", input: Self.event("SessionEnd")) == ["cat", "mv", "rm", "rm", "sed", "tr", "tr"])
+        #expect(!FileManager.default.fileExists(atPath: stamp.path))
     }
 }

@@ -43,7 +43,7 @@ extension CheckContext {
     }
 
     /// The same, with every command it starts kept by `runner`, for a test that counts them.
-    public static func fake(recording runner: RecordingRunner, project: Project = .temporary(), environment: [String: String] = [:], processID: Int32 = 1, applications: URL? = nil, now: Date? = nil, reading: [URL] = [], files: (any FileReading)? = nil) -> CheckContext{
+    public static func fake(recording runner: RecordingRunner, project: Project = .temporary(), environment: [String: String] = [:], processID: Int32 = 1, applications: URL? = nil, now: Date? = nil, reading: [URL] = [], files: (any FileReading)? = nil) -> CheckContext {
         fake(running: runner, project: project, environment: environment, processID: processID, applications: applications, now: now, reading: reading, files: files)
     }
 

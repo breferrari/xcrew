@@ -5,8 +5,9 @@ import XcrewCore
 import XcrewTestSupport
 
 /// What each command the mod calls starts and reads, counted: every command it runs and every file whose bytes it
-/// reads, sorted, since a command's checks run together and finish in any order, in a project with no git and no Xcode
-/// answering. Each list is the count. A change to one is a change
+/// reads through `Machine.files`, sorted, since a command's checks run together and finish in any order. The project
+/// has no git and no Xcode answering, so where a later call waits on an earlier one's answer, this is the least it
+/// costs. Each list is the count. A change to one is a change
 /// to what xcrew costs, a decision for review, not a test to bring up to date.
 @Suite struct CommandCountsTests {
     /// What one run of `argv` started and read, sorted, with the project's folder written `<root>` and the plugin in it.
