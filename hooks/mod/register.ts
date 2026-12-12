@@ -1172,12 +1172,24 @@ async function build({ spawn, root, buildValue }: Pick<RunReach, 'spawn' | 'root
 /** Your prompts so far, which each forget the shim's answer: one asked for before a prompt and given after it isn't kept. */
 let buildAsksForgotten = 0
 
+/** The ask in flight and the prompts there had been when it began: a caller since then shares it rather than asking again. */
+let buildAsking: { asked: number; answer: Promise<string | FailedBuild | undefined> } | undefined
+
+/** The shim's build, asked once for every caller while it's asked, unless your prompt came since the ask began. */
+function askForBuild(reach: Pick<RunReach, 'spawn' | 'root' | 'buildValue'>): Promise<string | FailedBuild | undefined> {
+  if (buildAsking?.asked === buildAsksForgotten) return buildAsking.answer
+  const asking = { asked: buildAsksForgotten, answer: askShimForBuild(reach, buildAsksForgotten) }
+  buildAsking = asking
+  // The callers have the answer itself; this only clears the ask once it settles, either way.
+  void asking.answer.finally(() => { if (buildAsking === asking) buildAsking = undefined }).catch(() => {})
+  return asking.answer
+}
+
 /**
- * Asks the shim for the build, building it when there's none, and remembers its answer unless your prompt came while it
- * was asked. A shim that ends well naming none leaves the command to the shim.
+ * Asks the shim for the build, building it when there's none, and remembers its answer unless your prompt came after
+ * `asked` prompts. A shim that ends well naming none leaves the command to the shim.
  */
-async function askForBuild({ spawn, root, buildValue }: Pick<RunReach, 'spawn' | 'root' | 'buildValue'>): Promise<string | FailedBuild | undefined> {
-  const asked = buildAsksForgotten
+async function askShimForBuild({ spawn, root, buildValue }: Pick<RunReach, 'spawn' | 'root' | 'buildValue'>, asked: number): Promise<string | FailedBuild | undefined> {
   const ran = await start({ spawn, root }, shimPath(root), ['--binary-path'])
   const named = namedBuild(ran.stdout)
   const shimSaid = named ?? ((ran.exitCode ?? 0) === 0 ? undefined : { failed: buildFailure(ran) })
