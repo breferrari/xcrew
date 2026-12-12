@@ -86,16 +86,50 @@ build_cli() {
     # An installed plugin builds once a version, so its scratch folder speeds no later build; a git
     # checkout keeps it for the next edit's.
     [ -e "$root/.git" ] || rm -rf "$cache/build"
-    # Builds no checkout has run for two weeks go. Another checkout's current build stays: the
-    # installed plugin and a development clone each keep theirs instead of rebuilding in turn. A build
-    # is a folder named by a key, the 16 hex characters `cut -c1-16` keeps; xcrew's other folders prune their own.
+    # A checkout's stamp goes once its checkout is gone, as each plugin version is a new checkout whose folder Claude
+    # Code removes 14 days after an update (docs/findings.md, *How long the launcher keeps a build*). Then every build
+    # no remaining stamp names goes, but this one: another checkout's current build stays, so the installed plugin and
+    # a development clone don't rebuild in turn. A build is a folder named by a key, the 16 hex characters `cut -c1-16`
+    # keeps; xcrew's other folders prune their own.
+    find "$cache/roots" -type f -name '*.key' 2>/dev/null | while IFS= read -r kept; do
+        checkout=${kept#"$cache/roots"}
+        ! is_gone "${checkout%.key}" || rm -f "$kept"
+    done
+    stamped=$(find "$cache/roots" -type f -name '*.key' -exec cat {} + 2>/dev/null) || true
     hex='[0-9a-f]'
     keyform="$hex$hex$hex$hex$hex$hex$hex$hex$hex$hex$hex$hex$hex$hex$hex$hex"
-    find "$cache" -mindepth 1 -maxdepth 1 -type d -name "$keyform" ! -name "$key" -mtime +14 -exec rm -rf {} + 2>/dev/null || true
-    find "$cache" -mindepth 1 -maxdepth 1 -type f -name "$keyform.failed" -mtime +14 -delete 2>/dev/null || true
-    # So do the stamps of checkouts no build has hashed for two weeks, as each plugin version's path is
-    # a new checkout; one still in use is hashed again on its next run.
-    find "$cache/roots" -type f -name '*.key' -mtime +14 -delete 2>/dev/null || true
+    for build in "$cache"/$keyform "$cache"/$keyform.failed; do
+        [ -e "$build" ] || continue
+        name=${build##*/}
+        name=${name%.failed}
+        [ "$name" != "$key" ] || continue
+        case "
+$stamped
+" in *"
+$name
+"*) continue ;; esac
+        rm -rf "$build"
+    done
+}
+
+# Whether the system says a path doesn't exist: a refusal, as macOS's privacy rules can give, isn't that answer.
+missing() {
+    LC_ALL=C stat -f '' "$1" 2>&1 >/dev/null | grep -q ': No such file or directory$'
+}
+
+# Whether a checkout is gone, by the CLI's own rule (`xcrew gone`): its folder is missing and the folder above it is
+# there, so an unmounted share or drive isn't taken for gone, and one under /Volumes/<name> needs that volume mounted.
+is_gone() {
+    case $1 in /*) ;; *) return 1 ;; esac
+    missing "$1" || return 1
+    above=${1%/*}
+    ! missing "${above:-/}" || return 1
+    case $1 in
+    /Volumes/*)
+        volume=${1#/Volumes/}
+        mount | grep -qF " on /Volumes/${volume%%/*} (" || return 1
+        ;;
+    esac
 }
 
 if [ "${1:-}" = --build-under-lock ]; then

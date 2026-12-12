@@ -1372,11 +1372,39 @@ import XcrewTestSupport
         #expect(register.contains("\(KeptDays.variable): "), "the mod's spawn doesn't pass \(KeptDays.variable)")
     }
 
-    /// `xcrew space` says how long the launcher keeps an unused build, as the launcher's `-mtime` does.
-    @Test func spaceSaysHowLongTheLauncherKeepsABuild() throws {
-        let shim = try text("libexec/xcrew").matches(of: /-mtime \+(\d+)/).map { Int($0.output.1) }
-        #expect(Set(shim) == [14])
-        #expect(try text("Sources/XcrewCore/Storage/Space.swift").contains("removes a build unused for two weeks"))
+    /// `xcrew space` says which builds the launcher keeps, by rule and not by age: the launcher dates nothing.
+    @Test func spaceSaysWhichBuildsTheLauncherKeeps() throws {
+        #expect(!(try text("libexec/xcrew").contains("-mtime")))
+        #expect(try text("Sources/XcrewCore/Storage/Space.swift").contains("removes a build no checkout uses"))
+    }
+
+    /// The launcher drops a checkout's stamp by the CLI's own rule for a gone folder: its `is_gone`, run on the same
+    /// folders, finds the ones `xcrew gone` finds, a refused folder, a missing one above, and an unmounted volume included.
+    @Test func theLauncherFindsACheckoutGoneAsTheCLIDoes() async throws {
+        let shim = try text("libexec/xcrew")
+        let functions = try ["missing", "is_gone"].map { name in
+            let start = try #require(shim.range(of: "\n\(name)() {\n"))
+            let end = try #require(shim.range(of: "\n}\n", range: start.upperBound..<shim.endIndex))
+            return String(shim[start.lowerBound..<end.upperBound])
+        }
+        let base = FileManager.default.temporaryDirectory.appending(path: "xcrew-gone-\(UUID().uuidString)")
+        let locked = base.appending(path: "locked")
+        try FileManager.default.createDirectory(at: base.appending(path: "there"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path)
+            try? FileManager.default.removeItem(at: base)
+        }
+        let files = LocalFiles()
+        let unmounted = "/Volumes/xcrew-unmounted-\(UUID().uuidString)"
+        let mounted = files.mountedVolumes().filter { $0.hasPrefix("/Volumes/") }.sorted().prefix(1).map { "\($0)/xcrew-missing-\(UUID().uuidString)" }
+        let folders = ["there", "gone", "missing/App", "locked/App"].map { base.appending(path: $0).path } + [unmounted, unmounted + "/App", "relative/App"] + mounted
+        let script = functions.joined() + #"for folder in "$@"; do is_gone "$folder" && printf '%s\n' "$folder"; done; exit 0"#
+        let launcher = await SystemCommandRunner().run(["/bin/sh", "-c", script, "sh"] + folders, stdin: nil)
+        let cli = GoneCommand.gone(folders, mounted: files.mountedVolumes(), files: files)
+        #expect(launcher.stdout.split(separator: "\n").map(String.init) == cli)
+        #expect(cli.contains(base.appending(path: "gone").path))
     }
 
     /// Every field `xcrew evidence` reads from the mod's ledger is one the ledger's types declare: a field renamed on one

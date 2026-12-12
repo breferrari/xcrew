@@ -194,28 +194,62 @@ import XcrewTestSupport
 }
 
 extension ShimTests {
-    /// Another checkout's build is kept while it's in use, so the installed plugin and a development
-    /// clone don't rebuild in turn; one unused for two weeks goes.
-    @Test func aRebuildKeepsRecentBuildsAndRemovesStaleOnes() async throws {
+    /// The builds in the cache, by key, beside xcrew's other folders.
+    func keptBuilds() throws -> Set<String> {
+        Set(try FileManager.default.contentsOfDirectory(atPath: cache.path).filter { !["build", "roots", ".build.lock"].contains($0) })
+    }
+
+    /// A build a checkout's stamp names, and that stamp, for `checkout`, both `daysOld`.
+    func stampedBuild(for checkout: String, key: String, daysOld: Double = 0) throws -> (stamp: URL, build: URL) {
+        let stamp = cache.appending(path: "roots" + checkout + ".key")
+        let build = cache.appending(path: key)
+        try FileManager.default.createDirectory(at: stamp.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: build, withIntermediateDirectories: true)
+        try "\(key)\n".write(to: stamp, atomically: true, encoding: .utf8)
+        for url in [stamp, build] { try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -daysOld * 86_400)], ofItemAtPath: url.path) }
+        return (stamp, build)
+    }
+
+    /// A checkout's earlier build goes at its next build, as no stamp names it any more: a development clone switching
+    /// back rebuilds.
+    @Test func aRebuildRemovesTheBuildItReplaces() async throws {
         _ = try await shim("help")
-        let first = try FileManager.default.contentsOfDirectory(atPath: cache.path).filter { !["build", "roots", ".build.lock"].contains($0) }
-        let stale = cache.appending(path: "0000000000000000")
-        try FileManager.default.createDirectory(at: stale, withIntermediateDirectories: true)
-        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -15 * 86_400)], ofItemAtPath: stale.path)
+        let first = try keptBuilds()
         try write("print(3)\n", to: "Sources/xcrew/main.swift")
         _ = try await shim("help")
-        let second = Set(try FileManager.default.contentsOfDirectory(atPath: cache.path).filter { !["build", "roots", ".build.lock"].contains($0) })
+        let second = try keptBuilds()
         #expect(first.count == 1)
-        #expect(second.count == 2)
-        #expect(second.isSuperset(of: first))
-        #expect(!second.contains(stale.lastPathComponent))
+        #expect(second.count == 1)
+        #expect(second.isDisjoint(with: first))
+    }
+
+    /// Another checkout's build is kept while that checkout is there, however long it's gone unused, so the installed
+    /// plugin and a development clone don't rebuild in turn.
+    @Test func aLiveCheckoutsStampAndBuildStayHoweverOld() async throws {
+        let clone = cache.deletingLastPathComponent().appending(path: "clone")
+        try FileManager.default.createDirectory(at: clone, withIntermediateDirectories: true)
+        let kept = try stampedBuild(for: clone.path, key: "2222222222222222", daysOld: 400)
+        _ = try await shim("help")
+        #expect(FileManager.default.fileExists(atPath: kept.stamp.path))
+        #expect(FileManager.default.fileExists(atPath: kept.build.path))
+    }
+
+    /// A build no stamp names goes, however new, and so does its failure note; this checkout's own stays.
+    @Test func aBuildNoStampNamesGoes() async throws {
+        let unnamed = cache.appending(path: "3333333333333333")
+        try FileManager.default.createDirectory(at: unnamed, withIntermediateDirectories: true)
+        try "1-1\nerror\n".write(to: cache.appending(path: "3333333333333333.failed"), atomically: true, encoding: .utf8)
+        _ = try await shim("help")
+        #expect(try keptBuilds().count == 1)
+        #expect(!FileManager.default.fileExists(atPath: unnamed.path))
+        #expect(!FileManager.default.fileExists(atPath: cache.appending(path: "3333333333333333.failed").path))
     }
 }
 
 extension ShimTests {
     /// The cleanup removes builds alone: xcrew's own folders beside them, as `sessions/` and `images/`, prune their own
     /// entries, and a folder's date moves only when an entry is added or removed, so an old one may still hold what's in use.
-    @Test func aRebuildRemovesOnlyOldBuildsNotXcrewsOtherFolders() async throws {
+    @Test func aRebuildRemovesOnlyBuildsNotXcrewsOtherFolders() async throws {
         _ = try await shim("help")
         let old = Date(timeIntervalSinceNow: -15 * 86_400)
         let stale = cache.appending(path: "0123456789abcdef")
@@ -537,17 +571,41 @@ extension ShimTests {
         #expect(FileManager.default.fileExists(atPath: cache.appending(path: "build/release/xcrew").path))
     }
 
-    /// Each plugin version is a new checkout path with its own stamp: a stamp no build has written for two weeks goes at
-    /// the next build, and this checkout's stays.
-    @Test func aStampNoBuildHasWrittenForTwoWeeksGoes() async throws {
-        let stale = cache.appending(path: "roots/plugins/cache/xcrew/0.8.1.key")
-        try FileManager.default.createDirectory(at: stale.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try "0000000000000000\n".write(to: stale, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -15 * 86_400)], ofItemAtPath: stale.path)
+    /// Each plugin version is a new checkout path with its own stamp: once Claude Code removes an old version's folder,
+    /// its stamp and the build it names go at the next build, however new, and this checkout's stay.
+    @Test func aStampWhoseCheckoutIsGoneGoesWithItsBuild() async throws {
+        let versions = cache.deletingLastPathComponent().appending(path: "plugins/cache/xcrew")
+        try FileManager.default.createDirectory(at: versions, withIntermediateDirectories: true)
+        let gone = try stampedBuild(for: versions.appending(path: "0.8.1").path, key: "1111111111111111")
         _ = try await shim("help")
-        #expect(!FileManager.default.fileExists(atPath: stale.path))
+        #expect(!FileManager.default.fileExists(atPath: gone.stamp.path))
+        #expect(!FileManager.default.fileExists(atPath: gone.build.path))
         let current = cache.appending(path: "roots" + (try await Self.physicalPath(root)) + ".key")
         #expect(FileManager.default.fileExists(atPath: current.path))
+        #expect(try keptBuilds().count == 1)
+    }
+
+    /// A checkout whose folder above is missing too, or on a volume that isn't mounted, isn't gone: an unmounted share
+    /// or drive takes its folders with it. Its stamp and build stay.
+    @Test(arguments: ["missing-parent/xcrew/0.8.1", "/Volumes/xcrew-unmounted-0b1c2d3e"])
+    func aCheckoutThatMayComeBackKeepsItsStampAndBuild(checkout: String) async throws {
+        let path = checkout.hasPrefix("/") ? checkout : cache.deletingLastPathComponent().appending(path: checkout).path
+        let kept = try stampedBuild(for: path, key: "4444444444444444", daysOld: 400)
+        _ = try await shim("help")
+        #expect(FileManager.default.fileExists(atPath: kept.stamp.path))
+        #expect(FileManager.default.fileExists(atPath: kept.build.path))
+    }
+
+    /// A checkout the launcher isn't let look at isn't gone: only one the system says doesn't exist is.
+    @Test func aCheckoutThatCantBeLookedAtKeepsItsStampAndBuild() async throws {
+        let locked = cache.deletingLastPathComponent().appending(path: "locked")
+        try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
+        let kept = try stampedBuild(for: locked.appending(path: "clone").path, key: "5555555555555555", daysOld: 400)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path) }
+        _ = try await shim("help")
+        #expect(FileManager.default.fileExists(atPath: kept.stamp.path))
+        #expect(FileManager.default.fileExists(atPath: kept.build.path))
     }
 }
 
