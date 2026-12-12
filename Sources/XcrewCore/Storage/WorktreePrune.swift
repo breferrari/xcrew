@@ -41,6 +41,9 @@ public enum WorktreePrune {
         /// Why it's left: MobileBuildMCP's purge has no sign of a build writing DerivedData, so one a build writes into,
         /// or every one when the running processes can't be read, is skipped.
         public let skipped: String?
+
+        /// Why every workspace is skipped when `ps` fails, which leaves the cleanup unfinished.
+        static let unreadProcesses = "the running processes couldn't be read"
     }
 
     /// A gone checkout and what xcrew made for it.
@@ -84,8 +87,10 @@ public enum WorktreePrune {
 
         var found: [String: Checkout] = [:]
         let listedDevices = await devices
-        let catalog = listedDevices.succeeded ? SimulatorCatalog(json: Data(listedDevices.stdout.utf8), includingUnavailable: true).devices : nil
-        let used = liveSimulators(of: live, files: machine.files)
+        let isList = (try? JSONSerialization.jsonObject(with: Data(listedDevices.stdout.utf8)) as? [String: Any])?["devices"] is [String: Any]
+        let catalog = listedDevices.succeeded && isList ? SimulatorCatalog(json: Data(listedDevices.stdout.utf8), includingUnavailable: true).devices : nil
+        let prefix = await runner.run("git", "-C", project.root.path, "rev-parse", "--show-prefix")
+        let used = liveSimulators(of: live, prefix: prefix.succeeded ? prefix.stdout.trimmingCharacters(in: .whitespacesAndNewlines) : "", files: machine.files)
         for entry in record.entries {
             let simulator: Simulator
             if let catalog {
@@ -114,13 +119,18 @@ public enum WorktreePrune {
         }
         if let report = await report {
             let gone = ProjectWorkspaces.grouped(report, origins: await ProjectWorkspaces.origins(of: report, live: await liveWorkspaces, machine: machine)).gone
-            let ps = gone.isEmpty ? nil : await runner.run("ps", "-axo", "pid=,ppid=,etime=,command=")
-            let processes = ps.flatMap { $0.succeeded ? ProcessList(ps: $0.stdout) : nil }
+            var processes: ProcessList?
+            if !gone.isEmpty {
+                async let commands = runner.run("ps", "-axo", "pid=,ppid=,etime=,command=")
+                async let programs = runner.run("ps", "-axo", "pid=,comm=")
+                let (listed, named) = await (commands, programs)
+                processes = listed.succeeded ? ProcessList(ps: listed.stdout, comm: named.stdout) : nil
+            }
             for (workspace, root) in gone {
                 let skipped: String? = if let processes {
                     Space.isBuilding(into: workspace, processes: processes, home: machine.home) ? "a build is writing into it" : nil
                 } else {
-                    "the running processes couldn't be read"
+                    Workspace.unreadProcesses
                 }
                 found[root, default: Checkout(root: root)].workspaces.append(Workspace(key: workspace.key, bytes: workspace.bytes, skipped: skipped))
             }
@@ -135,7 +145,8 @@ public enum WorktreePrune {
     }
 
     /// The folder whose removal took `path`, when it's one of this repository's worktrees: the recorded or prunable
-    /// worktree it's in, else the highest missing folder above it under the main checkout's `.claude/worktrees/`.
+    /// worktree it's in, else the folder it's in directly under the main checkout's `.claude/worktrees/`, when that's
+    /// missing too: a folder missing inside one that's there, as after a switch to a branch without it, isn't one.
     static func removedFolder(of path: String, tops: Set<String>, main: String?, files: any FileReading) -> String? {
         if let top = tops.filter({ path == $0 || path.hasPrefix($0 + "/") }).max(by: { $0.count < $1.count }) { return top }
         guard let main else { return nil }
@@ -144,17 +155,25 @@ public enum WorktreePrune {
         var folder = path
         while true {
             let above = (folder as NSString).deletingLastPathComponent
-            guard above != worktrees, files.isMissing(URL(fileURLWithPath: above)) else { return folder }
+            guard above != worktrees else { return folder }
+            guard files.isMissing(URL(fileURLWithPath: above)) else { return nil }
             folder = above
         }
     }
 
-    /// The simulators each live checkout's `.mobilebuildmcp/config.yaml` names, by id or by name.
-    static func liveSimulators(of checkouts: [String], files: any FileReading) -> [(checkout: String, names: Set<String>)] {
+    /// The simulators each live checkout's `.mobilebuildmcp/config.yaml` names, by id or by name: the one at its top, and
+    /// the one in the project's folder `prefix` down in it, where setup writes it.
+    static func liveSimulators(of checkouts: [String], prefix: String, files: any FileReading) -> [(checkout: String, names: Set<String>)] {
         checkouts.compactMap { checkout in
-            guard let data = files.data(at: URL(fileURLWithPath: checkout + "/.mobilebuildmcp/config.yaml")) else { return nil }
-            let lines = String(decoding: data, as: UTF8.self).split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-            return (checkout, Set(WorktreeSimulator.mappings(in: lines).flatMap { [$0.id, $0.name].compactMap(\.self) }))
+            let configs = Set(["", prefix]).compactMap { folder in
+                files.data(at: URL(fileURLWithPath: checkout).appending(path: folder).appending(path: ".mobilebuildmcp/config.yaml"))
+            }
+            guard !configs.isEmpty else { return nil }
+            let names = configs.flatMap { data in
+                let lines = String(decoding: data, as: UTF8.self).split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+                return WorktreeSimulator.mappings(in: lines).flatMap { [$0.id, $0.name].compactMap(\.self) }
+            }
+            return (checkout, Set(names))
         }
     }
 
@@ -203,21 +222,27 @@ public enum WorktreePrune {
                 case let .used(udid, name, user):
                     done.append("kept simulator \(name) (\(udid)): \(user) uses it")
                 case let .unknown(udid):
+                    failed = true
                     done.append("kept simulator \(udid): simctl couldn't list the simulators")
                 case let .present(udid, name, booted):
-                    let shut = booted ? await runner.run("xcrun", "simctl", "shutdown", udid) : nil
+                    if booted, case let shut = await runner.run("xcrun", "simctl", "shutdown", udid), !shut.succeeded {
+                        failed = true
+                        done.append("couldn't shut down simulator \(name) (\(udid)), so it stays: \(reason(shut))")
+                        continue
+                    }
                     let deleted = await runner.run("xcrun", "simctl", "delete", udid)
                     if deleted.succeeded {
                         removed.insert(udid)
                         done.append("deleted simulator \(name) (\(udid))")
                     } else {
                         failed = true
-                        done.append("couldn't delete simulator \(name) (\(udid)): \(reason(deleted))" + (shut.map { $0.succeeded ? "" : "; shutting it down said: \(reason($0))" } ?? ""))
+                        done.append("couldn't delete simulator \(name) (\(udid)): \(reason(deleted))")
                     }
                 }
             }
             for workspace in checkout.workspaces {
                 if let skipped = workspace.skipped {
+                    if skipped == Workspace.unreadProcesses { failed = true }
                     done.append("left MobileBuildMCP workspace \(workspace.key): \(skipped)")
                     continue
                 }

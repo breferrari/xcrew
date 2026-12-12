@@ -283,4 +283,65 @@ struct WorktreePruneTests {
         #expect(outcome.text.contains("couldn't remove"))
         #expect(!outcome.text.contains("removed its"))
     }
+
+    /// A project folder missing inside a live worktree, as after a switch to a branch without it, isn't a gone worktree.
+    @Test func aFolderMissingInsideALiveWorktreeIsntGone() async throws {
+        let app = live + "/App"
+        let key = RunLog.workspaceKey(root: app)
+        try workspace(key, root: app)
+        _ = try card(app, named: "app")
+        let plan = try await WorktreePrune.plan(project: project, machine: machine(runner(workspaces: [key])))
+        #expect(plan.checkouts.isEmpty)
+    }
+
+    /// The config of a live worktree whose project is a folder down in it is read where setup writes it.
+    @Test func aSimulatorALiveWorktreesNestedProjectNamesIsKept() async throws {
+        try record([("U1", gone)])
+        let config = URL(fileURLWithPath: live + "/ios/.mobilebuildmcp/config.yaml")
+        try FileManager.default.createDirectory(at: config.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "profiles:\n  App:\n    simulatorId: U1\n".write(to: config, atomically: true, encoding: .utf8)
+        let runner = runner(workspaces: [], extra: ["git -C \(project.root.path) rev-parse --show-prefix": .init(status: 0, stdout: "ios/\n")])
+        let plan = try await WorktreePrune.plan(project: project, machine: machine(runner))
+        #expect(WorktreePrune.text(plan).contains("kept: \(live) uses it"))
+    }
+
+    /// An xcodebuild in an Xcode whose path has a space is known by its program, as `ps -o comm=` gives it whole.
+    @Test func aBuildFromAnXcodeWithASpaceInItsPathIsSeen() async throws {
+        try workspace(goneKey, root: gone)
+        let folder = ProjectLayout.canonicalPath(home.appending(path: "Library/Developer/MobileBuildMCP/workspaces/\(goneKey)").path)
+        let xcodebuild = "/Applications/Xcode 27.app/Contents/Developer/usr/bin/xcodebuild"
+        let runner = runner(running: ["\(xcodebuild) build -scheme App -derivedDataPath \(folder)/DerivedData"], workspaces: [goneKey],
+                            extra: ["ps -axo pid=,comm=": .init(status: 0, stdout: "  100 \(xcodebuild)\n")])
+        let plan = try await WorktreePrune.plan(project: project, machine: machine(runner))
+        #expect(plan.checkouts.first?.workspaces.first?.skipped == "a build is writing into it")
+    }
+
+    /// simctl answering with what isn't its device list is a failed listing, not an empty one.
+    @Test func whenSimctlsAnswerIsntItsListTheRecordKeepsItsSimulators() async throws {
+        try record([("U1", gone)])
+        let runner = runner(workspaces: [], extra: ["xcrun simctl list devices --json": .init(status: 0, stdout: "")])
+        let plan = try await WorktreePrune.plan(project: project, machine: machine(runner))
+        let outcome = await WorktreePrune.apply(plan, machine: machine(runner))
+        #expect(WorktreeSimulatorRecord.read(recordFile).entries.map(\.udid) == ["U1"])
+        #expect(outcome.failed)
+    }
+
+    /// A booted simulator that won't shut down isn't deleted.
+    @Test func aSimulatorThatWontShutDownIsntDeleted() async throws {
+        try record([("U1", gone)])
+        let runner = runner(workspaces: [], extra: ["xcrun simctl shutdown U1": .init(status: 1, stderr: "Unable to shutdown device\n")])
+        let plan = try await WorktreePrune.plan(project: project, machine: machine(runner))
+        let outcome = await WorktreePrune.apply(plan, machine: machine(runner))
+        #expect(!runner.asked.contains("xcrun simctl delete U1"))
+        #expect(outcome.failed)
+        #expect(outcome.text.contains("Unable to shutdown device"))
+    }
+
+    /// A workspace kept because the running processes couldn't be read leaves the cleanup unfinished.
+    @Test func aWorkspaceKeptForAnUnreadPsListFailsTheOutcome() async throws {
+        try workspace(goneKey, root: gone)
+        let runner = runner(workspaces: [goneKey], extra: ["ps -axo pid=,ppid=,etime=,command=": .init(status: 1)])
+        let plan = try await WorktreePrune.plan(project: project, machine: machine(runner))
+        #expect(await WorktreePrune.apply(plan, machine: machine(runner)).failed)
+    }
 }
