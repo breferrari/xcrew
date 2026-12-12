@@ -49,7 +49,7 @@ struct WorktreeCommand: Command {
             return 1
         }
         guard confirming else {
-            invocation.print(WorktreeRemove.text(plan) + "\n\nNothing is removed without `--confirm`.")
+            invocation.print(WorktreeRemove.text(plan))
             return 0
         }
         let outcome = await WorktreeRemove.apply(plan, project: context.project, machine: context.machine)

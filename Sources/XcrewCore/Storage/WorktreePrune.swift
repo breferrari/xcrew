@@ -146,7 +146,7 @@ public enum WorktreePrune {
             }
         }
         let gone = found.values.filter { checkout in
-            if removing != nil { return isRemoved(checkout.root) }
+            if removing != nil { return isRemoved(ProjectLayout.canonicalPath(checkout.root)) }
             return removedFolder(of: checkout.root, tops: tops, main: main, files: machine.files).map { removed in
                 !live.contains(removed) && machine.files.isMissing(URL(fileURLWithPath: checkout.root))
                     && !GoneFolders.gone([removed], mounted: removed.hasPrefix("/Volumes/") ? machine.files.mountedVolumes() : [], files: machine.files).isEmpty

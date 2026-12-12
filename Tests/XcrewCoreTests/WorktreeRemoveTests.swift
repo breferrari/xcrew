@@ -10,7 +10,7 @@ struct WorktreeRemoveTests {
     let mac = WorktreePruneTests()
     var live: String { mac.live }
     var git: String { "git -C \(mac.project.root.path)" }
-    var unpushed: String { "\(git) rev-list --count refs/heads/linked --not --exclude=refs/heads/linked --branches --remotes" }
+    var unpushed: String { "\(git) rev-list --count refs/heads/linked --not --exclude=linked --branches --remotes" }
     var purgeLive: String { "mobilebuildmcp purge --delete --scope workspace --workspace-key \(mac.liveKey) --classes all,derivedData --confirm delete-mobilebuildmcp-storage --json" }
 
     /// The Mac with the live worktree's simulator U2 recorded and marked, its card and workspace, `running` as its
@@ -110,5 +110,88 @@ struct WorktreeRemoveTests {
         #expect(outcome.text.contains("`xcrun simctl delete U2`"))
         #expect(!runner.asked.contains("xcrun simctl delete U2"))
         #expect(WorktreeSimulatorRecord.read(mac.recordFile).entries.map(\.udid) == ["U2"])
+    }
+
+    /// The Mac working in `folder`, as a shell or Claude's Bash tool that went there.
+    func machine(_ runner: RecordingRunner, workingIn folder: String) -> Machine {
+        Machine(environment: ["XCREW_CACHE": mac.cache.path], home: mac.home, runner: runner, files: RootedFiles(roots: [mac.project.root, URL(fileURLWithPath: mac.root)]), workingDirectory: URL(fileURLWithPath: folder))
+    }
+
+    /// The checkout the command works in may be another than the project's, as when a shell went into the worktree.
+    @Test func itRefusesTheWorktreeItWorksIn() async throws {
+        let runner = try runner()
+        await #expect(throws: WorktreeRemove.Refusal.runsHere) {
+            try await WorktreeRemove.plan(path: live, force: false, confirming: true, project: mac.project, machine: machine(runner, workingIn: live))
+        }
+    }
+
+    /// A relative path is the folder's where the command was given.
+    @Test func aRelativePathIsTheWorkingFolders() async throws {
+        let other = mac.root + "/.claude/worktrees/other"
+        try FileManager.default.createDirectory(atPath: other, withIntermediateDirectories: true)
+        let runner = try runner()
+        let plan = try await WorktreeRemove.plan(path: "../live", force: false, confirming: false, project: mac.project, machine: machine(runner, workingIn: other))
+        #expect(plan.path == live)
+    }
+
+    /// Without the running processes there's no telling a build runs there, so nothing goes.
+    @Test func itRefusesWhenTheRunningProcessesCantBeRead() async throws {
+        let runner = try runner(extra: ["ps -axo pid=,ppid=,etime=,command=": .init(status: 1)])
+        await #expect(throws: WorktreeRemove.Refusal.processesUnread) {
+            try await WorktreeRemove.plan(path: live, force: false, confirming: true, project: mac.project, machine: mac.machine(runner))
+        }
+    }
+
+    /// An xcodebuild started in the worktree names no path of it: its working folder does.
+    @Test func itRefusesABuildWorkingInTheWorktree() async throws {
+        let runner = try runner(running: ["/usr/bin/xcodebuild test -scheme App"], extra: ["lsof -a -p 100 -d cwd -Fn": .init(status: 0, stdout: "p100\nn\(live)/App\n")])
+        try FileManager.default.createDirectory(atPath: live + "/App", withIntermediateDirectories: true)
+        await #expect(throws: WorktreeRemove.Refusal.building(live)) {
+            try await WorktreeRemove.plan(path: live, force: false, confirming: true, project: mac.project, machine: mac.machine(runner))
+        }
+    }
+
+    /// A build naming the worktree by another spelling of its path, as `/var` for `/private/var`, is still its.
+    @Test func itRefusesABuildNamingTheWorktreeByAnotherSpelling() async throws {
+        let spelled = mac.project.root.path + "/.claude/worktrees/live"
+        #expect(spelled != live)
+        let runner = try runner(running: ["/usr/bin/xcodebuild test -workspace \(spelled)/App.xcworkspace -scheme App"])
+        await #expect(throws: WorktreeRemove.Refusal.building(live)) {
+            try await WorktreeRemove.plan(path: live, force: false, confirming: true, project: mac.project, machine: mac.machine(runner))
+        }
+    }
+
+    /// A build writing into the worktree's MobileBuildMCP workspace is the worktree's.
+    @Test func itRefusesABuildWritingIntoItsWorkspace() async throws {
+        try mac.workspace(mac.liveKey, root: live)
+        let folder = ProjectLayout.canonicalPath(mac.home.appending(path: "Library/Developer/MobileBuildMCP/workspaces/\(mac.liveKey)").path)
+        let runner = try runner(running: ["/usr/bin/xcodebuild build -scheme App -derivedDataPath \(folder)/DerivedData"])
+        await #expect(throws: WorktreeRemove.Refusal.building(live)) {
+            try await WorktreeRemove.plan(path: live, force: false, confirming: true, project: mac.project, machine: mac.machine(runner))
+        }
+    }
+
+    /// The dry run speaks of the worktree as one to remove, and says once that nothing goes without `--confirm`.
+    @Test func theDryRunSpeaksOfAWorktreeToRemove() async throws {
+        let plan = try await WorktreeRemove.plan(path: live, force: false, confirming: false, project: mac.project, machine: mac.machine(try runner()))
+        let text = WorktreeRemove.text(plan)
+        #expect(!text.contains("gone"))
+        #expect(text.components(separatedBy: "without `--confirm`").count == 2)
+    }
+
+    /// Commits git couldn't count are said, never taken for none.
+    @Test func commitsGitCouldntCountAreSaid() async throws {
+        let runner = try runner(extra: [unpushed: .init(status: 128, stderr: "fatal: bad revision\n")])
+        let plan = try await WorktreeRemove.plan(path: live, force: false, confirming: false, project: mac.project, machine: mac.machine(runner))
+        #expect(WorktreeRemove.text(plan).contains("git couldn't count the commits only its branch linked has: fatal: bad revision"))
+    }
+
+    /// git refusing with nothing said is still said.
+    @Test func aSilentRefusalIsSaid() async throws {
+        let runner = try runner(extra: ["\(git) worktree remove \(live)": .init(status: 1)])
+        let plan = try await WorktreeRemove.plan(path: live, force: false, confirming: true, project: mac.project, machine: mac.machine(runner))
+        let outcome = await WorktreeRemove.apply(plan, project: mac.project, machine: mac.machine(runner))
+        #expect(outcome.text == "git worktree remove exited with status 1, saying nothing")
+        #expect(outcome.status == 1)
     }
 }
