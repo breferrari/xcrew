@@ -1,3 +1,4 @@
+import type { CommandRunResult } from 'claude-code'
 import { usualOf, stopwatch } from './format'
 import { HISTORY, isStale } from './timing'
 
@@ -23,6 +24,17 @@ export const COMMAND = {
   name: 'xcrew',
   description: `Xcrew: ${SUBCOMMANDS.join(', ')}, or any xcrew command`,
   argumentHint: `[${SUBCOMMANDS.join('|')}|<command>]`,
+}
+
+/**
+ * `/xcrew`'s answer, with a text of more than one line starting on the line below the plugin's name: Claude Code draws
+ * a command's answer under that name, `xcrew: ` before its first line (docs/findings.md, *A command's answer under the
+ * plugin's name*), which would push that line out of the columns of the rest. A one-line text reads as it is after the
+ * name.
+ */
+export function belowName(answer: CommandRunResult): CommandRunResult {
+  const text = answer.text
+  return text !== undefined && text.includes('\n') && !text.startsWith('\n') ? { ...answer, text: `\n${text}` } : answer
 }
 
 /** A command line's arguments as a shell splits them: by spaces, with a single- or double-quoted part kept whole. */
