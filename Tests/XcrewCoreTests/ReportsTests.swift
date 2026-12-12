@@ -1191,7 +1191,8 @@ extension FailureNotes {
 }
 
 /// A test run with `-test-iterations` records each run of each test as a `Repetition`: a test that failed some runs and
-/// passed others is flaky, one that failed every run is a real failure (docs/findings.md, *Flaky or real*).
+/// passed others is flaky; one that failed every run is said to have failed all of them, which so few runs can't call
+/// a real failure (docs/findings.md, *Flaky or real*).
 @Suite struct RepetitionTests {
     static let listing = """
         {"testNodes":[{"nodeType":"Unit test bundle","name":"AppTests","children":[{"nodeType":"Test Suite","name":"RepetitionTests","children":[
@@ -1211,7 +1212,7 @@ extension FailureNotes {
 
     @Test func theNoteGivesEachTestItsVerdict() {
         let note = ResultBundle.repetitionsNote(ResultBundle.repetitions(listing: TestList(Self.listing)))
-        #expect(note == "xcrew: across 3 runs each: RepetitionTests/testMixed is flaky, failing 1 of 3; RepetitionTests/testAlways failed every run, a real failure. 1 more passed every run.")
+        #expect(note == "xcrew: across 3 runs each: RepetitionTests/testMixed is flaky, failing 1 of 3; RepetitionTests/testAlways failed all 3 runs. 1 more passed every run.")
     }
 
     @Test func aRunWithoutRepetitionsHasNoNote() {

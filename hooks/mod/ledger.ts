@@ -116,7 +116,7 @@ export function isWholeScope(scope: string): boolean {
  *   now fails in this run's scope, with this run's message.
  * - A flaky test that fails with no repeated verdict for it, as in a plain run, starts its passes in a row over.
  * - A repeated test takes the CLI's verdict and marks: a flaky one stays red, marked so, until the CLI says its passes in
- *   a row are enough, as one run passing it is no evidence; one failing every run is a real failure, flaky no longer.
+ *   a row are enough, as one run passing it is no evidence; one failing every run is no longer marked flaky.
  * - A run turns green each red test its results list as passed (`passes`), a failing run included. A run whose
  *   results the CLI couldn't read turns nothing green.
  * - An entry no run has written for as long as the history is kept is dropped.
@@ -180,11 +180,11 @@ export function afterTestRun(ledger: Ledger | undefined, run: TestRun, marks?: r
 }
 
 /**
- * A repeated test's red, when no failure of its own was listed: a real one in the CLI's words for its verdict
+ * A repeated test's red, when no failure of its own was listed: one that failed all its runs in the CLI's words for it
  * (`ResultBundle.repetitionsNote`); a flaky one's counts are its label's, which each run updates.
  */
 function verdictMessage(verdict: Repetition | undefined): string {
-  return verdict?.verdict === 'real' ? 'failed every run, a real failure' : 'failed some of its repeated runs'
+  return verdict?.verdict === 'real' ? `failed all ${verdict.runs} runs` : 'failed some of its repeated runs'
 }
 
 /** The stored ledgers no run has written for as long as the history is kept. */

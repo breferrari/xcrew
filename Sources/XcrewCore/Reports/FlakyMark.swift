@@ -40,7 +40,7 @@ public struct FlakyMark: Sendable, Equatable, Codable {
     public var isSettled: Bool { passes >= needed }
 
     /// The mark after a repeated run of its test: a failing run folds into the rate with the passes before it and resets
-    /// them, a run passing every time adds its runs to the passes. Failing every run is a real failure, no longer flaky.
+    /// them, a run passing every time adds its runs to the passes. Failing every run leaves it marked no longer.
     /// A test never marked is marked only by a run that failed some of its runs.
     public static func after(_ mark: FlakyMark?, _ repeated: ResultBundle.Repeated) -> FlakyMark? {
         switch repeated.verdict {

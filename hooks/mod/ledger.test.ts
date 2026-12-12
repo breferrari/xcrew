@@ -347,7 +347,7 @@ test('a test that fails again shows its newest message, keeping the date of its 
   expect(/red (\w{3} \d+)/.exec(text)?.[1]).toBe(firstRed)
 })
 
-test('a flaky test that then fails every run reads as a real failure', async ($, on) => {
+test('a flaky test that then fails every run reads as failing all its runs', async ($, on) => {
   project(on, [
     { ok: false, repeated: [{ test: TEST, failed: 2, passed: 3, runs: 5, verdict: 'flaky' }] },
     { ok: false, repeated: [{ test: TEST, failed: 5, passed: 0, runs: 5, verdict: 'real' }] },
@@ -356,7 +356,7 @@ test('a flaky test that then fails every run reads as a real failure', async ($,
   expect(await ledgerText($)).toContain('failed some of its repeated runs')
   await run($, 'AppTests/GreetingTests/testHello')
   const text = await ledgerText($)
-  expect(text).toContain('failed every run, a real failure')
+  expect(text).toContain('failed all 5 runs')
   expect(text).not.toContain('failed some of its repeated runs')
 })
 
@@ -629,7 +629,7 @@ test('when the CLI can\'t work out the marks, a flaky run still marks its test, 
   expect(await ledgerText($)).toContain(`Still red (1):\n- ${TEST} (flaky: failed 2 of 5 runs)`)
 })
 
-test('a flaky test that later fails every run is a real failure, no longer marked flaky', async ($, on) => {
+test('a flaky test that later fails every run is no longer marked flaky', async ($, on) => {
   project(on, [FAILED, MIXED, REAL], { flaky: [MARKED(0), []] })
   await run($, 'AppTests/GreetingTests/testHello')
   await repeat($)
@@ -651,7 +651,7 @@ test('a test that failed every repeated run, with no failure of its own listed, 
   await repeat($)
   const text = await ledgerText($)
   expect(text).toContain(`Still red (1):\n- ${TEST}: red`)
-  expect(text).toMatch(/: failed every run, a real failure$/m)
+  expect(text).toMatch(/: failed all 5 runs$/m)
   expect(text).not.toContain('failed some of its repeated runs')
 })
 

@@ -604,7 +604,22 @@ Running a failing test again settles whether it's flaky. Read October 30, 2026:
 
 **MobileBuildMCP passes both flags through.** MobileBuildMCP 2.7.1's `utils/test-common.js` and `simulator-test-execution.js` send `extraArgs` that aren't selectors to both its build-for-testing and test-without-building phases. `utils/test-source.js` filters out only `-project`, `-scheme`, `-destination`, `-derivedDataPath`, `-configuration`, `-testProductsPath`, `-workspace`, `-xctestrun` and the action names. The man page doesn't say whether build-for-testing takes test options. Run on this Mac on the test bed's classic form, it took both and built, printing only "Running tests repeatedly 5 times."
 
-**The verdict:** a test that failed some of its runs and passed others is flaky, whatever the count, since a minimum would hide the rarest flakes. Failing every run makes it a real failure. The ledger keeps a flaky test red, marked flaky, until repeated runs have passed it enough times in a row; one run passing it is no evidence. A test that failed 1 of 5 runs passes 5 in a row 0.8⁵ = 33% of the time, so one clean repeated run of 5 is weak evidence. Enough is the least `n` with `(1 − rate)ⁿ < 0.05`, `n ≥ ln 0.05 / ln(1 − rate)`: 6 after 2 of 5, 14 after 1 of 5, 59 after 1 of 20. Passes from repeated runs add up; a failure resets them and folds every run since the mark, the passes included, into the rate. A plain run's failure, or one a repeated run gives no verdict for, resets the passes too, but stays out of the rate: plain runs' passes aren't counted, so counting their failures alone would overstate it, and the mark would need fewer passes than it should. The rate is measured, so from few runs it can understate a rarer flake, and the ledger says so. `xcrew flaky` works the number out, and the mod keeps it.
+**The verdict:** a test that failed some of its runs and passed others is flaky, whatever the count, since a minimum would hide the rarest flakes. Failing every run is said as that alone, "failed all 5 runs": so few runs can't call it a real failure. The flaky mark still comes off: the earlier runs were of other code, and a test newly failing every run is likelier broken by the change than flaky, so leaving it marked would hide a real break, which costs more than looking into a flake once.
+
+**What 5 runs can tell.** A test that fails a share `p` of its runs fails all `k` of them with `pᵏ`, and passes all with `(1 − p)ᵏ`:
+
+| `p` | fails all 5 | passes all 5 | runs for both outcomes 95% of the time |
+|---|---|---|---|
+| 0.05 | 0.0% | 77% | 59 |
+| 0.1 | 0.0% | 59% | 29 |
+| 0.2 | 0.0% | 33% | 14 |
+| 0.5 | 3.1% | 3.1% | 6 |
+| 0.8 | 33% | 0.0% | 14 |
+| 0.9 | 59% | 0.0% | 29 |
+
+No count of runs tells every rate apart, and each run costs the test's whole time again, so `-test-iterations 5` is a chosen value: five runs at five times the test's time. They show a test that fails half the time as flaky 94% of the time, and leave a rarer or a more frequent flake undecided as often as the table says.
+
+The ledger keeps a flaky test red, marked flaky, until repeated runs have passed it enough times in a row; one run passing it is no evidence. A test that failed 1 of 5 runs passes 5 in a row 0.8⁵ = 33% of the time, so one clean repeated run of 5 is weak evidence. Enough is the least `n` with `(1 − rate)ⁿ < 0.05`, `n ≥ ln 0.05 / ln(1 − rate)`: 6 after 2 of 5, 14 after 1 of 5, 59 after 1 of 20. Passes from repeated runs add up; a failure resets them and folds every run since the mark, the passes included, into the rate. A plain run's failure, or one a repeated run gives no verdict for, resets the passes too, but stays out of the rate: plain runs' passes aren't counted, so counting their failures alone would overstate it, and the mark would need fewer passes than it should. The rate is measured, so from few runs it can understate a rarer flake, and the ledger says so. `xcrew flaky` works the number out, and the mod keeps it.
 
 The mod knows a repeated run by `-test-iterations` in its `extraArgs`, and only then has the report read the bundle's test list. The test bed's `captures/repetitions` pins the reading: a real run's `xcresulttool` answer for three tests run five times each, passing every run, failing every run, and failing every other run, made on the Mac and replayed, so nothing nondeterministic runs in CI.
 

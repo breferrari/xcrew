@@ -276,7 +276,7 @@ struct BundleFailuresTests {
     @Test func aTestTheTextFailsAndTheBundlePassesIsSaidSo() async throws {
         let notes = try await Self.report("retry", repeated: true).notes
         #expect(notes.filter { $0.contains("ProbeTests/testFlaky") } == [
-            "xcrew: across repeated runs: ProbeTests/testFails failed every run, a real failure; ProbeTests/testFlaky is flaky, failing 1 of 2.",
+            "xcrew: across repeated runs: ProbeTests/testFails failed all 3 runs; ProbeTests/testFlaky is flaky, failing 1 of 2.",
             "xcrew: MobileBuildMCP's result lists as failed a test its result bundle doesn't list among its failures under that name: ProbeTests/testFlaky, which the bundle counts as passed. A test the bundle counts as passed, an expected failure or skipped in every entry, test plan configuration and device is left out of the failures here.",
         ])
     }
