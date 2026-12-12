@@ -804,6 +804,7 @@ export const register: Register = on => {
       sessionId: () => $.session.id(),
     } satisfies Partial<Reach>
     const started = await next(e)
+    cliFolder = await quietly(() => $.session.root())
     await $.command.register(COMMAND)
     for (const tool of [LEDGER_TOOL, AFFECTED_TOOL, LOOK_TOOL, EVIDENCE_TOOL]) await quietly(() => $.tool.register(tool))
     startOver()
@@ -1131,12 +1132,19 @@ function askUser({ ask }: Pick<Reach, 'ask'>, question: Question): Promise<strin
 }
 
 /**
+ * Where every CLI call starts: the session's root, read at its start, so the project read is the session's, not the folder
+ * a `cd` in the Bash tool moved its working directory to (docs/findings.md, *The folder the CLI starts in*). Unread, the
+ * session's working directory.
+ */
+let cliFolder: string | undefined
+
+/**
  * Runs a program of the CLI's to its end through `$.process.spawn`: nothing of xcrew's or the API's stops it, and each
  * piece read is a `$` call, which a hook's own budget doesn't count (docs/findings.md, *No budgets*). Every CLI call goes
  * through it. A program that can't start rejects.
  */
 async function start({ spawn, root }: Pick<Reach, 'spawn' | 'root'>, program: string, args: string[], stdin?: string, waitsOn?: WaitsOn): Promise<Ran> {
-  const child = spawn({ argv: [program, ...args], env: { XCREW_ROOT: root, ...(keptFor.isRead ? { XCREW_KEPT_DAYS: String(keptFor.days) } : {}) }, ...(stdin === undefined ? {} : { input: stdin }) })
+  const child = spawn({ argv: [program, ...args], ...(cliFolder === undefined ? {} : { cwd: cliFolder }), env: { XCREW_ROOT: root, ...(keptFor.isRead ? { XCREW_KEPT_DAYS: String(keptFor.days) } : {}) }, ...(stdin === undefined ? {} : { input: stdin }) })
   let stdout = ''
   let stderr = ''
   let piece = await child.next()

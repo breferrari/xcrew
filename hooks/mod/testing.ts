@@ -136,6 +136,8 @@ export function stubCli(
     overlapped?: (args: readonly string[]) => unknown
     /** Told each CLI call's arguments and the environment it was started with. */
     sawEnv?: (args: readonly string[], env: Readonly<Record<string, string>>) => void
+    /** Called with each call's arguments and the folder it's started in, when the mod names one. */
+    sawCwd?: (args: readonly string[], cwd: string | undefined) => void
     /** What `xcrew flaky` answers for the marks and repeated run the mod pipes in: the marks after the run. */
     flaky?: (stdin: string | undefined) => unknown
     /** What `xcrew gone` answers for the folders it's asked about, or the Error it fails with. */
@@ -205,6 +207,7 @@ export function stubCli(
   }
   on('process.spawn', async function* (_, e) {
     answers.sawEnv?.(e.argv.slice(1), e.env ?? {})
+    answers.sawCwd?.(e.argv.slice(1), e.cwd)
     const ran = await respond(e.argv, e.input)
     if (ran.stdout) yield { stream: 'stdout' as const, text: ran.stdout }
     if (ran.stderr) yield { stream: 'stderr' as const, text: ran.stderr }
