@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.22.0 — 2026-12-12
 
 - The `affected` tool, and every other call the mod makes on xcrew's CLI, reads the project the session started in, even after Claude has `cd`'d into a module. Before, it read from that folder and could answer "no Xcode project was found to read" where `xcrew affected` at the root named the real reason.
 - `/xcrew history` says what each count is, as "1 passed · 2 failed, 1:14", where it said "1 run · 2 failed runs" and counted passing runs only. A scheme's test selections are listed under it, each naming every suite it runs, with those that ran once last, under "run once:", instead of each being a row of its own with the tool and scheme repeated.
