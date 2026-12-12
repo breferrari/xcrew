@@ -48,9 +48,11 @@ struct WorktreePruneTests {
 
     var recordFile: URL { project.root.appending(path: ".git/xcrew/worktree-simulators") }
 
-    func record(_ lines: [(String, String)]) throws {
+    /// The record of `lines`, each simulator marked as setup made it unless it's in `unmarked`.
+    func record(_ lines: [(String, String)], unmarked: Set<String> = []) throws {
         try FileManager.default.createDirectory(at: recordFile.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try lines.map { "\($0.0)\t\($0.1)\n" }.joined().write(to: recordFile, atomically: true, encoding: .utf8)
+        let marks = lines.map(\.0).filter { !unmarked.contains($0) }.map { "made \($0)\n" }
+        try (lines.map { "\($0.0)\t\($0.1)\n" } + marks).joined().write(to: recordFile, atomically: true, encoding: .utf8)
     }
 
     /// The Mac: this repository with a live worktree and one gone, the gone one's simulator booted, both worktrees'
@@ -343,5 +345,40 @@ struct WorktreePruneTests {
         let runner = runner(workspaces: [goneKey], extra: ["ps -axo pid=,ppid=,etime=,command=": .init(status: 1)])
         let plan = try await WorktreePrune.plan(project: project, machine: machine(runner))
         #expect(await WorktreePrune.apply(plan, machine: machine(runner)).failed)
+    }
+
+    /// A simulator recorded without setup's mark may be one two clones came to share under the earlier lookup by name:
+    /// prune deletes nothing and drops nothing for it, and names the commands that delete it, booted as this one is.
+    @Test func aSimulatorRecordedWithoutTheMarkIsOnlyNamed() async throws {
+        try record([("U1", gone)], unmarked: ["U1"])
+        let runner = runner(workspaces: [])
+        let plan = try await WorktreePrune.plan(project: project, machine: machine(runner))
+        #expect(WorktreePrune.text(plan).contains("`xcrun simctl shutdown U1 && xcrun simctl delete U1`"))
+        #expect(WorktreePrune.text(plan).contains("loses the apps installed on it and their data"))
+        let outcome = await WorktreePrune.apply(plan, machine: machine(runner))
+        #expect(!runner.asked.contains { $0.contains("U1") && !$0.contains("list") })
+        #expect(WorktreeSimulatorRecord.read(recordFile).entries.map(\.udid) == ["U1"])
+        #expect(!outcome.failed)
+    }
+
+    /// An unmarked simulator no longer on this Mac only loses its line: no simulator goes with it.
+    @Test func anUnmarkedSimulatorNoLongerOnThisMacLosesItsLine() async throws {
+        try record([("U9", gone)], unmarked: ["U9"])
+        let runner = runner(workspaces: [])
+        let plan = try await WorktreePrune.plan(project: project, machine: machine(runner))
+        #expect(!WorktreePrune.text(plan).contains("simctl delete U9"))
+        _ = await WorktreePrune.apply(plan, machine: machine(runner))
+        #expect(WorktreeSimulatorRecord.read(recordFile).entries.isEmpty)
+    }
+
+    /// An unmarked simulator a live worktree uses is said to be in use, with no command to delete it.
+    @Test func anUnmarkedSimulatorALiveWorktreeUsesIsSaidInUse() async throws {
+        try record([("U1", gone)], unmarked: ["U1"])
+        let config = URL(fileURLWithPath: live + "/.mobilebuildmcp/config.yaml")
+        try FileManager.default.createDirectory(at: config.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "profiles:\n  App:\n    simulatorId: U1\n".write(to: config, atomically: true, encoding: .utf8)
+        let plan = try await WorktreePrune.plan(project: project, machine: machine(runner(workspaces: [])))
+        #expect(WorktreePrune.text(plan).contains("kept: \(live) uses it"))
+        #expect(!WorktreePrune.text(plan).contains("simctl delete U1"))
     }
 }
