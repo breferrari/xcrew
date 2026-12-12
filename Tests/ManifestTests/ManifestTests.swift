@@ -1341,12 +1341,6 @@ import XcrewTestSupport
         #expect(Set(ages).count == 1, "the shim's -mtime, HISTORY_KEPT_MS and the keptDays of FailureImages, ProjectCard and SessionStamp differ: \(ages)")
     }
 
-    /// The mod keeps the other worktrees' line as long as a quiet log still counts as a run going: one window, both sides.
-    @Test func theElsewhereLineIsKeptAsLongAsAQuietRunCounts() throws {
-        let kept = try #require(try text("hooks/mod/elsewhere.ts").firstMatch(of: /ELSEWHERE_KEPT_MS = (\d+)_000/)?.1)
-        #expect(Int(kept) == Int(OtherRuns.quietFor))
-    }
-
     /// Every field `xcrew evidence` reads from the mod's ledger is one the ledger's types declare: a field renamed on one
     /// side would make the command refuse the mod's JSON.
     @Test func theEvidenceInputReadsTheLedgersFields() throws {

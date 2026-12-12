@@ -158,16 +158,32 @@ test('the line goes when the CLI answers none, and the refresh stops', async ($,
   expect(calls.filter(call => call.args[0] === 'runs').length).toBe(asked)
 })
 
-/** A CLI that can't answer leaves the line as it was for as long as a quiet run counts as going, then clears it. */
-test("a CLI that can't answer keeps the line 90 seconds, then clears it", async ($, on) => {
+/** A read the CLI can't answer leaves the line as it was; the next one it can't answer either clears it. */
+test("a CLI that can't answer keeps the line through one read, and clears it at the second", async ($, on) => {
   const { clock } = session(on, [[FEATURE], new Error('timed out')])
   await start($, clock)
   await submitPrompt($, 'go on')
   await clock.settle()
-  await clock.advance(85_000)
+  await clock.advance(5_000)
   expect((await bandLines($)).some(line => line.startsWith('elsewhere: '))).toBe(true)
-  await clock.advance(10_000)
+  await clock.advance(5_000)
   expect((await bandLines($)).some(line => line.startsWith('elsewhere: '))).toBe(false)
+})
+
+/**
+ * Each read after the first says when the one before it was made, for the CLI to count a log written since as a run
+ * going; the first says nothing, and the CLI goes by the processes alone.
+ */
+test('each read after the first passes the time of the read before it', async ($, on) => {
+  const { clock, calls } = session(on, [[FEATURE]])
+  await start($, clock)
+  await submitPrompt($, 'go on')
+  await clock.settle()
+  const first = await clock.now()
+  await clock.advance(5_000)
+  const runs = calls.filter(call => call.args[0] === 'runs').map(call => call.args)
+  expect(runs[0]).toEqual(['runs'])
+  expect(runs[1]).toEqual(['runs', '--since', String(first)])
 })
 
 /** Where no band draws, the other worktrees' runs aren't read: the plain status line keeps this session's run only. */

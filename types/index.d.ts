@@ -46,7 +46,7 @@ export type FailureList = {
 
 /** The runs going in the project's other worktrees, as `xcrew runs` last answered, and when. */
 export type ElsewhereRun = { worktree: string; tool: string; phase?: string }
-export type ElsewhereRuns = { runs: ElsewhereRun[]; at: number }
+export type ElsewhereRuns = { runs: ElsewhereRun[]; at: number; missed?: true }
 
 /** The most serious problem the band shows from `xcrew doctor`, and how many more there are. */
 export type BandProblems = { isFailure: boolean; message: string; more: number; isRestart?: boolean }

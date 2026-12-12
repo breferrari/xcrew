@@ -18,7 +18,6 @@ struct DirectReadsTests {
     static let seams: Set = ["Sources/XcrewCore/System/LocalFiles.swift", "Sources/XcrewCore/System/SystemCommandRunner.swift"]
 
     static let allowed: [String: Set<Reason>] = [
-        "Sources/XcrewCLI/PhaseCommand.swift": [.input],
         "Sources/XcrewCLI/ProjectCommand.swift": [.project],
         "Sources/XcrewCLI/SetupCommand.swift": [.project],
         "Sources/XcrewCLI/WhyCommand.swift": [.input, .machineFolder],
@@ -48,6 +47,7 @@ struct DirectReadsTests {
         "Sources/XcrewCore/Reports/ChangedLineCoverage.swift": [.input],
         "Sources/XcrewCore/Reports/FailureImages.swift": [.input, .machineFolder],
         "Sources/XcrewCore/Reports/LogReading.swift": [.input, .machineFolder],
+        "Sources/XcrewCore/Reports/OtherRuns.swift": [.machineFolder],
         "Sources/XcrewCore/Reports/Report.swift": [.input],
         "Sources/XcrewCore/Reports/ResultBundle.swift": [.input],
         "Sources/XcrewCore/Reports/RunLog.swift": [.input, .machineFolder],

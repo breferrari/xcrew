@@ -46,6 +46,35 @@ test('while a run goes, the band is redrawn at each second', async ($, on) => {
   expect(redrawn.filter(at => at > 0)).toEqual([1_000, 2_000, 3_000, 4_000])
 })
 
+/**
+ * With no run going here or in another worktree, nothing redraws the band on a timer: the ticker stops with the run, and
+ * the other worktrees' reads stop after the first that finds none, 5 s after the run started.
+ */
+test('once the run ends and none goes elsewhere, the band is redrawn no more', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.store(on)
+  on('session.surfaces', () => ({ value: ['terminal'] }))
+  on('ui.toast', () => ({ value: undefined }))
+  stubCli(on, { runs: () => [] })
+  let endedAt: number | undefined
+  const redrawn: number[] = []
+  on('ui.invalidate', (_, e) => {
+    if (endedAt !== undefined && e.event === 'ui.render') redrawn.push(clock.now() - endedAt)
+    return { value: undefined }
+  })
+  on('tool.call', async () => {
+    await clock.advance(3_000)
+    return { result: {}, text: 'done' }
+  })
+
+  await callTool($, 'mcp__MobileBuildMCP__build_sim')
+  await clock.settle()
+  endedAt = clock.now()
+  await clock.advance(60_000)
+
+  expect(redrawn).toEqual([2_000])
+})
+
 test('while a run is going the band shows it in colour, and the plain status line stays empty', async ($, on) => {
   const clock = mock.clock(on)
   mock.store(on)

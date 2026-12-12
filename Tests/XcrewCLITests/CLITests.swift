@@ -811,7 +811,6 @@ import XcrewTestSupport
         let log = project.root.appending(path: "test_sim_1.log").path
         let answer = try #require(try JSONSerialization.jsonObject(with: Data(await Run("phase", "--tool", "test_sim", "--since", "0", "--log", log).text.utf8)) as? [String: Any])
         #expect(answer["outcome"] as? Bool == ok, "\(answer)")
-        #expect(answer["quiet"] == nil, "\(answer)")
     }
 
     /// A build and run's log ends on its build's verdict, before the app is installed and launched: a failed build ends
@@ -825,27 +824,19 @@ import XcrewTestSupport
         #expect(answer["outcome"] as? Bool == outcome, "\(answer)")
     }
 
-    /// A log unwritten for as long as another worktree's run counts as going has stopped: a run whose server was killed.
-    @Test func aLogUnwrittenThatLongIsQuiet() async throws {
+    /// However long a run's log goes unwritten, or a call's log hasn't appeared, `phase` says only what the log shows:
+    /// a run moved to the background is followed until its verdict or its notification.
+    @Test func aLongQuietLogOrNoneSaysNothingOfAStop() async throws {
         let project = Project.temporary()
         project.write("SwiftCompile normal arm64 /w/A.swift (in target 'Payments' from project 'App')\n", to: "test_sim_1.log")
         let log = project.root.appending(path: "test_sim_1.log").path
         let written = try #require(try URL(fileURLWithPath: log).resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
-        let context = CheckContext.fake(project: project, now: written.addingTimeInterval(95))
+        let context = CheckContext.fake(project: project, now: written.addingTimeInterval(3_600))
         let answer = try #require(try JSONSerialization.jsonObject(with: Data(await Run("phase", "--tool", "test_sim", "--since", "0", "--log", log, context: context).text.utf8)) as? [String: Any])
-        #expect(answer["quiet"] as? Bool == true, "\(answer)")
-        #expect(answer["outcome"] == nil, "\(answer)")
-    }
-
-    /// A call whose log hasn't appeared by as long as a log may stay quiet is quiet too: its run never wrote one, so a
-    /// backgrounded call's ticker stops. Sooner than that, it's just not there yet.
-    @Test func noLogPastTheQuietTimeIsQuiet() async throws {
+        #expect(Set(answer.keys) == ["log", "phase"], "\(answer)")
         let now = Date(timeIntervalSince1970: 1_767_225_600)
-        let context = CheckContext.fake(now: now)
-        let long = now.addingTimeInterval(-OtherRuns.quietFor - 5).timeIntervalSince1970 * 1000
-        let quiet = try #require(try JSONSerialization.jsonObject(with: Data(await Run("phase", "--tool", "test_sim", "--since", String(Int(long)), context: context).text.utf8)) as? [String: Any])
-        #expect(quiet["quiet"] as? Bool == true, "\(quiet)")
-        #expect(await Run("phase", "--tool", "test_sim", "--since", String(Int(now.timeIntervalSince1970 * 1000)), context: context).text == "{}")
+        let since = String(Int(now.addingTimeInterval(-3_600).timeIntervalSince1970 * 1000))
+        #expect(await Run("phase", "--tool", "test_sim", "--since", since, context: CheckContext.fake(now: now)).text == "{}")
     }
 
     @Test func beforeTheLogAppearsThereIsNeitherLogNorPhase() async {

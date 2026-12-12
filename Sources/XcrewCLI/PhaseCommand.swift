@@ -18,10 +18,7 @@ struct PhaseCommand: Command {
         /// The scheme the log's invocation names, which the mod keys the run by.
         let scheme: String?
         /// The log's xcodebuild verdict, once printed: a run moved to the background is followed until it.
-        var outcome: Bool?
-        /// True when the log has gone unwritten as long as `OtherRuns.quietFor`, or hasn't appeared that long after the
-        /// call began: its run stopped without a verdict, or never wrote one.
-        var quiet: Bool?
+        let outcome: Bool?
     }
 
     func run(_ invocation: Invocation) async throws -> Int32 {
@@ -36,12 +33,7 @@ struct PhaseCommand: Command {
         }
         let kind: Report.Kind = invocation.arguments.has("launches") ? .run : tool.hasPrefix("test") ? .test : .build
         let followed = log.flatMap { RunLog.follow(logAt: $0, expectedTests: invocation.arguments["expected"].flatMap(Int.init), kind: kind, keptIn: RunLog.readingsKept(on: context.machine)) }
-        let outcome = followed?.outcome
-        let written = log.flatMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
-        let began = Date(timeIntervalSince1970: since / 1000)
-        let now = context.machine.now()
-        let quiet = outcome == nil && (written.map { now.timeIntervalSince($0) >= OtherRuns.quietFor } ?? (log == nil && now.timeIntervalSince(began) >= OtherRuns.quietFor))
-        let encoded = try JSONEncoder.sorted.encode(Answer(log: log?.path, phase: followed?.phase, scheme: followed?.scheme, outcome: outcome, quiet: quiet ? true : nil))
+        let encoded = try JSONEncoder.sorted.encode(Answer(log: log?.path, phase: followed?.phase, scheme: followed?.scheme, outcome: followed?.outcome))
         invocation.print(String(decoding: encoded, as: UTF8.self))
         return 0
     }
