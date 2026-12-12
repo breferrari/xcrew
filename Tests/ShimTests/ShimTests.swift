@@ -199,6 +199,20 @@ extension ShimTests {
         Set(try FileManager.default.contentsOfDirectory(atPath: cache.path).filter { $0.wholeMatch(of: /[0-9a-f]{16}/) != nil })
     }
 
+    /// Where the fake `stat` writes the paths it's asked about.
+    var statLog: URL { cache.deletingLastPathComponent().appending(path: "stats.log") }
+
+    /// A `stat` that writes each path it's asked about, and is held until a line reaches `HOLD_STAT` when that's set, as
+    /// one on a share whose server went away hangs.
+    func fakeStat() throws {
+        try write("""
+        #!/bin/sh
+        echo "$*" >> "\(statLog.path)"
+        [ -n "${HOLD_STAT:-}" ] && read -r _ < "$HOLD_STAT"
+        exec /usr/bin/stat "$@"
+        """, to: "fakebin/stat", executable: true)
+    }
+
     /// The stamp the launcher keeps for `checkout`, holding the key of its build.
     func stampURL(for checkout: String) -> URL {
         cache.appending(path: "roots" + checkout + ".key")
@@ -235,6 +249,7 @@ extension ShimTests {
         try FileManager.default.createDirectory(at: clone, withIntermediateDirectories: true)
         let kept = try stampedBuild(for: clone.path, key: "2222222222222222", daysOld: 400)
         _ = try await shim("help")
+        _ = try await shim("--prune-stamps")
         #expect(FileManager.default.fileExists(atPath: kept.stamp.path))
         #expect(FileManager.default.fileExists(atPath: kept.build.path))
     }
@@ -575,13 +590,16 @@ extension ShimTests {
     }
 
     /// Each plugin version is a new checkout path with its own stamp: once Claude Code removes an old version's folder,
-    /// its stamp and the build it names go at the next build, however new, and this checkout's stay.
+    /// a build's look after it drops its stamp, and the build it named goes at the next build, however new; this
+    /// checkout's stay.
     @Test func aStampWhoseCheckoutIsGoneGoesWithItsBuild() async throws {
         let versions = cache.deletingLastPathComponent().appending(path: "plugins/cache/xcrew")
         try FileManager.default.createDirectory(at: versions, withIntermediateDirectories: true)
         let gone = try stampedBuild(for: versions.appending(path: "0.8.1").path, key: "1111111111111111")
         _ = try await shim("help")
-        #expect(!FileManager.default.fileExists(atPath: gone.stamp.path))
+        try await until { !FileManager.default.fileExists(atPath: gone.stamp.path) }
+        try write("print(5)\n", to: "Sources/xcrew/main.swift")
+        _ = try await shim("help")
         #expect(!FileManager.default.fileExists(atPath: gone.build.path))
         #expect(FileManager.default.fileExists(atPath: stampURL(for: try await Self.physicalPath(root)).path))
         #expect(try keptBuilds().count == 1)
@@ -594,6 +612,7 @@ extension ShimTests {
         let path = checkout.hasPrefix("/") ? checkout : cache.deletingLastPathComponent().appending(path: checkout).path
         let kept = try stampedBuild(for: path, key: "4444444444444444", daysOld: 400)
         _ = try await shim("help")
+        _ = try await shim("--prune-stamps")
         #expect(FileManager.default.fileExists(atPath: kept.stamp.path))
         #expect(FileManager.default.fileExists(atPath: kept.build.path))
     }
@@ -606,8 +625,43 @@ extension ShimTests {
         let writing = stampURL(for: clone.path + ".key.12345")
         try FileManager.default.createDirectory(at: writing.deletingLastPathComponent(), withIntermediateDirectories: true)
         try "6666666666666666\n".write(to: writing, atomically: true, encoding: .utf8)
-        _ = try await shim("help")
+        _ = try await shim("--prune-stamps")
         #expect(FileManager.default.fileExists(atPath: writing.path))
+    }
+
+    /// The build's cleanup under the lock reads the stamps alone and looks at no checkout: a folder on a share whose server
+    /// went away could hang the look, and the lock every other build waits on with it.
+    @Test func theCleanupUnderTheLockLooksAtNoCheckout() async throws {
+        try fakeStat()
+        let versions = cache.deletingLastPathComponent().appending(path: "plugins/cache/xcrew")
+        try FileManager.default.createDirectory(at: versions, withIntermediateDirectories: true)
+        let gone = try stampedBuild(for: versions.appending(path: "0.8.1").path, key: "1111111111111111")
+        let unnamed = cache.appending(path: "3333333333333333")
+        try FileManager.default.createDirectory(at: unnamed, withIntermediateDirectories: true)
+        _ = try await shim("--build-under-lock", "7777777777777777", "")
+        #expect(!FileManager.default.fileExists(atPath: statLog.path))
+        #expect(FileManager.default.fileExists(atPath: gone.stamp.path))
+        #expect(FileManager.default.fileExists(atPath: gone.build.path))
+        #expect(!FileManager.default.fileExists(atPath: unnamed.path))
+    }
+
+    /// A look at the checkouts that hangs holds nothing up: the run ends, the lock is free for the next build, and the
+    /// look goes on alone.
+    @Test func aHungLookAtTheCheckoutsHoldsNothingUp() async throws {
+        try fakeStat()
+        let hold = try await fifo("stat-hold")
+        let versions = cache.deletingLastPathComponent().appending(path: "plugins/cache/xcrew")
+        try FileManager.default.createDirectory(at: versions, withIntermediateDirectories: true)
+        let gone = try stampedBuild(for: versions.appending(path: "0.8.1").path, key: "1111111111111111")
+        let first = try await shim("help", environment: ["HOLD_STAT": hold.path])
+        #expect(first.status == 0)
+        try await until { FileManager.default.fileExists(atPath: statLog.path) }
+        try write("print(6)\n", to: "Sources/xcrew/main.swift")
+        let second = try await shim("help", environment: ["HOLD_STAT": hold.path])
+        #expect(second.status == 0)
+        #expect(builds == 2)
+        try release(hold)
+        try await until { !FileManager.default.fileExists(atPath: gone.stamp.path) }
     }
 
     /// A checkout the launcher isn't let look at isn't gone: only one the system says doesn't exist is.
@@ -618,6 +672,7 @@ extension ShimTests {
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path) }
         _ = try await shim("help")
+        _ = try await shim("--prune-stamps")
         #expect(FileManager.default.fileExists(atPath: kept.stamp.path))
         #expect(FileManager.default.fileExists(atPath: kept.build.path))
     }
