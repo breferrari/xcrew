@@ -32,9 +32,9 @@ public enum WorktreePrune {
         case used(udid: String, name: String, by: String)
         /// simctl couldn't list the simulators: kept, line and all.
         case unknown(udid: String)
-        /// Recorded without setup's mark, so it may be one two clones came to share under the earlier lookup by name:
-        /// kept, line and all, and named with the command that deletes it.
-        case unmarked(udid: String, name: String?)
+        /// On this Mac and used by no live worktree, but recorded without setup's mark, so it may be one two clones came
+        /// to share under the earlier lookup by name: kept, line and all, and named with the commands that delete it.
+        case unmarked(udid: String, name: String, booted: Bool)
     }
 
     /// A MobileBuildMCP workspace whose logs name a gone checkout.
@@ -96,13 +96,13 @@ public enum WorktreePrune {
         let used = liveSimulators(of: live, prefix: prefix.succeeded ? prefix.stdout.trimmingCharacters(in: .whitespacesAndNewlines) : "", files: machine.files)
         for entry in record.entries {
             let simulator: Simulator
-            if !entry.made {
-                simulator = .unmarked(udid: entry.udid, name: catalog?.first { $0.udid == entry.udid }?.name)
-            } else if let catalog {
+            if let catalog {
                 if let device = catalog.first(where: { $0.udid == entry.udid }) {
                     let name = device.name
                     if let user = used.first(where: { $0.names.contains(entry.udid) || $0.names.contains(name) }) {
                         simulator = .used(udid: entry.udid, name: name, by: user.checkout)
+                    } else if !entry.made {
+                        simulator = .unmarked(udid: entry.udid, name: name, booted: device.state == "Booted")
                     } else {
                         simulator = .present(udid: entry.udid, name: name, booted: device.state == "Booted")
                     }
@@ -201,7 +201,7 @@ public enum WorktreePrune {
             case let .absent(udid): "simulator \(udid), no longer on this Mac: its line in the record"
             case let .used(udid, name, user): "simulator \(name) (\(udid)): kept: \(user) uses it"
             case let .unknown(udid): "simulator \(udid): kept, simctl couldn't list the simulators"
-            case let .unmarked(udid, name): unmarked(udid: udid, name: name)
+            case let .unmarked(udid, name, booted): unmarked(udid: udid, name: name, booted: booted)
             }
         }
         + checkout.workspaces.map { workspace in
@@ -227,8 +227,8 @@ public enum WorktreePrune {
                     done.append("dropped simulator \(udid)'s line from the record")
                 case let .used(udid, name, user):
                     done.append("kept simulator \(name) (\(udid)): \(user) uses it")
-                case let .unmarked(udid, name):
-                    done.append(unmarked(udid: udid, name: name))
+                case let .unmarked(udid, name, booted):
+                    done.append(unmarked(udid: udid, name: name, booted: booted))
                 case let .unknown(udid):
                     failed = true
                     done.append("kept simulator \(udid): simctl couldn't list the simulators")
@@ -297,8 +297,9 @@ public enum WorktreePrune {
     }
 
     /// What's said of a simulator recorded without setup's mark, which prune leaves to the person.
-    static func unmarked(udid: String, name: String?) -> String {
-        "simulator \(name.map { "\($0) (\(udid))" } ?? udid): kept, recorded before setup marked the simulators it made, so another clone of this repository may use it; `xcrun simctl delete \(udid)` deletes it"
+    static func unmarked(udid: String, name: String, booted: Bool) -> String {
+        let delete = (booted ? "xcrun simctl shutdown \(udid) && " : "") + "xcrun simctl delete \(udid)"
+        return "simulator \(name) (\(udid)): kept, recorded without setup's mark (before marking began, or rewritten by an older xcrew), so another clone of this repository may use it; deleting it \(SimulatorDelete.loses("it")): `\(delete)`"
     }
 
     /// A failed command's reason: the first line of what it said.

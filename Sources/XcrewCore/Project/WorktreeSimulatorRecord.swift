@@ -22,8 +22,9 @@ public struct WorktreeSimulatorRecord: Sendable, Equatable {
         await GitCommonFolder.file(path, for: folder, using: runner)
     }
 
-    /// What marks a simulator setup made, on a line of its own, `made <udid>`: with no tab, a line 0.21.0 and earlier
-    /// skip, and drop when they write the record, which leaves the simulator unmarked and so never deleted.
+    /// What marks a simulator setup made, on a line of its own, `made <udid>`: with no tab, a line versions before the mark
+    /// skip, and drop when they write the record, which leaves the simulator unmarked and so never deleted
+    /// (docs/findings.md, *Which simulators are a worktree's*).
     static let mark = "made "
 
     /// The record in `file`: one `udid<TAB>path` per line, then a mark line for each simulator setup made; none when it

@@ -15,7 +15,7 @@ struct WorktreeSimulatorMarkTests {
         #expect(WorktreeSimulatorRecord.read(file).entries == [.init(udid: "U1", worktree: "/w/one", made: true), .init(udid: "U2", worktree: "/w/two")])
     }
 
-    /// 0.21.0 reads a line as `udid<TAB>path` and skips any other, so the mark changes nothing it reads.
+    /// A version before the mark reads a line as `udid<TAB>path` and skips any other, so the mark changes nothing it reads.
     @Test func anOlderXcrewReadsOnlyTheSimulatorLines() throws {
         try WorktreeSimulatorRecord().adding("U1", for: URL(fileURLWithPath: "/w/one"), made: true).write(to: file)
         let text = try String(contentsOf: file, encoding: .utf8)
