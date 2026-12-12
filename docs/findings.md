@@ -404,6 +404,10 @@ The plugin reference puts a plugin's `bin/` on "the Bash tool's `PATH` while the
 
 Since the launcher left `bin/` (*What an install copies*), nothing of xcrew's is on that `PATH`. The plugin reference says `${CLAUDE_PLUGIN_ROOT}` is substituted "Anywhere in the Markdown body" of a skill, and that the plugin's variables "aren't present in the environment of commands Claude runs through the Bash tool" (*Environment variables*, read December 11, 2026). So a skill runs `"${CLAUDE_PLUGIN_ROOT}/libexec/xcrew"`; a note Claude reads names the launcher by its full path, which the CLI takes from `CLAUDE_PLUGIN_ROOT`, set for the plugin's hooks, or `XCREW_ROOT`, which the launcher and the mod set; and a person types `/xcrew <command>`, which the mod hands to the CLI, so its output reaches Claude as `!xcrew`'s did.
 
+## A command's answer under the plugin's name
+
+Claude Code draws a plugin hook's own answer to a slash command "as the command's output, under the name of the plugin that wrote it" (`CommandRunResult`, in the API types Claude Code 2.1.345 writes). Seen December 12, 2026 on Claude Code 2.1.346 (macOS 27.2): the name goes before the answer's first line, so `/xcrew space` drew `⎿  xcrew: Sizes are decimal, …` and `/xcrew doctor`'s first check stood out of the columns of the others. With the same answer starting with a line break, `xcrew:` stood on a line of its own and the first line lined up with the rest. Both were read from the screen of an interactive `claude --plugin-dir .` session in a pseudo-terminal, with a throwaway config folder and no login. So `/xcrew` starts an answer of more than one line with a line break (`belowName` in `hooks/mod/command.ts`), and the mod's tests pin it, since their engine doesn't draw the name.
+
 ## MobileBuildMCP errors with a way around them
 
 Read October 30, 2026, MobileBuildMCP 2.7.1 on macOS 27.2 with Xcode 27.2. A failed call's result is an error (`isError`, from its session in `build/utils/tool-registry.js`), and `xcrew note` names the way around two of its errors:

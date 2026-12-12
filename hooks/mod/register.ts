@@ -1,12 +1,12 @@
 import { atom } from 'claude-code'
-import type { EngineInterface, Register, RenderElement, ToolCallResult } from 'claude-code'
+import type { CommandRunResult, EngineInterface, Register, RenderElement, ToolCallResult } from 'claude-code'
 import type { BandProblems, BandRun, CliBuild, ElsewhereRuns, FailureList, FullRuns, ResultRow, SetupForm, StaleProject } from '../../types'
 import { changedRun, elsewhereTree, endedRun, outcomeLine, problemsTree, promptLine, resultTree, runTree } from './band'
 import { shortDescription } from './agent'
 import { afterRead, ELSEWHERE_EVERY_MS } from './elsewhere'
 import { type Phase, answerOf, buildFailure, progressLines, type FailedBuild, overlappedOf, couldntRun, flakyMarksOf, generatedOf, goneOf, type Head, hashOf, headOf, isGeneratedOf, knownBuild, readsYamlOf, manifestEditOf, namedBuild, notesOf, phaseArgs, profileSchemeOf, phaseOf, problemsOf, textAndProblemsOf, endedQuietly, printedOr, readLine, reportArgs, reportOf, elsewhereOf, sessionOf, setupOfferOf, shimPath, stampOf, withPinNamedOnce, xcodeHostsServerOf, xcodeSelectionOf, type Failure, type Problem, type Ran, type Report } from './cli'
 import { type ConcurrencyGiven, withConcurrencyOnce } from './concurrency'
-import { COMMAND, historyText, keptHistory, splitArguments, USAGE } from './command'
+import { belowName, COMMAND, historyText, keptHistory, splitArguments, USAGE } from './command'
 import { AFFECTED_TOOL, AFFECTED_TOOL_NAME, affectedArgs, affectedText } from './affected'
 import { savedCard, type SavedCard } from './card'
 import { currentProfile, describe, listingsSeen, profileKey, historyOf, isFullSuiteRun, isRepeatedRun, runsAllOfScope, lost, namesScheme, observe, observeSession, xcodeStarted } from './context'
@@ -723,47 +723,51 @@ export const register: Register = on => {
       surfaces: () => $.session.surfaces(),
     } satisfies Partial<Reach>
     const subcommand = (e.args ?? '').trim()
-    if (subcommand === 'doctor') {
-      // Named, the session is the one the doctor's session checks read, as a process the mod starts isn't told it.
-      const session = await quietly(() => $.session.id())
-      // One run of the checks gives the report and the band's problems: a problem fixed since leaves the band.
-      const args = ['doctor', '--text-and-problems', ...(session ? ['--session', session] : [])]
-      const askedFor = ++problemsAsked
-      // What the doctor waits on shows until it answers, as a bridge waiting on Xcode's approval may take long.
-      const reply = await asked(reach, args, undefined, async line => $.ui.status(`xcrew doctor: ${line}`))
-      await quietly(() => $.ui.status(undefined))
-      const both = 'answer' in reply ? textAndProblemsOf(reply.answer) : undefined
-      // A doctor that couldn't run isn't run again here: the band reads it on the next prompt, as after any failed read.
-      if (!both) {
-        doctorOnNextPrompt = true
-        return { text: 'failed' in reply ? reply.failed : `xcrew ${args.join(' ')} gave no report xcrew could read` }
+    // Every branch's answer goes through belowName in one place: the engine takes only a function literal as the hook.
+    const answer = async (): Promise<CommandRunResult> => {
+      if (subcommand === 'doctor') {
+        // Named, the session is the one the doctor's session checks read, as a process the mod starts isn't told it.
+        const session = await quietly(() => $.session.id())
+        // One run of the checks gives the report and the band's problems: a problem fixed since leaves the band.
+        const args = ['doctor', '--text-and-problems', ...(session ? ['--session', session] : [])]
+        const askedFor = ++problemsAsked
+        // What the doctor waits on shows until it answers, as a bridge waiting on Xcode's approval may take long.
+        const reply = await asked(reach, args, undefined, async line => $.ui.status(`xcrew doctor: ${line}`))
+        await quietly(() => $.ui.status(undefined))
+        const both = 'answer' in reply ? textAndProblemsOf(reply.answer) : undefined
+        // A doctor that couldn't run isn't run again here: the band reads it on the next prompt, as after any failed read.
+        if (!both) {
+          doctorOnNextPrompt = true
+          return { text: 'failed' in reply ? reply.failed : `xcrew ${args.join(' ')} gave no report xcrew could read` }
+        }
+        // An older read still going is left when it lands, as this one is newer.
+        await quietly(() => applyNewestProblems(reach, askedFor, both.problems))
+        return { text: both.text }
       }
-      // An older read still going is left when it lands, as this one is newer.
-      await quietly(() => applyNewestProblems(reach, askedFor, both.problems))
-      return { text: both.text }
+      if (subcommand === 'xcode') return { text: await cliText(reach, ['xcode']) }
+      // What reads under them failed is said after them.
+      if (subcommand === 'history') return { text: failedReads.withText(await history(reach)) }
+      if (subcommand === 'ledger') return { text: failedReads.withText(await ledgerNow(reach)) }
+      if (subcommand === 'flaky') return { text: failedReads.withText(await ledgerNow(reach, flakyText)) }
+      if (subcommand === 'evidence') return { text: failedReads.withText(await evidenceNow(reach)) }
+      if (subcommand === 'failures') {
+        await dismissFailedRun(reach)
+        return { text: await openFailures(reach) }
+      }
+      if (subcommand === 'setup') return { text: await openForm(reach) }
+      if (subcommand === 'timings') return { text: timingsText(await quietly(() => $.store.get(TIMINGS_KEY))) }
+      if (subcommand === 'close') {
+        await dismissFailedRun(reach)
+        return { text: await closeFailures(reach) }
+      }
+      // Any other command line is the CLI's, one of the names above with arguments too, as in `setup --worktree`; Claude
+      // reads what it printed.
+      const words = splitArguments(subcommand)
+      if (words.length > 0) return { text: await cliText(reach, words) }
+      return { text: USAGE }
     }
-    if (subcommand === 'xcode') return { text: await cliText(reach, ['xcode']) }
-    // What reads under them failed is said after them.
-    if (subcommand === 'history') return { text: failedReads.withText(await history(reach)) }
-    if (subcommand === 'ledger') return { text: failedReads.withText(await ledgerNow(reach)) }
-    if (subcommand === 'flaky') return { text: failedReads.withText(await ledgerNow(reach, flakyText)) }
-    if (subcommand === 'evidence') return { text: failedReads.withText(await evidenceNow(reach)) }
-    if (subcommand === 'failures') {
-      await dismissFailedRun(reach)
-      return { text: await openFailures(reach) }
-    }
-    if (subcommand === 'setup') return { text: await openForm(reach) }
-    if (subcommand === 'timings') return { text: timingsText(await quietly(() => $.store.get(TIMINGS_KEY))) }
-    if (subcommand === 'close') {
-      await dismissFailedRun(reach)
-      return { text: await closeFailures(reach) }
-    }
-    // Any other command line is the CLI's, one of the names above with arguments too, as in `setup --worktree`; Claude
-    // reads what it printed.
-    const words = splitArguments(subcommand)
-    if (words.length > 0) return { text: await cliText(reach, words) }
-    return { text: USAGE }
-  }).catch(async ($, e, next) => ({ text: `/xcrew ${(e.args ?? '').trim()} couldn't answer: ${next.error?.message ?? 'it failed'}` }))
+    return belowName(await answer())
+  }).catch(async ($, e, next) => belowName({ text: `/xcrew ${(e.args ?? '').trim()} couldn't answer: ${next.error?.message ?? 'it failed'}` }))
   on('ui.render', { component: 'Pane', requestId: FAILURES_PANE }, async ($, e) => {
     const reach = {
       failuresValue: { get: () => $.state.get(FAILURES), set: (value, options) => $.state.set(FAILURES, value, options) },

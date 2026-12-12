@@ -63,7 +63,7 @@ test('evidence asked right after a test run holds that run\'s red', async ($, on
 
 test('/xcrew evidence shows the person the same text', async ($, on) => {
   session(on, BLOCK)
-  expect((await runCommand($, 'xcrew', 'evidence')).text).toBe(BLOCK)
+  expect((await runCommand($, 'xcrew', 'evidence')).text).toBe(`\n${BLOCK}`)
 })
 
 test('when the CLI can\'t run, Claude is told so', async ($, on) => {

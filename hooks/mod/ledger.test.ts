@@ -449,7 +449,7 @@ test('Claude reads the ledger through a tool registered behind ToolSearch, and /
   expect(registered).toContainEqual({ name: 'ledger', isDeferred: undefined })
   await run($)
   const shown = await runCommand($, 'xcrew', 'ledger')
-  expect(shown.text).toBe(await ledgerText($))
+  expect(shown.text).toBe(`\n${await ledgerText($)}`)
   expect(shown.text).toContain(TEST)
 })
 
@@ -693,14 +693,14 @@ test('/xcrew flaky lists the tests marked flaky on this branch, and no other red
   await run($, 'AppTests/GreetingTests/testWave')
   await run($, 'AppTests/GreetingTests/testHello')
   await repeat($)
-  expect((await runCommand($, 'xcrew', 'flaky')).text).toBe(`Flaky on feat/ledger (1 test):\n- ${TEST}: failed 2 of 5 runs, in test_sim › AppTests/GreetingTests/testHello; passed 0 of the 9 needed in repeated runs since\nPasses needed: how many passes in a row, in repeated runs, the ledger takes to call a flaky test fixed.`)
+  expect((await runCommand($, 'xcrew', 'flaky')).text).toBe(`\nFlaky on feat/ledger (1 test):\n- ${TEST}: failed 2 of 5 runs, in test_sim › AppTests/GreetingTests/testHello; passed 0 of the 9 needed in repeated runs since\nPasses needed: how many passes in a row, in repeated runs, the ledger takes to call a flaky test fixed.`)
 })
 
 test('/xcrew flaky names the repeated run that found it flaky, not a later plain run that failed it', async ($, on) => {
   project(on, [MIXED, FAILED])
   await repeat($)
   await run($)
-  expect((await runCommand($, 'xcrew', 'flaky')).text).toBe(`Flaky on feat/ledger (1 test):\n- ${TEST}: failed 2 of 5 runs, in test_sim › AppTests/GreetingTests/testHello`)
+  expect((await runCommand($, 'xcrew', 'flaky')).text).toBe(`\nFlaky on feat/ledger (1 test):\n- ${TEST}: failed 2 of 5 runs, in test_sim › AppTests/GreetingTests/testHello`)
 })
 
 test('/xcrew flaky lists the test found flaky last first, whatever touched the others since', async ($, on) => {
@@ -711,7 +711,7 @@ test('/xcrew flaky lists the test found flaky last first, whatever touched the o
   await clock.advance(60_000)
   await run($)
   expect((await runCommand($, 'xcrew', 'flaky')).text).toBe(
-    `Flaky on feat/ledger (2 tests):\n- ${TEST}: failed 2 of 5 runs, in test_sim › AppTests/GreetingTests/testHello; passed 0 of the 9 needed in repeated runs since\n- ${OTHER}: failed 1 of 5 runs, in test_sim › AppTests/GreetingTests/testWave; passed 0 of the 20 needed in repeated runs since\nPasses needed: how many passes in a row, in repeated runs, the ledger takes to call a flaky test fixed.`,
+    `\nFlaky on feat/ledger (2 tests):\n- ${TEST}: failed 2 of 5 runs, in test_sim › AppTests/GreetingTests/testHello; passed 0 of the 9 needed in repeated runs since\n- ${OTHER}: failed 1 of 5 runs, in test_sim › AppTests/GreetingTests/testWave; passed 0 of the 20 needed in repeated runs since\nPasses needed: how many passes in a row, in repeated runs, the ledger takes to call a flaky test fixed.`,
   )
 })
 
@@ -721,7 +721,7 @@ test('/xcrew flaky says when a flaky test has since passed the runs needed', asy
   await repeat($)
   await repeat($)
   expect((await runCommand($, 'xcrew', 'flaky')).text).toBe(
-    `Flaky on feat/ledger (1 test):\n- ${TEST}: failed 2 of 5 runs, in test_sim › AppTests/GreetingTests/testHello; passed 10 in a row in repeated runs since, of 9 needed, the last in test_sim › AppTests/GreetingTests/testHello\nPasses needed: how many passes in a row, in repeated runs, the ledger takes to call a flaky test fixed.`,
+    `\nFlaky on feat/ledger (1 test):\n- ${TEST}: failed 2 of 5 runs, in test_sim › AppTests/GreetingTests/testHello; passed 10 in a row in repeated runs since, of 9 needed, the last in test_sim › AppTests/GreetingTests/testHello\nPasses needed: how many passes in a row, in repeated runs, the ledger takes to call a flaky test fixed.`,
   )
 })
 
@@ -732,7 +732,7 @@ test('/xcrew flaky with none marked says so, and without a branch says why', asy
   expect((await runCommand($, 'xcrew', 'flaky')).text).toBe('No test is marked flaky on feat/ledger.')
   branch = new Error('timed out')
   // The read that failed is said after it.
-  expect(String((await runCommand($, 'xcrew', 'flaky')).text)).toMatch(/^The ledger couldn't be read: xcrew's CLI didn't say which branch is checked out\. Run `\/xcrew doctor`\.\nxcrew project --branch couldn't run: ./)
+  expect(String((await runCommand($, 'xcrew', 'flaky')).text)).toMatch(/^\nThe ledger couldn't be read: xcrew's CLI didn't say which branch is checked out\. Run `\/xcrew doctor`\.\nxcrew project --branch couldn't run: ./)
 })
 
 test('a red is kept with its whole message, and shown by its first line', async ($, on) => {
