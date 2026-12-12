@@ -11,6 +11,13 @@ struct WorktreeCommandTests {
         #expect(await Run("worktree", "tidy").status == 64)
     }
 
+    /// `remove` takes one path, and `--force` is remove's, for git.
+    @Test func removeTakesOnePathAndForceIsItsAlone() async {
+        #expect(await Run("worktree", "remove").status == 64)
+        #expect(await Run("worktree", "remove", "a", "b").status == 64)
+        #expect(await Run("worktree", "prune", "--force").status == 64)
+    }
+
     @Test func outsideGitItSaysSoAndFails() async {
         let run = await Run("worktree", "prune")
         #expect(run.status == 1)
