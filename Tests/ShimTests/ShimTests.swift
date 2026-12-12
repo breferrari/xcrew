@@ -194,14 +194,19 @@ import XcrewTestSupport
 }
 
 extension ShimTests {
-    /// The builds in the cache, by key, beside xcrew's other folders.
+    /// The builds in the cache: the folders named by a key, 16 hex characters, as the launcher names them.
     func keptBuilds() throws -> Set<String> {
-        Set(try FileManager.default.contentsOfDirectory(atPath: cache.path).filter { !["build", "roots", ".build.lock"].contains($0) })
+        Set(try FileManager.default.contentsOfDirectory(atPath: cache.path).filter { $0.wholeMatch(of: /[0-9a-f]{16}/) != nil })
+    }
+
+    /// The stamp the launcher keeps for `checkout`, holding the key of its build.
+    func stampURL(for checkout: String) -> URL {
+        cache.appending(path: "roots" + checkout + ".key")
     }
 
     /// A build a checkout's stamp names, and that stamp, for `checkout`, both `daysOld`.
     func stampedBuild(for checkout: String, key: String, daysOld: Double = 0) throws -> (stamp: URL, build: URL) {
-        let stamp = cache.appending(path: "roots" + checkout + ".key")
+        let stamp = stampURL(for: checkout)
         let build = cache.appending(path: key)
         try FileManager.default.createDirectory(at: stamp.deletingLastPathComponent(), withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: build, withIntermediateDirectories: true)
@@ -580,8 +585,7 @@ extension ShimTests {
         _ = try await shim("help")
         #expect(!FileManager.default.fileExists(atPath: gone.stamp.path))
         #expect(!FileManager.default.fileExists(atPath: gone.build.path))
-        let current = cache.appending(path: "roots" + (try await Self.physicalPath(root)) + ".key")
-        #expect(FileManager.default.fileExists(atPath: current.path))
+        #expect(FileManager.default.fileExists(atPath: stampURL(for: try await Self.physicalPath(root)).path))
         #expect(try keptBuilds().count == 1)
     }
 

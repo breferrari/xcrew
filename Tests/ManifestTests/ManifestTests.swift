@@ -1397,12 +1397,13 @@ import XcrewTestSupport
             try? FileManager.default.removeItem(at: base)
         }
         let files = LocalFiles()
+        let volumes = files.mountedVolumes()
         let unmounted = "/Volumes/xcrew-unmounted-\(UUID().uuidString)"
-        let mounted = files.mountedVolumes().filter { $0.hasPrefix("/Volumes/") }.sorted().prefix(1).map { "\($0)/xcrew-missing-\(UUID().uuidString)" }
+        let mounted = volumes.filter { $0.hasPrefix("/Volumes/") }.sorted().prefix(1).map { "\($0)/xcrew-missing-\(UUID().uuidString)" }
         let folders = ["there", "gone", "missing/App", "locked/App"].map { base.appending(path: $0).path } + [unmounted, unmounted + "/App", "relative/App"] + mounted
         let script = functions.joined() + #"for folder in "$@"; do is_gone "$folder" && printf '%s\n' "$folder"; done; exit 0"#
         let launcher = await SystemCommandRunner().run(["/bin/sh", "-c", script, "sh"] + folders, stdin: nil)
-        let cli = GoneCommand.gone(folders, mounted: files.mountedVolumes(), files: files)
+        let cli = GoneCommand.gone(folders, mounted: volumes, files: files)
         #expect(launcher.stdout.split(separator: "\n").map(String.init) == cli)
         #expect(cli.contains(base.appending(path: "gone").path))
     }

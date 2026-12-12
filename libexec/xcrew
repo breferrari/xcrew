@@ -91,11 +91,14 @@ build_cli() {
     # no remaining stamp names goes, but this one: another checkout's current build stays, so the installed plugin and
     # a development clone don't rebuild in turn. A build is a folder named by a key, the 16 hex characters `cut -c1-16`
     # keeps; xcrew's other folders prune their own.
-    find "$cache/roots" -type f -name '*.key' 2>/dev/null | while IFS= read -r kept; do
+    stamped=$(find "$cache/roots" -type f -name '*.key' 2>/dev/null | while IFS= read -r kept; do
         checkout=${kept#"$cache/roots"}
-        ! is_gone "${checkout%.key}" || rm -f "$kept"
-    done
-    stamped=$(find "$cache/roots" -type f -name '*.key' -exec cat {} + 2>/dev/null) || true
+        if is_gone "${checkout%.key}"; then
+            rm -f "$kept"
+        elif read -r stamp_key < "$kept"; then
+            printf '%s ' "$stamp_key"
+        fi
+    done)
     hex='[0-9a-f]'
     keyform="$hex$hex$hex$hex$hex$hex$hex$hex$hex$hex$hex$hex$hex$hex$hex$hex"
     for build in "$cache"/$keyform "$cache"/$keyform.failed; do
@@ -103,17 +106,14 @@ build_cli() {
         name=${build##*/}
         name=${name%.failed}
         [ "$name" != "$key" ] || continue
-        case "
-$stamped
-" in *"
-$name
-"*) continue ;; esac
+        case " $stamped " in *" $name "*) continue ;; esac
         rm -rf "$build"
     done
 }
 
 # Whether the system says a path doesn't exist: a refusal, as macOS's privacy rules can give, isn't that answer.
 missing() {
+    [ ! -e "$1" ] || return 1
     LC_ALL=C stat -f '' "$1" 2>&1 >/dev/null | grep -q ': No such file or directory$'
 }
 
