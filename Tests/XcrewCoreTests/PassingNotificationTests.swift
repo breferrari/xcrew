@@ -53,7 +53,8 @@ struct PassingNotificationTests {
     }
 
     /// The field's run as a whole: the report has its verdict, duration and test count and no note to add, and the result
-    /// keeps the notification's own lines, the summary, both paths and the diagnostics, far shorter than it came.
+    /// keeps the notification's own lines around what the same run gives in the foreground: the summary, both paths and
+    /// the diagnostics.
     @Test func aPassingNotificationKeepsItsSummaryPathsAndDuration() async throws {
         let json = Self.json(Array(repeating: "passed", count: 168), counts: (168, 0, 0))
         let report = await Self.report(json)
@@ -64,7 +65,9 @@ struct PassingNotificationTests {
         let result = try #require(report.result)
         #expect(result.hasPrefix("<task-notification>\n<task-id>kub8raxg9</task-id>\n<status>completed</status>\n<summary>MCP task kub8raxg9 (plugin:xcrew:MobileBuildMCP/test_sim) completed.</summary>\n<result>\n"), "\(result)")
         #expect(result.hasSuffix("\n</result>\n</task-notification>"), "\(result)")
-        #expect(result.count < Self.notification(json).count / 10, "\(result.count) of \(Self.notification(json).count) characters")
+        let foreground = await Report.make(kind: .test, output: ToolOutput(text: json, server: .mobileBuildMCP), home: "/home", runner: FakeRunner())
+        let body = try #require(result.firstMatch(of: #/<result>\n(.*)\n</result>/#.dotMatchesNewlines())).1
+        #expect(String(body) == foreground.result, "\(body)")
         let data = try Self.data(of: report)
         let summary = try #require(data["summary"] as? [String: Any])
         #expect(summary["status"] as? String == "SUCCEEDED")
