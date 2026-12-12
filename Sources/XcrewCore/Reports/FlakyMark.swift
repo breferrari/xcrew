@@ -1,9 +1,8 @@
 import Foundation
 
 /// A test the ledger marks flaky: the repeated runs that saw it fail, folded together, and the passes in a row since its
-/// last failure. It turns green only once those passes are enough that a test failing at the rate it was seen failing
-/// would pass them all under 5% of the time (docs/findings.md, *Flaky or real*). The rate is measured, so from few runs
-/// it can understate a rarer flake.
+/// last failure. It turns green only once those passes are enough that a test failing at any rate its runs allow,
+/// weighed by how likely each is, would pass them all under 5% of the time (docs/findings.md, *Flaky or real*).
 public struct FlakyMark: Sendable, Equatable, Codable {
     public let test: String
     /// The failures of every repeated run up to its last failure.
@@ -13,7 +12,7 @@ public struct FlakyMark: Sendable, Equatable, Codable {
     /// The passes in a row since the last failure, from repeated runs.
     public let passes: Int
 
-    /// The chance below which passing every run at the seen rate counts as a fix.
+    /// The chance below which passing every run counts as a fix: the usual significance level (Fisher, 1925).
     static let chance = 0.05
 
     /// Where a mark's passes come from, said with each count: only a repeated run's count, so a single pass leaves it as
@@ -21,7 +20,7 @@ public struct FlakyMark: Sendable, Equatable, Codable {
     public static let passesCountedFrom = "in repeated runs since"
 
     /// What the passes needed are, said once where they're listed; the mod says it in the same words.
-    public static let neededMeaning = "Passes needed: enough in a row that a test failing at the rate it was seen failing would pass them all under 5% of the time. From few runs, that rate can understate a rarer flake."
+    public static let neededMeaning = "Passes needed: how many passes in a row, in repeated runs, the ledger takes to call a flaky test fixed."
 
     public init(test: String, failed: Int, runs: Int, passes: Int) {
         self.test = test
@@ -30,11 +29,19 @@ public struct FlakyMark: Sendable, Equatable, Codable {
         self.passes = passes
     }
 
-    /// The passes in a row needed: the least `n` with `(1 − rate)ⁿ < 5%`, `n ≥ ln 0.05 / ln(1 − rate)`.
+    /// The passes in a row needed: the least `n` whose chance, over every failure rate weighed as `failed` of `runs` make
+    /// it likely from a uniform prior (Laplace's rule of succession), falls under `chance`. That chance is the product of
+    /// `(runs − failed + 1 + i) / (runs + 2 + i)` for `i` below `n`.
     public var needed: Int {
         guard runs > failed, failed > 0 else { return 1 }
-        let rate = Double(failed) / Double(runs)
-        return Int((log(Self.chance) / log(1 - rate)).rounded(.up))
+        // A product exactly at `chance`, as 1 of 5 gives at 19, isn't under it: the margin keeps rounding from deciding that.
+        var allPass = 1.0
+        var passes = 0
+        while allPass >= Self.chance * (1 - 1e-9) {
+            allPass *= Double(runs - failed + 1 + passes) / Double(runs + 2 + passes)
+            passes += 1
+        }
+        return passes
     }
 
     public var isSettled: Bool { passes >= needed }

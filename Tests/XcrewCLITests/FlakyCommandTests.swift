@@ -12,8 +12,8 @@ import XcrewTestSupport
         #expect(run.status == 0)
         let answer = try #require(try JSONSerialization.jsonObject(with: Data(run.text.utf8)) as? [[String: Any]])
         #expect(answer.count == 2)
-        #expect(NSDictionary(dictionary: answer[0]) == ["test": "Suite/old", "failed": 1, "runs": 5, "passes": 14, "needed": 14, "settled": true])
-        #expect(NSDictionary(dictionary: answer[1]) == ["test": "Suite/new", "failed": 2, "runs": 5, "passes": 0, "needed": 6, "settled": false])
+        #expect(NSDictionary(dictionary: answer[0]) == ["test": "Suite/old", "failed": 1, "runs": 5, "passes": 14, "needed": 20, "settled": false])
+        #expect(NSDictionary(dictionary: answer[1]) == ["test": "Suite/new", "failed": 2, "runs": 5, "passes": 0, "needed": 9, "settled": false])
     }
 
     @Test func anythingButTheMarksAndTheRunIsAUsageError() async {
