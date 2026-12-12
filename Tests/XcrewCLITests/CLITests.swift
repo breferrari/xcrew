@@ -713,13 +713,13 @@ import XcrewTestSupport
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let runner = FakeRunner(responses: ["git -C \(app.root.path) symbolic-ref --short -q HEAD": .init(status: 0, stdout: "feat/card\n")])
         let context = CheckContext.fake(runner, project: app, environment: ["CLAUDE_PLUGIN_ROOT": plugin.root.path], now: now, reading: [plugin.root])
-        let ranAt = (now.timeIntervalSince1970 - 5 * 60) * 1000
-        let card = #"{"folder":"\#(app.canonicalRoot)","branch":"feat/card","updated":\#(ranAt),"oldest":\#(ranAt),"text":"Red tests:\n- GreetingTests/testHello"}"#
+        let ranAt = Int(now.timeIntervalSince1970 - 5 * 60) * 1000
+        let card = #"{"version":1,"folder":"\#(app.canonicalRoot)","branch":"feat/card","updated":\#(ranAt),"oldest":\#(ranAt),"text":"Xcrew's notes on this project, from earlier runs:\n- Still red on feat/card: GreetingTests/testHello (test_sim · App)"}"#
         let saved = await Run("card", "--save", context: context, stdin: card)
         #expect(saved.status == 0, "\(saved.output)")
         let run = await Run("hook", "session-start", context: context, stdin: #"{"hook_event_name":"SessionStart","source":"startup","cwd":"\#(app.root.path)"}"#)
         let briefing = try #require(Self.reply(run)?["additionalContext"])
-        #expect(briefing.hasSuffix("\n\nRed tests, as of the run 5 min ago:\n- GreetingTests/testHello"), "\(briefing)")
+        #expect(briefing.hasSuffix("\n\nXcrew's notes on this project, from earlier runs, as of the run 5 min ago:\n- Still red on feat/card: GreetingTests/testHello (test_sim · App)"), "\(briefing)")
     }
 
     @Test func unknownHookIsAUsageError() async {
