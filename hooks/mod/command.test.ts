@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
-import { historyKey, scopeKey, updatedKey } from './timing'
+import { failedKey, historyKey, scopeKey, updatedKey } from './timing'
 import { callTool, runCommand } from './testing'
 
 /** Stands for the engine: registers commands, and answers `libexec/xcrew` with `outputs[subcommand]`. */
@@ -106,7 +106,7 @@ test('/xcrew history lists each tool\'s usual duration, slowest first', async ($
 
   const ran = await runCommand($, 'xcrew', 'history')
 
-  expect(ran.text).toBe('\nusual durations, over the last 10 runs of each tool\nusual 5:00 · last 5:00 · 1 run   RunAllTests\nusual 1:10 · last 1:20 · 2 runs  build_sim')
+  expect(ran.text).toBe('\nusual durations, over the last 10 runs of each tool\nusual 5:00 · last 5:00 · 1 passed  RunAllTests\nusual 1:10 · last 1:20 · 2 passed  build_sim')
 })
 
 const DAY = 24 * 60 * 60_000
@@ -127,7 +127,7 @@ test('/xcrew history drops a line no run has updated for 30 days', async ($, on)
 
   const ran = await runCommand($, 'xcrew', 'history')
 
-  expect(ran.text).toBe('\nusual durations, over the last 10 runs of each tool\nusual 0:50 · last 0:50 · 1 run  test_sim › AppTests')
+  expect(ran.text).toBe('\nusual durations, over the last 10 runs of each tool\n                                   test_sim\n                                     run once:\nusual 0:50 · last 0:50 · 1 passed    › AppTests')
 })
 
 /** A month-old run says nothing about today's build: it mustn't count toward the usual time, or come back. */
@@ -143,7 +143,7 @@ test('a run 30 days after its line was last updated starts the line afresh', asy
   await start($)
   await callTool($, 'mcp__xcode__BuildProject')
 
-  expect((await runCommand($, 'xcrew', 'history')).text).toContain('usual 0:30 · last 0:30 · 1 run  BuildProject')
+  expect((await runCommand($, 'xcrew', 'history')).text).toContain('usual 0:30 · last 0:30 · 1 passed  BuildProject')
 })
 
 test('/xcrew history keeps an undated line for 30 days from the first look', async ($, on) => {
@@ -175,7 +175,7 @@ test('/xcrew history keeps a line for the days Claude Code keeps sessions', asyn
   await start($)
   await clock.settle()
 
-  expect((await runCommand($, 'xcrew', 'history')).text).toBe('\nusual durations, over the last 10 runs of each tool\nusual 0:50 · last 0:50 · 1 run  test_sim')
+  expect((await runCommand($, 'xcrew', 'history')).text).toBe('\nusual durations, over the last 10 runs of each tool\nusual 0:50 · last 0:50 · 1 passed  test_sim')
 })
 
 test('/xcrew history with nothing timed yet says so', async ($, on) => {
@@ -279,7 +279,7 @@ test('/xcrew history names the scheme and tests each duration belongs to', async
 
   const ran = await runCommand($, 'xcrew', 'history')
 
-  expect(ran.text).toBe('\nusual durations, over the last 10 runs of each tool\nusual 1:00 · last 1:00 · 1 run  build_sim\nusual 0:45 · last 0:45 · 1 run  test_sim · App › SmallTests')
+  expect(ran.text).toBe('\nusual durations, over the last 10 runs of each tool\nusual 1:00 · last 1:00 · 1 passed  build_sim\n                                   test_sim · App\n                                     run once:\nusual 0:45 · last 0:45 · 1 passed    › SmallTests')
 })
 
 /** The Xcode MCP's runs are kept whether or not the session has seen its scheme: a selection without one is named plainly. */
@@ -299,5 +299,52 @@ test('/xcrew history names a test selection without a scheme plainly', async ($,
 
   const ran = await runCommand($, 'xcrew', 'history')
 
-  expect(ran.text).toBe('\nusual durations, over the last 10 runs of each tool\nusual 0:45 · last 0:45 · 1 run  RunAllTests › SmallTests')
+  expect(ran.text).toBe('\nusual durations, over the last 10 runs of each tool\n                                   RunAllTests\n                                     run once:\nusual 0:45 · last 0:45 · 1 passed    › SmallTests')
+})
+
+/** A row says what it counts: its passing runs, then its failed ones, as the issue's large app showed them. */
+test('/xcrew history counts a scope\'s passing runs as passed, beside its failed ones', async ($, on) => {
+  mock.store(on, {
+    [historyKey(scopeKey('', 'test_sim · App'))]: [66_000],
+    [failedKey(scopeKey('', 'test_sim · App'))]: [74_000, 74_000],
+    [historyKey(scopeKey('', 'build_sim · App'))]: [97_000],
+    [failedKey(scopeKey('', 'build_sim · App'))]: [112_000],
+  })
+  engine(on)
+  await start($)
+
+  expect((await runCommand($, 'xcrew', 'history')).text).toBe(
+    '\nusual durations, over the last 10 runs of each tool\nusual 1:37 · last 1:37 · 1 passed · 1 failed, 1:52  build_sim · App\nusual 1:06 · last 1:06 · 1 passed · 2 failed, 1:14  test_sim · App',
+  )
+})
+
+/**
+ * A scheme's test selections are grouped under it, each with every suite it names; those that ran once come last in the
+ * group, under "run once:". Groups go slowest first, as rows did.
+ */
+test('/xcrew history groups a scheme\'s selections under it, those run once last', async ($, on) => {
+  mock.store(on, {
+    [historyKey(scopeKey('', 'test_sim · App'))]: [120_000],
+    [historyKey(scopeKey('', 'test_sim · App › OnceTests'))]: [45_000],
+    [historyKey(scopeKey('', 'test_sim · App › SmallTests'))]: [30_000, 30_000, 30_000],
+    [historyKey(scopeKey('', 'test_sim · App › LoginTests, CartTests'))]: [60_000, 62_000],
+    [failedKey(scopeKey('', 'test_sim · App › FailedOnceTests'))]: [10_000],
+    [historyKey(scopeKey('', 'build_sim · App'))]: [90_000],
+  })
+  engine(on)
+  await start($)
+
+  expect((await runCommand($, 'xcrew', 'history')).text).toBe(
+    [
+      '',
+      'usual durations, over the last 10 runs of each tool',
+      'usual 2:00 · last 2:00 · 1 passed    test_sim · App',
+      'usual 1:01 · last 1:02 · 2 passed      › LoginTests, CartTests',
+      'usual 0:30 · last 0:30 · 3 passed      › SmallTests',
+      '                                       run once:',
+      'usual 0:45 · last 0:45 · 1 passed      › OnceTests',
+      'no passing run yet · 1 failed, 0:10    › FailedOnceTests',
+      'usual 1:30 · last 1:30 · 1 passed    build_sim · App',
+    ].join('\n'),
+  )
 })

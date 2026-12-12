@@ -108,7 +108,7 @@ test("a failed run's time is kept apart from the usual time", async ($, on) => {
   expect(toasts.at(-1)).toBe('✓ BuildProject · 1:20 (usual 1:00)')
   expect(store.get(historyKey(scopeKey('/work/App', 'BuildProject')))).toEqual([60_000, 80_000])
   expect(store.get(failedKey(scopeKey('/work/App', 'BuildProject')))).toEqual([5_000])
-  expect((await runCommand($, 'xcrew', 'history')).text).toContain('1 failed run, 0:05')
+  expect((await runCommand($, 'xcrew', 'history')).text).toContain('1 failed, 0:05')
 })
 
 /** A run that overlapped another checkout's run took longer for it: it says nothing of a run on its own. */
@@ -451,7 +451,7 @@ test('/xcrew history shows a scope whose runs all failed', async ($, on) => {
   await start($, clock)
   await callTool($, 'mcp__xcode__BuildProject')
   await clock.settle()
-  expect((await runCommand($, 'xcrew', 'history')).text).toContain('no passing run yet · 1 failed run, 0:05  BuildProject')
+  expect((await runCommand($, 'xcrew', 'history')).text).toContain('no passing run yet · 1 failed, 0:05  BuildProject')
 })
 
 /** An Xcode update keeps the app's path and changes its build: the runs before it timed another toolchain. */

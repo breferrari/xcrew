@@ -141,7 +141,7 @@ You need only `/xcrew:setup`, once. Everything else runs on its own, or is here 
 | `/xcrew ledger` | The tests seen failing and then passing on the branch checked out, each with the run where it failed and the run that passed it, and those still failing. Claude reads the same through a tool of the mod's, for a pull request's test plan |
 | `/xcrew flaky` | The tests the ledger marks flaky on the branch checked out, each with how many of its runs failed and the repeated run that found it flaky, and how many of the passes in a row it needs it has: enough that, failing at any rate its runs allow, it would pass them all under 5% of the time |
 | `/xcrew evidence` | The branch's evidence for a pull request: the tests it took from red to green, with their failing run's images, those still red, and the coverage and warnings of the lines it changed, as a block to paste into the pull request. The images come after it, for you to attach or leave out; their paths never go in the block. Claude can offer you the same when it writes a pull request's body |
-| `/xcrew history` | Each tool's usual duration, per scheme and test selection; lines no run has updated for weeks are dropped |
+| `/xcrew history` | Each tool's usual duration and its passed and failed runs, per scheme, with the scheme's test selections under it; lines no run has updated for weeks are dropped |
 
 **When something's off**
 

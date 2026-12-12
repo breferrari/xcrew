@@ -1,6 +1,7 @@
 import type { CommandRunResult } from 'claude-code'
 import { usualOf, stopwatch } from './format'
 import { HISTORY, isStale } from './timing'
+import { scopeParts } from './context'
 
 export const USAGE = [
   '/xcrew setup    pick the container, schemes and simulators MobileBuildMCP uses, in a pane',
@@ -69,20 +70,51 @@ export function keptHistory(tools: string[], updated: Readonly<Record<string, un
   return sorted
 }
 
-/** `/xcrew history`: each tool's usual duration, slowest first, from its passing runs, and its failed runs apart. */
+/** A history row: a scope's passing and failed run times. */
+type HistoryRow = { runs: number[]; failed: number[] }
+
+/** A test selection's row, named by the suites it runs. */
+type SelectionRow = HistoryRow & { name: string }
+
+/** A row's usual time, which orders rows and groups: its passing runs' usual, or none. */
+const usualRun = (row: HistoryRow) => (row.runs.length > 0 ? usualOf(row.runs) : 0)
+
+/** A row's numbers: its passing runs' usual, last and count, then its failed runs' count and usual. */
+function historyStats({ runs, failed }: HistoryRow): string {
+  const failures = failed.length > 0 ? ` · ${failed.length} failed, ${stopwatch(usualOf(failed))}` : ''
+  const passing = runs.length > 0 ? `usual ${stopwatch(usualOf(runs))} · last ${stopwatch(runs.at(-1) ?? 0)} · ${runs.length} passed` : 'no passing run yet'
+  return `${passing}${failures}`
+}
+
+/**
+ * `/xcrew history`: each tool and scheme's usual duration from its passing runs, and its failed runs apart, with its test
+ * selections under it, each naming every suite it runs; those that ran once come last, under "run once:". Slowest first.
+ */
 export function historyText(stored: { tool: string; runs: number[] | undefined; failed?: number[] }[]): string {
-  const rows = stored.map(({ tool, runs, failed }) => ({ tool, runs: runs ?? [], failed: failed ?? [] }))
-  const timed = rows.filter(row => row.runs.length > 0 || row.failed.length > 0).sort((a, b) => (b.runs.length > 0 ? usualOf(b.runs) : 0) - (a.runs.length > 0 ? usualOf(a.runs) : 0))
+  const timed = stored.map(({ tool, runs, failed }) => ({ tool, runs: runs ?? [], failed: failed ?? [] })).filter(row => row.runs.length > 0 || row.failed.length > 0)
   if (timed.length === 0) return 'No builds or test runs timed yet.'
+  const groups = new Map<string, { own?: HistoryRow; selections: SelectionRow[] }>()
+  for (const row of timed) {
+    const { base, selections } = scopeParts(row.tool)
+    const group = groups.get(base) ?? { selections: [] }
+    if (selections.length === 0) group.own = row
+    else group.selections.push({ ...row, name: selections.join(', ') })
+    groups.set(base, group)
+  }
+  const slowest = (group: { own?: HistoryRow; selections: HistoryRow[] }) => Math.max(group.own ? usualRun(group.own) : 0, ...group.selections.map(usualRun))
+  const bySlowest = (a: HistoryRow, b: HistoryRow) => usualRun(b) - usualRun(a)
+  const ranOnce = (row: HistoryRow) => row.runs.length + row.failed.length === 1
+  const lines: [stats: string, name: string][] = []
+  for (const [base, group] of [...groups].sort(([, a], [, b]) => slowest(b) - slowest(a))) {
+    lines.push([group.own ? historyStats(group.own) : '', base])
+    const selection = (row: SelectionRow): [string, string] => [historyStats(row), `  › ${row.name}`]
+    lines.push(...group.selections.filter(row => !ranOnce(row)).sort(bySlowest).map(selection))
+    const once = group.selections.filter(ranOnce).sort(bySlowest)
+    if (once.length > 0) lines.push(['', '  run once:'], ...once.map(selection))
+  }
   // Claude Code puts the plugin's name before the first line; a heading keeps the rows aligned.
   const heading = `usual durations, over the last ${HISTORY} runs of each tool`
   // Numbers first: a long scheme and test selection then can't push them out of line.
-  const stats = timed.map(({ runs, failed }) => {
-    const failures = failed.length > 0 ? ` · ${failed.length} failed ${failed.length === 1 ? 'run' : 'runs'}, ${stopwatch(usualOf(failed))}` : ''
-    const passing = runs.length > 0 ? `usual ${stopwatch(usualOf(runs))} · last ${stopwatch(runs.at(-1) ?? 0)} · ${runs.length} ${runs.length === 1 ? 'run' : 'runs'}` : 'no passing run yet'
-    return `${passing}${failures}`
-  })
-  const width = Math.max(...stats.map(stat => stat.length))
-  const lines = timed.map(({ tool }, index) => `${(stats[index] ?? '').padEnd(width)}  ${tool}`)
-  return [heading, ...lines].join('\n')
+  const width = Math.max(...lines.map(([stats]) => stats.length))
+  return [heading, ...lines.map(([stats, name]) => `${stats.padEnd(width)}  ${name}`)].join('\n')
 }
