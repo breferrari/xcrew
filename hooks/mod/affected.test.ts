@@ -166,3 +166,23 @@ test('many schemes are all named', async ($, on) => {
   session(on, { changed: ['Core.swift'], selections: unit, schemes: unit.map(target => ({ name: target, container: 'App.xcworkspace', targets: [target] })) })
   expect(await ask($)).toContain(' Schemes that test only selected targets: `U01` (U01), `U02` (U02), `U03` (U03), `U04` (U04), `U05` (U05), `U06` (U06), `U07` (U07), `U08` (U08), `U09` (U09), `U10` (U10), `U11` (U11) and `U12` (U12). Between them they test every selected target.')
 })
+
+/**
+ * A `cd` in the Bash tool moves the session's working directory, not its root (the engine's docs, docs/findings.md):
+ * every CLI call starts at the root, so the tool reads the project the session started in, not the folder Claude went to.
+ */
+test('the CLI is started at the session\'s root, not the folder a cd took the session to', async ($, on) => {
+  mock.store(on)
+  on('session.start', () => ({ cwd: '/work/App/Modules/Core/Sources' }))
+  on('session.root', () => ({ value: '/work/App' }))
+  on('session.cwd', () => ({ value: '/work/App/Modules/Core/Sources' }))
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('tool.register', (_, e) => ({ value: { tool: `mcp__xcrew__${e.name}` } }))
+  on('tool.call', () => ({ result: {}, text: 'done' }))
+  const folders: (string | undefined)[] = []
+  stubCli(on, { affected: () => ({ base: 'origin/main', changed: ['Core/Store.swift'], selections: ['CoreTests'] }), sawCwd: (_, cwd) => folders.push(cwd) })
+  await $.session.start({ cwd: '/work/App/Modules/Core/Sources', surface: 'terminal', isInteractive: true })
+  await ask($)
+  expect(folders.length).toBeGreaterThan(0)
+  expect(new Set(folders)).toEqual(new Set(['/work/App']))
+})

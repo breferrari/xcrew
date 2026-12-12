@@ -4,6 +4,9 @@
 
 - `setup --worktree` finds a simulator it made for a worktree only through its record, never by its name, so two clones of one folder that both run this version each get their own, and `xcrew worktree prune` in one can't delete the other's.
 - `xcrew worktree prune` cleans up after this repository's worktrees that are gone, as one Claude Code or `git worktree remove` removed: it deletes the simulators setup made for each from this version on, names with their delete command the ones it recorded before, purges its MobileBuildMCP workspace, DerivedData included, and removes its project cards, saying what it would remove until run with `--confirm`.
+- The `affected` tool, and every other call the mod makes on xcrew's CLI, reads the project the session started in, even after Claude has `cd`'d into a module. Before, it read from that folder and could answer "no Xcode project was found to read" where `xcrew affected` at the root named the real reason.
+- `setup --worktree` finds a simulator it made for a worktree only through its record, never by its name, so two clones of one folder each get their own from now on and `xcrew worktree prune` in one can't delete the other's.
+- `xcrew worktree prune` cleans up after this repository's worktrees that are gone, as one Claude Code or `git worktree remove` removed: it deletes the simulators xcrew made for each, purges its MobileBuildMCP workspace, DerivedData included, and removes its project cards, saying what it would remove until run with `--confirm`.
 - A session's start asks xcrew's launcher for the CLI's build once, instead of three times at once.
 
 ## 0.21.0 — 2026-12-12

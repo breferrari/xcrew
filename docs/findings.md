@@ -200,6 +200,22 @@ The typecheck reads the plugin API's declarations from `.claude-plugin/types/`, 
 
 So `scripts/api-types.sh` writes them that way, in a throwaway config folder, and CI's Plugin and mod job runs the typecheck against the Claude Code version it pins. The weekly canary runs it against the newest release, which opens an issue when the API's types and the mod's drift apart. The first measurement found that drift already: 43 errors in the mod's test fixtures against 2.1.341's types, after the copy last laid on this Mac by 2.1.314; #609 fixed them before CI ran the check.
 
+## The folder the CLI starts in
+
+The mod starts every CLI call at the session's root, not its working directory. The plugin API's types from Claude Code 2.1.345 describe the two:
+
+- `$.session.cwd()`: "Returns the directory the session runs in, absolute."
+- `$.session.root()`: "Returns the session's project root, absolute: where it started, or where `/cd`, a host's directory change or a worktree move took it. A shell `cd` during the session does not move it; nested instruction files are read only beneath it."
+- A spawn's folder, when the mod names none: "absent, the session's working directory".
+
+Read from the docs, not watched: a Bash `cd` moves the session's working directory. If it does, a spawn with no folder starts wherever Claude last went.
+
+The CLI takes that folder as its project (`Project.current`), and `affected` reads the workspace from it and below. On 0.21.0, in a large Tuist app with its workspace at the repository root, the `affected` tool answered "no Xcode project was found to read" while `xcrew affected` at the root gave the real reason.
+
+The same answer comes from below a project: the test bed's `modular/tuist-modules`, at its root and in `Modules`, gives a reason that names a file; in `Modules/Core/Sources` it gives "no Xcode project was found to read" (macOS 27.2.1, xcrew at 0.21.0's source).
+
+The root is read once, at the session's start, and kept. Before it's read, or when it can't be, a call starts in the working directory, as before. A test in `hooks/mod/affected.test.ts` pins that a call starts at the root when the working directory is below it.
+
 ## How a marketplace install picks its code
 
 On October 29, 2026 (Claude Code 2.1.312), a fresh install from the marketplace recorded `version` `0.8.1` and `gitCommitSha` `5b646cc` in `installed_plugins.json`. That commit was five past the `v0.8.1` tag. With `"source": "./"`, the plugin came from the marketplace's own clone of the default branch, and [Host and maintain a marketplace](https://code.claude.com/docs/en/plugins/host-marketplace.md) says updates follow `version` alone: "Users get a new copy only when the plugin's computed version differs from the one they have." So two `0.8.1` installs could run different code.
