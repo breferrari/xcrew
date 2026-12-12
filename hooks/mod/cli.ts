@@ -54,8 +54,9 @@ export type Report = {
   isVerdictOnly?: boolean
   /** Why the run failed when the cause is the Mac, with its fix: the note that leads `notes`, for the pane to open with. */
   cause?: string
-  /** The run's Swift concurrency diagnostics when its log holds any: how many, and the note that gives their counts. */
-  concurrency?: { count: number; note: string }
+  /** The run's Swift concurrency diagnostics when its log holds any: how many, how many in each file by its path, and the
+   * note that gives their counts. */
+  concurrency?: { count: number; files: Record<string, number>; note: string }
   /** Read with a run's log: the scheme it names, which keys a backgrounded run whose log came late. */
   scheme?: string
   /** The build of the Xcode the run used, when it could be told. */

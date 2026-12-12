@@ -226,6 +226,16 @@ import XcrewTestSupport
         }
     }
 
+    /// Every field of a report's concurrency summary is one the mod's type for it names, the per-file counts it gives the
+    /// note again by among them.
+    @Test func theModsConcurrencyTypeNamesEachFieldTheCLIWrites() throws {
+        let summary = try #require(ConcurrencyReport(count: 1, modules: [.init(name: "Kit", count: 1)], files: ["/work/Kit.swift": 1]).summary(.bare))
+        let keys = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(summary)) as? [String: Any]).keys
+        let type = try #require(try text("hooks/mod/cli.ts").firstMatch(of: /concurrency\?: \{([^}]*)\}/)?.1)
+        #expect(keys.sorted() == ["count", "files", "note"])
+        for key in keys { #expect(type.contains(" \(key): "), "cli.ts's Report.concurrency doesn't name `\(key)`") }
+    }
+
     /// Every field of a report the CLI writes is one the mod's type for it names: a field it doesn't name is one the mod
     /// never reads.
     @Test func theModsReportTypeNamesEachFieldTheCLIWrites() throws {
