@@ -445,6 +445,42 @@ import XcrewTestSupport
         #expect(WorktreeSimulatorRecord.read(firstRecord).entries.map(\.udid) == ["FIRST-UDID"])
     }
 
+    /// The worktree's own simulator is found again when the record doesn't have it, as when the record couldn't be written,
+    /// another setup's write took its line, or the worktree moved: its config names it by id, and it bears the worktree's
+    /// name, so it's used again, never doubled, and recorded again.
+    @Test func aSimulatorTheWorktreesConfigNamesIsUsedAgainWithoutARecord() async {
+        let (main, worktree, context, name) = Self.withSimulator()
+        var runner = context.runner as? FakeRunner ?? FakeRunner()
+        runner.responses["xcrun simctl list devices available --json"] = CommandResult(status: 0, stdout: Self.listed([("iPhone 18 Pro", "MAIN-UDID"), (name, "OWN-UDID")]))
+        runner.responses["xcrun simctl create \(name) \(Self.iPhone18Pro) \(Self.iOS272)"] = nil
+        worktree.write(Self.mainWithSimulator.replacingOccurrences(of: "simulatorName: 'iPhone 18 Pro'", with: "simulatorId: 'OWN-UDID'"), to: ".mobilebuildmcp/config.yaml")
+        let run = await Run("setup", "--worktree", "--force", context: .fake(runner, project: worktree))
+        #expect(run.output.contains("xcrew: this worktree uses simulator `\(name)` (iPhone 18 Pro, iOS 27.2), made for it earlier"), "\(run.output)")
+        #expect(Self.config(worktree)?.contains("    simulatorId: 'OWN-UDID'\n") == true)
+        #expect(WorktreeSimulatorRecord.read(main.root.appending(path: ".git/xcrew/worktree-simulators")).entries.map(\.udid) == ["OWN-UDID"])
+    }
+
+    /// A record setup can't write is said, as the next setup won't find the simulator through it.
+    @Test func aRecordSetupCantWriteIsSaid() async throws {
+        let (main, worktree, context, _) = Self.withSimulator()
+        try FileManager.default.createDirectory(at: main.root.appending(path: ".git"), withIntermediateDirectories: true)
+        try "not a folder".write(to: main.root.appending(path: ".git/xcrew"), atomically: true, encoding: .utf8)
+        let run = await Run("setup", "--worktree", context: context)
+        #expect(run.output.contains { $0.hasPrefix("xcrew: couldn't record simulator NEW-UDID as this worktree's in \(main.root.appending(path: ".git/xcrew/worktree-simulators").path)") }, "\(run.output)")
+        _ = worktree
+    }
+
+    /// Another worktree's setup that wrote the record while this one made its simulator keeps its line.
+    @Test func aLineAnotherSetupWroteMeanwhileIsKept() async throws {
+        let (main, worktree, context, name) = Self.withSimulator()
+        let record = main.root.appending(path: ".git/xcrew/worktree-simulators")
+        let runner = WritingRunner(context.runner as? FakeRunner ?? FakeRunner(), when: "xcrun simctl create \(name) \(Self.iPhone18Pro) \(Self.iOS272)") {
+            try? WorktreeSimulatorRecord().adding("OTHER-UDID", for: URL(fileURLWithPath: "/other/worktree")).write(to: record)
+        }
+        _ = await Run("setup", "--worktree", context: .fake(running: runner, project: worktree))
+        #expect(WorktreeSimulatorRecord.read(record).entries.map(\.udid) == ["OTHER-UDID", "NEW-UDID"])
+    }
+
     /// `--no-simulator` shares the main checkout's simulator: nothing is made, and the profile names it as before.
     @Test func noSimulatorSharesTheMainCheckouts() async {
         let (_, worktree, context, _) = Self.withSimulator()

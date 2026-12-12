@@ -47,7 +47,7 @@ extension CheckContext {
         fake(running: runner, project: project, environment: environment, processID: processID, applications: applications, now: now, reading: reading, files: files)
     }
 
-    static func fake(running runner: any CommandRunning, project: Project = .temporary(), environment: [String: String] = [:], processID: Int32 = 1, applications: URL? = nil, now: Date? = nil, reading: [URL] = [], files: (any FileReading)? = nil) -> CheckContext {
+    public static func fake(running runner: any CommandRunning, project: Project = .temporary(), environment: [String: String] = [:], processID: Int32 = 1, applications: URL? = nil, now: Date? = nil, reading: [URL] = [], files: (any FileReading)? = nil) -> CheckContext {
         let apps = applications ?? project.root.appending(path: "Applications")
         return CheckContext(project: project, machine: Machine(environment: environment, home: project.root.appending(path: "home"), runner: runner, processID: processID, applications: apps, now: { now ?? Date() }, files: files ?? RootedFiles(roots: [project.root, apps] + reading)))
     }

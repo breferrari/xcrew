@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- `setup --worktree` finds a simulator it made for a worktree only through its record, never by its name, so two clones of one folder each get their own and `xcrew worktree prune` in one can't delete the other's.
+- `setup --worktree` finds a simulator it made for a worktree through its record, or the id the worktree's config names, never by its name alone, so two clones of one folder each get their own from now on and `xcrew worktree prune` in one can't delete the other's.
 - `xcrew worktree prune` cleans up after this repository's worktrees that are gone, as one Claude Code or `git worktree remove` removed: it deletes the simulators xcrew made for each, purges its MobileBuildMCP workspace, DerivedData included, and removes its project cards, saying what it would remove until run with `--confirm`.
 - A session's start asks xcrew's launcher for the CLI's build once, instead of three times at once.
 
