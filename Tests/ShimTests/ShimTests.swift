@@ -252,16 +252,14 @@ extension ShimTests {
 }
 
 extension ShimTests {
-    /// The cleanup removes builds alone: xcrew's own folders beside them, as `sessions/` and `images/`, prune their own
-    /// entries, and a folder's date moves only when an entry is added or removed, so an old one may still hold what's in use.
+    /// The cleanup removes builds alone, the folders named by a key no stamp names: xcrew's own folders beside them, as
+    /// `sessions/` and `images/`, prune their own entries.
     @Test func aRebuildRemovesOnlyBuildsNotXcrewsOtherFolders() async throws {
         _ = try await shim("help")
-        let old = Date(timeIntervalSinceNow: -15 * 86_400)
         let stale = cache.appending(path: "0123456789abcdef")
         let others = ["sessions", "images", "cards", "phases"].map { cache.appending(path: $0) }
         for folder in [stale] + others {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: folder.path)
         }
         try write("print(4)\n", to: "Sources/xcrew/main.swift")
         _ = try await shim("help")
@@ -598,6 +596,18 @@ extension ShimTests {
         _ = try await shim("help")
         #expect(FileManager.default.fileExists(atPath: kept.stamp.path))
         #expect(FileManager.default.fileExists(atPath: kept.build.path))
+    }
+
+    /// A stamp another run is still writing, named for its process beside the stamp it will replace, isn't a stamp of
+    /// its own: a build's cleanup leaves it to that run.
+    @Test func aStampBeingWrittenIsLeftToItsWriter() async throws {
+        let clone = cache.deletingLastPathComponent().appending(path: "clone")
+        try FileManager.default.createDirectory(at: clone, withIntermediateDirectories: true)
+        let writing = stampURL(for: clone.path + ".key.12345")
+        try FileManager.default.createDirectory(at: writing.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "6666666666666666\n".write(to: writing, atomically: true, encoding: .utf8)
+        _ = try await shim("help")
+        #expect(FileManager.default.fileExists(atPath: writing.path))
     }
 
     /// A checkout the launcher isn't let look at isn't gone: only one the system says doesn't exist is.

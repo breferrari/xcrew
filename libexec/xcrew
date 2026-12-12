@@ -91,7 +91,7 @@ build_cli() {
     # no remaining stamp names goes, but this one: another checkout's current build stays, so the installed plugin and
     # a development clone don't rebuild in turn. A build is a folder named by a key, the 16 hex characters `cut -c1-16`
     # keeps; xcrew's other folders prune their own.
-    stamped=$(find "$cache/roots" -type f -name '*.key' 2>/dev/null | while IFS= read -r kept; do
+    stamped=$(find "$cache/roots" -type f -name '*.key' ! -name '*.key.[0-9]*.key' 2>/dev/null | while IFS= read -r kept; do
         checkout=${kept#"$cache/roots"}
         if is_gone "${checkout%.key}"; then
             rm -f "$kept"
@@ -237,8 +237,6 @@ if [ ! -x "$binary" ]; then
     # the lock it holds, carry on to the end without it.
     (trap '' HUP PIPE; exec lockf -k "$lock" "$root/libexec/xcrew" --build-under-lock "$key" "$seen")
 fi
-# Marks this build as in use, for the cleanup above.
-touch "$cache/$key"
 
 # The mod runs the build directly, and asks here which one to run.
 if [ "${1:-}" = --binary-path ]; then
