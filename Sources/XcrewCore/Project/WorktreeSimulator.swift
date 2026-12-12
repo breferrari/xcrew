@@ -27,7 +27,7 @@ public enum WorktreeSimulator {
     /// `main` and `worktree` are the two repositories' top folders, which the names come from. Each simulator the
     /// profiles use gets one, named by its device type when they use more than one: a clone of it while it's shut down,
     /// with its apps and data, else one made fresh on its device type and runtime, as always with `fresh`; one made
-    /// earlier is used again, found by `record` before its name; none is made for one this Mac doesn't have. A mapping
+    /// earlier is used again, found by `record` alone, as two clones of one folder name give their worktrees one name; none is made for one this Mac doesn't have. A mapping
     /// that named its simulator twice, by name and by id, names its own once, by id. Each it uses is added to `record`.
     /// What it says of the simulators it couldn't make, which a later run may, comes back apart too.
     public static func make(for worktree: URL, main: URL, config yaml: String, fresh: Bool, record file: URL? = nil, using runner: any CommandRunning) async -> (yaml: String, lines: [String], notMade: [String]) {
@@ -63,7 +63,7 @@ public enum WorktreeSimulator {
             let name = distinct.count > 1 ? "\(base) · \(typeName(deviceType))" : base
             let label = "\(typeName(deviceType)), \(source.platform) \(source.runtimeVersion)"
             let mine = catalog.devices.first { $0.udid.map(recorded.contains) == true && $0.deviceType == deviceType }
-            if let earlier = mine ?? catalog.devices.first(where: { $0.name == name }), let udid = earlier.udid {
+            if let earlier = mine, let udid = earlier.udid {
                 made[from] = udid
                 said.append(Self.reused(name: earlier.name, label: label, udid: udid, fresh: fresh))
                 continue

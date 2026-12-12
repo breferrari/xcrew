@@ -414,15 +414,35 @@ import XcrewTestSupport
         #expect(Self.config(worktree)?.contains("    simulatorId: 'REC-UDID'\n") == true)
     }
 
-    /// One made for this worktree before is used again, never doubled.
-    @Test func aSimulatorMadeForTheWorktreeBeforeIsUsedAgain() async {
-        let (_, worktree, context, name) = Self.withSimulator()
-        var runner = context.runner as? FakeRunner ?? FakeRunner()
-        runner.responses["xcrun simctl list devices available --json"] = CommandResult(status: 0, stdout: Self.listed([("iPhone 18 Pro", "MAIN-UDID"), (name, "EARLIER-UDID")]))
-        runner.responses["xcrun simctl create \(name) \(Self.iPhone18Pro) \(Self.iOS272)"] = nil
-        let run = await Run("setup", "--worktree", context: .fake(runner, project: worktree))
-        #expect(run.output.contains("xcrew: this worktree uses simulator `\(name)` (iPhone 18 Pro, iOS 27.2), made for it earlier"), "\(run.output)")
-        #expect(Self.config(worktree)?.contains("    simulatorId: 'EARLIER-UDID'\n") == true)
+    /// Two clones of one folder name give their worktrees of one folder name the same simulator name, so a simulator is
+    /// found again only through this repository's record: one of that name another clone made stays that clone's, and
+    /// prune there can't delete the one this worktree uses.
+    @Test func twoClonesOfOneFolderNameEachGetASimulatorOfTheirOwn() async throws {
+        let base = Project.temporary()
+        func clone(_ folder: String) -> (main: Project, worktree: Project) {
+            let main = Project(root: base.root.appending(path: "\(folder)/App"))
+            let worktree = Project(root: base.root.appending(path: "\(folder)/trees/feature"))
+            for project in [main, worktree] {
+                try? FileManager.default.createDirectory(at: project.root.appending(path: "App.xcodeproj"), withIntermediateDirectories: true)
+            }
+            main.write(Self.mainWithSimulator, to: ".mobilebuildmcp/config.yaml")
+            return (main, worktree)
+        }
+        let (first, second) = (clone("first"), clone("second"))
+        let name = "xcrew · App · feature"
+        var runner = FakeRunner(responses: [
+            "xcrun simctl list devices available --json": CommandResult(status: 0, stdout: Self.listed([("iPhone 18 Pro", "MAIN-UDID"), (name, "FIRST-UDID")])),
+            "xcrun simctl create \(name) \(Self.iPhone18Pro) \(Self.iOS272)": CommandResult(status: 0, stdout: "SECOND-UDID\n"),
+        ])
+        runner.linkWorktree(first.worktree, to: first.main)
+        runner.linkWorktree(second.worktree, to: second.main)
+        let firstRecord = first.main.root.appending(path: ".git/xcrew/worktree-simulators")
+        try WorktreeSimulatorRecord().adding("FIRST-UDID", for: first.worktree.root).write(to: firstRecord)
+        let run = await Run("setup", "--worktree", context: .fake(runner, project: second.worktree))
+        #expect(run.output.contains { $0.hasPrefix("xcrew: created simulator `\(name)` (iPhone 18 Pro, iOS 27.2) fresh for this worktree") }, "\(run.output)")
+        #expect(Self.config(second.worktree)?.contains("    simulatorId: 'SECOND-UDID'\n") == true)
+        #expect(WorktreeSimulatorRecord.read(second.main.root.appending(path: ".git/xcrew/worktree-simulators")).entries.map(\.udid) == ["SECOND-UDID"])
+        #expect(WorktreeSimulatorRecord.read(firstRecord).entries.map(\.udid) == ["FIRST-UDID"])
     }
 
     /// `--no-simulator` shares the main checkout's simulator: nothing is made, and the profile names it as before.
@@ -511,17 +531,17 @@ import XcrewTestSupport
     // MARK: Cloned when it can be
 
     /// A worktree of a main checkout whose simulator is shut down, where `simctl clone` answers `CLONE-UDID`.
-    static func withShutDownSimulator() -> (worktree: Project, runner: FakeRunner, name: String) {
-        let (_, worktree, context, name) = withSimulator()
+    static func withShutDownSimulator() -> (worktree: Project, runner: FakeRunner, name: String, record: URL) {
+        let (main, worktree, context, name) = withSimulator()
         var runner = context.runner as? FakeRunner ?? FakeRunner()
         runner.responses["xcrun simctl list devices available --json"] = CommandResult(status: 0, stdout: listed([("iPhone 18 Pro", "MAIN-UDID")], state: "Shutdown"))
         runner.responses["xcrun simctl clone MAIN-UDID \(name)"] = CommandResult(status: 0, stdout: "CLONE-UDID\n")
-        return (worktree, runner, name)
+        return (worktree, runner, name, main.root.appending(path: ".git/xcrew/worktree-simulators"))
     }
 
     /// A shut-down main simulator is cloned: settled already, and bringing the main checkout's apps and data, as setup says.
     @Test func aShutDownMainSimulatorIsCloned() async {
-        let (worktree, runner, name) = Self.withShutDownSimulator()
+        let (worktree, runner, name, _) = Self.withShutDownSimulator()
         let run = await Run("setup", "--worktree", context: .fake(runner, project: worktree))
         #expect(run.output.contains("xcrew: cloned simulator `\(name)` (iPhone 18 Pro, iOS 27.2) from iPhone 18 Pro, with its apps and data, for this worktree"), "\(run.output)")
         #expect(Self.config(worktree)?.contains("    simulatorId: 'CLONE-UDID'\n") == true)
@@ -536,7 +556,7 @@ import XcrewTestSupport
 
     /// `--fresh-simulator` makes a clean device even when the main one could be cloned.
     @Test func freshSimulatorAlwaysCreates() async {
-        let (worktree, runner, name) = Self.withShutDownSimulator()
+        let (worktree, runner, name, _) = Self.withShutDownSimulator()
         let run = await Run("setup", "--worktree", "--fresh-simulator", context: .fake(runner, project: worktree))
         #expect(run.output.contains("xcrew: created simulator `\(name)` (iPhone 18 Pro, iOS 27.2) for this worktree"), "\(run.output)")
         #expect(Self.config(worktree)?.contains("    simulatorId: 'NEW-UDID'\n") == true)
@@ -544,7 +564,7 @@ import XcrewTestSupport
 
     /// A clone that fails falls back to a fresh one, saying why.
     @Test func aFailedCloneFallsBackToAFreshOne() async {
-        let (worktree, shutDown, name) = Self.withShutDownSimulator()
+        let (worktree, shutDown, name, _) = Self.withShutDownSimulator()
         var runner = shutDown
         runner.responses["xcrun simctl clone MAIN-UDID \(name)"] = CommandResult(status: 1, stdout: "", stderr: "Unable to clone device.\n")
         let run = await Run("setup", "--worktree", context: .fake(runner, project: worktree))
@@ -553,8 +573,9 @@ import XcrewTestSupport
     }
 
     /// One made earlier stays the worktree's: `--fresh-simulator` says how to start clean rather than make a twin.
-    @Test func freshSimulatorKeepsOneMadeEarlierAndSaysHowToStartClean() async {
-        let (worktree, shutDown, name) = Self.withShutDownSimulator()
+    @Test func freshSimulatorKeepsOneMadeEarlierAndSaysHowToStartClean() async throws {
+        let (worktree, shutDown, name, record) = Self.withShutDownSimulator()
+        try WorktreeSimulatorRecord().adding("EARLIER-UDID", for: worktree.root).write(to: record)
         var runner = shutDown
         runner.responses["xcrun simctl list devices available --json"] = CommandResult(status: 0, stdout: Self.listed([("iPhone 18 Pro", "MAIN-UDID"), (name, "EARLIER-UDID")], state: "Shutdown"))
         let run = await Run("setup", "--worktree", "--fresh-simulator", context: .fake(runner, project: worktree))
@@ -576,7 +597,7 @@ import XcrewTestSupport
 
     /// A main simulator neither shut down nor booted, as one still shutting down, is said as it is.
     @Test func aMainSimulatorShuttingDownIsSaidAsItIs() async {
-        let (worktree, shutDown, name) = Self.withShutDownSimulator()
+        let (worktree, shutDown, name, _) = Self.withShutDownSimulator()
         var runner = shutDown
         runner.responses["xcrun simctl list devices available --json"] = CommandResult(status: 0, stdout: Self.listed([("iPhone 18 Pro", "MAIN-UDID")], state: "Shutting Down"))
         let run = await Run("setup", "--worktree", context: .fake(runner, project: worktree))
