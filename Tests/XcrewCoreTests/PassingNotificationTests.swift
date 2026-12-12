@@ -52,6 +52,32 @@ struct PassingNotificationTests {
         #expect((data["artifacts"] as? [String: Any])?["xcresultPath"] as? String == Self.bundle)
     }
 
+    /// The field's run as a whole: the report has its verdict, duration and test count and no note to add, and the result
+    /// keeps the notification's own lines around what the same run gives in the foreground: the summary, both paths and
+    /// the diagnostics.
+    @Test func aPassingNotificationKeepsItsSummaryPathsAndDuration() async throws {
+        let json = Self.json(Array(repeating: "passed", count: 168), counts: (168, 0, 0))
+        let report = await Self.report(json)
+        #expect(report.ok)
+        #expect(report.durationMs == 253_932)
+        #expect(report.tests == 168)
+        #expect(report.notes.isEmpty, "\(report.notes)")
+        let result = try #require(report.result)
+        #expect(result.hasPrefix("<task-notification>\n<task-id>kub8raxg9</task-id>\n<status>completed</status>\n<summary>MCP task kub8raxg9 (plugin:xcrew:MobileBuildMCP/test_sim) completed.</summary>\n<result>\n"), "\(result)")
+        #expect(result.hasSuffix("\n</result>\n</task-notification>"), "\(result)")
+        let foreground = await Report.make(kind: .test, output: ToolOutput(text: json, server: .mobileBuildMCP), home: "/home", runner: FakeRunner())
+        let body = try #require(result.firstMatch(of: #/<result>\n(.*)\n</result>/#.dotMatchesNewlines())).1
+        #expect(String(body) == foreground.result, "\(body)")
+        let data = try Self.data(of: report)
+        let summary = try #require(data["summary"] as? [String: Any])
+        #expect(summary["status"] as? String == "SUCCEEDED")
+        #expect(summary["durationMs"] as? Int == 253_932)
+        #expect(summary["target"] as? String == "simulator")
+        let artifacts = try #require(data["artifacts"] as? [String: String])
+        #expect(artifacts == ["buildLogPath": "~/Library/Developer/MobileBuildMCP/workspaces/app-0000/logs/test_sim.log", "xcresultPath": Self.bundle])
+        #expect(data["diagnostics"] != nil, "\(data)")
+    }
+
     /// A failed and a skipped test stay, in the run's order, with an unknown status kept as not passed.
     @Test func aRunsFailedSkippedAndUnknownTestCasesStay() async throws {
         let statuses = ["passed", "failed", "passed", "skipped", "passed", "expectedFailure"]
