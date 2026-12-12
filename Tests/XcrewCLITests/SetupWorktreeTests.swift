@@ -445,21 +445,6 @@ import XcrewTestSupport
         #expect(WorktreeSimulatorRecord.read(firstRecord).entries.map(\.udid) == ["FIRST-UDID"])
     }
 
-    /// The worktree's own simulator is found again when the record doesn't have it, as when the record couldn't be written,
-    /// another setup's write took its line, or the worktree moved: its config names it by id, and it bears the worktree's
-    /// name, so it's used again, never doubled, and recorded again.
-    @Test func aSimulatorTheWorktreesConfigNamesIsUsedAgainWithoutARecord() async {
-        let (main, worktree, context, name) = Self.withSimulator()
-        var runner = context.runner as? FakeRunner ?? FakeRunner()
-        runner.responses["xcrun simctl list devices available --json"] = CommandResult(status: 0, stdout: Self.listed([("iPhone 18 Pro", "MAIN-UDID"), (name, "OWN-UDID")]))
-        runner.responses["xcrun simctl create \(name) \(Self.iPhone18Pro) \(Self.iOS272)"] = nil
-        worktree.write(Self.mainWithSimulator.replacingOccurrences(of: "simulatorName: 'iPhone 18 Pro'", with: "simulatorId: 'OWN-UDID'"), to: ".mobilebuildmcp/config.yaml")
-        let run = await Run("setup", "--worktree", "--force", context: .fake(runner, project: worktree))
-        #expect(run.output.contains("xcrew: this worktree uses simulator `\(name)` (iPhone 18 Pro, iOS 27.2), made for it earlier"), "\(run.output)")
-        #expect(Self.config(worktree)?.contains("    simulatorId: 'OWN-UDID'\n") == true)
-        #expect(WorktreeSimulatorRecord.read(main.root.appending(path: ".git/xcrew/worktree-simulators")).entries.map(\.udid) == ["OWN-UDID"])
-    }
-
     /// A record setup can't write is said, as the next setup won't find the simulator through it.
     @Test func aRecordSetupCantWriteIsSaid() async throws {
         let (main, worktree, context, _) = Self.withSimulator()
@@ -470,7 +455,8 @@ import XcrewTestSupport
         _ = worktree
     }
 
-    /// Another worktree's setup that wrote the record while this one made its simulator keeps its line.
+    /// A line another worktree's setup wrote while this one made its simulator stays: the record is read again just
+    /// before it's written.
     @Test func aLineAnotherSetupWroteMeanwhileIsKept() async throws {
         let (main, worktree, context, name) = Self.withSimulator()
         let record = main.root.appending(path: ".git/xcrew/worktree-simulators")

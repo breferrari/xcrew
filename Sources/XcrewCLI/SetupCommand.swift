@@ -310,8 +310,7 @@ struct SetupCommand: Command {
     static func simulators(for config: String, checkout: (main: URL, prefix: String), fresh: Bool, in context: CheckContext) async -> (yaml: String, lines: [String], notMade: [String]) {
         let worktreeTop = checkout.prefix.split(separator: "/").reduce(context.project.root) { folder, _ in folder.deletingLastPathComponent() }
         let record = await WorktreeSimulatorRecord.file(for: worktreeTop, using: context.runner)
-        let current = context.machine.files.data(at: context.project.mobileBuildMCPConfig).map { String(decoding: $0, as: UTF8.self) }
-        return await WorktreeSimulator.make(for: worktreeTop, main: checkout.main, config: config, current: current, fresh: fresh, record: record, using: context.runner)
+        return await WorktreeSimulator.make(for: worktreeTop, main: checkout.main, config: config, fresh: fresh, record: record, using: context.runner)
     }
 
     /// What setup says of a worktree's config it wrote from the main checkout's, at `main`.
