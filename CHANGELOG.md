@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The note on a build's Swift concurrency diagnostics comes again when a build has some in a file no earlier note counted, as new code adding one does, even when an incremental build's count is lower than the one given.
+- Claude is sent to the `affected` tool at a scope's second full test run in a session, when the change can break fewer test targets than the suite, saying how many of how many, instead of after three full runs within 30 minutes adding up to 3 minutes of testing.
 - A run on another build of Xcode, as after an Xcode update, starts its scheme and test selection's usual time afresh, instead of comparing it with runs on the old toolchain.
 - `xcrew space` gives each simulator runtime its own `xcrun simctl runtime delete <id>` beside its size and last use, and no longer suggests deleting runtimes unused for 30 days.
 - Another worktree's run stays on the line above the prompt while its xcodebuild runs, however long its log is quiet through a long test or link, and leaves about 10 seconds after it stops without a verdict, instead of 90 seconds after its log was last written. A run that overlapped yours is kept out of its usual time on the same rule, so one quiet for over 90 seconds counts too. When `xcrew runs` can't answer, the line keeps what it had for one read, not 90 seconds.

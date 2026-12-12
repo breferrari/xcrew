@@ -1,6 +1,6 @@
 import { atom } from 'claude-code'
 import type { EngineInterface, Register, RenderElement, ToolCallResult } from 'claude-code'
-import type { BandProblems, BandRun, CliBuild, ElsewhereRuns, FailureList, FullRun, FullRuns, ResultRow, SetupForm, StaleProject } from '../../types'
+import type { BandProblems, BandRun, CliBuild, ElsewhereRuns, FailureList, FullRuns, ResultRow, SetupForm, StaleProject } from '../../types'
 import { changedRun, elsewhereTree, endedRun, outcomeLine, problemsTree, promptLine, resultTree, runTree } from './band'
 import { shortDescription } from './agent'
 import { afterRead, ELSEWHERE_EVERY_MS } from './elsewhere'
@@ -15,7 +15,7 @@ import { LOOK_TOOL, LOOK_TOOL_NAME, lookArgs } from './look'
 import { afterTestRun, flakyText, type Ledger, LEDGER_PREFIX, LEDGER_TOOL, LEDGER_TOOL_NAME, LEDGER_UNAVAILABLE, ledgerKey, ledgerOf, ledgerRoot, ledgerText, staleLedgers, type TestRun } from './ledger'
 import { afterRun, paneTree, summary } from './failures'
 import { drawsForm, type FormElements, formTree, formWithChoices, formWithPick, NO_FORM, PICK_KEYS, setupArgs, setupFact, WROTE } from './form'
-import { afterFullRun, type Crossing, loopNote } from './loop'
+import { type AffectedRead, loopNote, narrowing } from './loop'
 import { FailedReads } from './failedreads'
 import { usualOf } from './format'
 import { readValue, updateValue, type Value } from './state'
@@ -98,7 +98,7 @@ type Reach = {
   runValue: Value<BandRun | null>
   /** `$.state.get` and `$.state.set` of the other worktrees' runs on the line. */
   elsewhereValue: Value<ElsewhereRuns | null>
-  /** `$.state.get` and `$.state.set` of the recent whole-suite runs the loop budget counts. */
+  /** `$.state.get` and `$.state.set` of how many whole-suite runs each scope has had this session. */
   loopValue: Value<FullRuns>
   /** `$.state.get` and `$.state.set` of the last failing run's failures. */
   failuresValue: Value<FailureList | null>
@@ -486,6 +486,9 @@ export const register: Register = on => {
       ticker?.cancel()
       if (!usesBand) void quietly(() => $.ui.status(undefined))
     }
+    // A scope's second full run asks which tests the change can break as it starts: the run takes minutes and the read
+    // well under a second, so the answer is in by its result, and Claude edits nothing during its own call.
+    const affected = kind === 'test' && isFullSuiteRun(parsed, input) ? await quietly(() => readAffectedAtSecond(reach, scope)) : undefined
     void keepWait(reach, name, waitedFrom, steps)
     const result = await next(e).catch(async (error: unknown) => {
       stopFollowing()
@@ -522,7 +525,7 @@ export const register: Register = on => {
     // The runs before this one are its own scheme's, read again when its log named another than the one worked out; a run
     // whose log named none is measured against the usual time it was shown with.
     const { passed: earlier, failed: earlierFailed, xcode: earlierXcode } = key === undefined || key === estimate ? { passed: estimated, failed: estimatedFailed, xcode: estimatedXcode } : await earlierRuns(reach, key, started)
-    const run: Ending = { tool: name, scope, ...(key === undefined ? {} : { key }), startedAt: started, earlierFailed, ...(earlierXcode === undefined ? {} : { earlierXcode }), server: parsed.server, kind, earlier, usesBand, fullSuite: isFullSuiteRun(parsed, input), allOfScope: runsAllOfScope(parsed, input), ...(e.tool_use_id ? { toolUseId: e.tool_use_id } : {}), ...(by === undefined ? {} : { by }) }
+    const run: Ending = { tool: name, scope, ...(key === undefined ? {} : { key }), startedAt: started, earlierFailed, ...(earlierXcode === undefined ? {} : { earlierXcode }), server: parsed.server, kind, earlier, usesBand, fullSuite: isFullSuiteRun(parsed, input), ...(affected ? { affected } : {}), allOfScope: runsAllOfScope(parsed, input), ...(e.tool_use_id ? { toolUseId: e.tool_use_id } : {}), ...(by === undefined ? {} : { by }) }
     if (outcome.isUnread && buildsProject(parsed)) {
       if (outcome.backgroundTask) {
         // A run whose log is followed stays on the band, going, until its log or its notification ends it.
@@ -923,7 +926,7 @@ export const register: Register = on => {
 }
 
 /** A finished build, test or run call, as its ending is recorded. */
-type Ending = { tool: string; scope: string; key?: string; startedAt: number; earlierFailed: readonly number[]; earlierXcode?: string; server: string; kind: ToolKind; earlier: readonly number[]; usesBand: boolean; fullSuite: boolean; allOfScope: boolean; toolUseId?: string; by?: string }
+type Ending = { tool: string; scope: string; key?: string; startedAt: number; earlierFailed: readonly number[]; earlierXcode?: string; server: string; kind: ToolKind; earlier: readonly number[]; usesBand: boolean; fullSuite: boolean; allOfScope: boolean; toolUseId?: string; by?: string; affected?: AffectedRead }
 
 /** A call moved to the background, as its notification's reading needs it: once read, whether its result was. */
 type Backgrounded = Ending & { repeated: boolean; launches: boolean; log?: string; taken?: Promise<boolean>; keyFor?: (scheme: string) => { scope: string; key: string }; stop?: () => void }
@@ -937,8 +940,8 @@ function rowAt(rowValue: Reach['rowValue'], id: string): Value<ResultRow | null>
  * Records how a run ended: its failures, the ledger when the CLI read the run (`isRead`) and
  * read more than a log's verdict, the card, and for a MobileBuildMCP test run the tidy of its finished bundles; then,
  * once the result is returned, its row, the band or a toast, the
- * notification for a long run, and its time in the history (`endAfterResult`); the loop note, when a full run crossed
- * the budget.
+ * notification for a long run, and its time in the history (`endAfterResult`); the loop note, after a scope's second
+ * full run, or after the next run when its read hadn't answered by then.
  */
 async function recordEnding({ spawn, root, now, after, buildValue, problemsValue, getStored, setStored, storedKeys, dropStored, cwd, runValue, loopValue, failuresValue, rowValue, notify, toast, closePane }: EndingReach, run: Ending, outcome: Report, isRead: boolean, ended: number, elapsed: number): Promise<string | undefined> {
   const { tool, scope, key, kind, earlier } = run
@@ -962,8 +965,31 @@ async function recordEnding({ spawn, root, now, after, buildValue, problemsValue
   // A whole suite run again and again: past the budget, the tests the change can break would do.
   // Only a run the CLI read and that ran tests counts: a test build that failed ran none.
   const ranTests = outcome.tests === undefined ? outcome.ok || outcome.failures.some(failure => failure.isTest) : outcome.tests > 0
-  const loop = readTests && ranTests && run.fullSuite ? await quietly(() => countFullRun({ loopValue }, scope, { at: ended, ms: elapsed })) : undefined
-  return loop ? loopNote(scope, loop, run.server === 'MobileBuildMCP') : undefined
+  const later = loopLater?.read.isSettled ? loopLater : undefined
+  if (later) loopLater = undefined
+  const count = readTests && ranTests && run.fullSuite ? await quietly(() => countFullRun({ loopValue }, scope)) : undefined
+  const second = count === 2 && run.affected ? { read: run.affected, scope, selects: run.server === 'MobileBuildMCP' } : undefined
+  if (second && !second.read.isSettled) loopLater = second
+  const said = [later, second?.read.isSettled ? second : undefined].flatMap(each => {
+    const narrowed = each && narrowing(each.read.answer)
+    return each && narrowed ? [loopNote(each.scope, narrowed, each.selects)] : []
+  })
+  return said.length > 0 ? said.join('\n') : undefined
+}
+
+/** A scope's second full run whose `affected` read hadn't answered by its result: its note goes on the next result. */
+let loopLater: { read: AffectedRead; scope: string; selects: boolean } | undefined
+
+/** Starts the `affected` read when `scope` has had one full run this session, so this one is its second. */
+async function readAffectedAtSecond(reach: RunReach & Pick<Reach, 'loopValue'>, scope: string): Promise<AffectedRead | undefined> {
+  const runs = await readValue(reach.loopValue, loopState.initial)
+  if (runs[scope] !== 1) return undefined
+  const read: AffectedRead = { isSettled: false }
+  void asked(reach, ['affected']).then(
+    reply => Object.assign(read, { isSettled: true }, 'answer' in reply ? { answer: reply.answer } : {}),
+    () => Object.assign(read, { isSettled: true }),
+  )
+  return read
 }
 
 /**
@@ -1541,15 +1567,14 @@ async function pruneGone({ spawn, root, now, after, buildValue, problemsValue, s
   ])
 }
 
-/** Counts a full-suite run toward the loop budget: the runs that crossed it, when this one did. */
-async function countFullRun({ loopValue }: Pick<Reach, 'loopValue'>, scope: string, run: FullRun) {
-  let crossed: Crossing | undefined
+/** Counts a full-suite run of `scope`: how many it has had this session, this one included. */
+async function countFullRun({ loopValue }: Pick<Reach, 'loopValue'>, scope: string): Promise<number> {
+  let count = 0
   await updateValue(loopValue, loopState.initial, runs => {
-    const after = afterFullRun(runs[scope] ?? [], run)
-    crossed = after.crossed
-    return { ...runs, [scope]: after.runs }
+    count = (typeof runs[scope] === 'number' ? runs[scope] : 0) + 1
+    return { ...runs, [scope]: count }
   })
-  return crossed
+  return count
 }
 
 /** The checkout the CLI names, read at each ask, so a switch in Bash or outside the session shows at the next (docs/findings.md, *The branch a run is on*). */
@@ -1644,6 +1669,7 @@ function startOver(): void {
   yamlRead = undefined
   agentDescriptions.clear()
   concurrencyGiven.clear()
+  loopLater = undefined
   // The conversation before's failed reads were its own.
   failedReads.clear()
   conversations += 1

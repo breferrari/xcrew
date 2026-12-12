@@ -178,7 +178,7 @@ export function isRepeatedRun(input: Record<string, unknown>): boolean {
 
 /**
  * Whether a test run is the whole suite: it ran every test its tool and scheme name, with no `-only-testing:` selection,
- * once each. What the loop budget counts.
+ * once each. What the loop note counts.
  */
 export function isFullSuiteRun(tool: XcodeTool, input: Record<string, unknown>): boolean {
   return selectedTests(input).length === 0 && runsAllOfScope(tool, input)
