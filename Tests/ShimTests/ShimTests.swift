@@ -63,6 +63,10 @@ import XcrewTestSupport
     }
 
     func shim(_ arguments: String..., environment: [String: String] = [:], input: String? = nil, in folder: URL? = nil) async throws -> (status: Int32, output: String, errors: String) {
+        try await shim(arguments, environment: environment, input: input, in: folder)
+    }
+
+    func shim(_ arguments: [String], environment: [String: String] = [:], input: String? = nil, in folder: URL? = nil) async throws -> (status: Int32, output: String, errors: String) {
         let process = Process()
         process.currentDirectoryURL = folder
         if let input {
