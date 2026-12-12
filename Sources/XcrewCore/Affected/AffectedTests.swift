@@ -8,6 +8,8 @@ public struct AffectedTests: Sendable, Equatable, Codable {
     public var selections: [String]?
     /// Why everything must run, naming the file or project behind it.
     public var runAll: String?
+    /// How many test targets the project declares: the suite the selections are part of; absent when everything must run.
+    public var suite: Int?
     /// The selections that are UI test bundles; absent when none is.
     public var uiSelections: [String]?
     /// The shared schemes that test only targets in `selections`; absent when there are none, or when `whole` is named.
@@ -70,7 +72,7 @@ public struct AffectedTests: Sendable, Equatable, Codable {
         let all = TestSchemes.testing(in: workspace.containers, from: project.root)
         let tests = targets.values.count { $0.isTest }
         let reach = Self.reach(of: all, selections: Set(selections), mostOf: tests)
-        return AffectedTests(selections: selections, runAll: nil, uiSelections: ui.isEmpty ? nil : ui, schemes: reach.schemes.isEmpty ? nil : reach.schemes, whole: reach.whole, nearest: reach.nearest.isEmpty ? nil : reach.nearest)
+        return AffectedTests(selections: selections, runAll: nil, suite: tests, uiSelections: ui.isEmpty ? nil : ui, schemes: reach.schemes.isEmpty ? nil : reach.schemes, whole: reach.whole, nearest: reach.nearest.isEmpty ? nil : reach.nearest)
     }
 
     /// What to name for a selection out of a suite of `tests` test targets: past half of them, the scheme that tests every

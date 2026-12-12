@@ -1,39 +1,26 @@
-import type { FullRun } from '../../types'
-import { AFFECTED_TOOL } from './affected'
-import { stopwatch } from './format'
+import { AFFECTED_TOOL, type Affected } from './affected'
 
 /**
- * The loop budget: a scope's whole suite run again and again in a short while, each run minutes long, where the tests a
- * change can break would do. Past it, the run's result names the `affected` tool, once; a fast suite never gets there,
- * and the run itself always goes ahead.
+ * The loop note: at a scope's second full run in a session, when the tests this branch's changes can break are fewer than
+ * the suite, the run's result names the `affected` tool, once (docs/findings.md, *The second full run*). The run itself
+ * always goes ahead.
  */
 
-/** The last `LOOP_RUNS` full runs of one scope, all within `LOOP_WINDOW_MS`, adding up to `LOOP_TESTING_MS`, cross the budget. */
-export const LOOP_RUNS = 3
-export const LOOP_WINDOW_MS = 30 * 60_000
-export const LOOP_TESTING_MS = 3 * 60_000
+/** An `affected` read started as a full run starts: its answer once it has come, and whether it has. */
+export type AffectedRead = { answer?: unknown; isSettled: boolean }
 
-/** The runs that crossed the budget, with how long they spent testing. */
-export type Crossing = { runs: readonly [FullRun, ...FullRun[]]; testing: number }
-
-/** A scope's full runs once `run` has ended, and the crossing when they reach the budget; after one the count starts again. */
-export function afterFullRun(earlier: readonly FullRun[], run: FullRun): { runs: FullRun[]; crossed?: Crossing } {
-  const recent = [...earlier.filter(each => run.at - each.at <= LOOP_WINDOW_MS), run].slice(-LOOP_RUNS)
-  const [first, ...rest] = recent
-  const testing = recent.reduce((sum, each) => sum + each.ms, 0)
-  if (first === undefined || recent.length < LOOP_RUNS || testing < LOOP_TESTING_MS) return { runs: recent }
-  return { runs: [], crossed: { runs: [first, ...rest], testing } }
+/** How many of the suite's test targets the answer selects, when they're fewer than the suite and more than none. */
+export function narrowing(answer: unknown): { selected: number; suite: number } | undefined {
+  const affected = (answer ?? {}) as Affected
+  const selected = Array.isArray(affected.selections) ? affected.selections.length : 0
+  const suite = typeof affected.suite === 'number' ? affected.suite : 0
+  return selected > 0 && selected < suite ? { selected, suite } : undefined
 }
 
-/** What Claude reads after the run that crossed the budget. Only MobileBuildMCP's tests are selected with `-only-testing:`. */
-export function loopNote(scope: string, crossed: Crossing, selectsWithOnlyTesting: boolean): string {
-  const first = crossed.runs[0]
-  const last = crossed.runs[crossed.runs.length - 1] ?? first
-  const span = Math.round((last.at - first.at) / 60_000)
+/** What Claude reads after a scope's second full run. Only MobileBuildMCP's tests are selected with `-only-testing:`. */
+export function loopNote(scope: string, narrowed: { selected: number; suite: number }, selectsWithOnlyTesting: boolean): string {
   // Only MobileBuildMCP's tests take a selection, through `-only-testing:`; the Xcode MCP's run is the whole suite.
   const tool = `The \`${AFFECTED_TOOL.name}\` tool (search for it)`
-  const said = selectsWithOnlyTesting
-    ? `${tool} can narrow the next one to the test targets this branch's changes can break, with the \`-only-testing:\` arguments that run them.`
-    : `${tool} names the test targets this branch's changes can break.`
-  return `xcrew: that's ${crossed.runs.length} full runs of \`${scope}\` in ${span} min, with ${stopwatch(crossed.testing)} of testing. ${said}`
+  const said = selectsWithOnlyTesting ? `${tool} can narrow the next one to them, with the \`-only-testing:\` arguments that run them.` : `${tool} names them.`
+  return `xcrew: that's the second full run of \`${scope}\` this session, and this branch's changes can break ${narrowed.selected} of the suite's ${narrowed.suite} test targets. ${said}`
 }

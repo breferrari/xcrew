@@ -167,7 +167,7 @@ import XcrewTestSupport
     @Test func affectedsAnswerIsTheShapeTheModReads() throws {
         let type = try #require(try text("hooks/mod/affected.ts").firstMatch(of: /export type Affected = \{(.+)\}\n/)).output.1
         let scheme = TestSchemes.Scheme(name: "Feature", container: "Feature.xcodeproj", targets: ["FeatureTests"])
-        let answer = AffectedCommand.Answer(base: "origin/main", changed: ["a"], selections: ["FeatureTests"], runAll: "r", schemes: [scheme], uiSelections: ["AppUITests"])
+        let answer = AffectedCommand.Answer(base: "origin/main", changed: ["a"], selections: ["FeatureTests"], runAll: "r", suite: 2, schemes: [scheme], uiSelections: ["AppUITests"])
         let keys = { (value: any Encodable) throws -> [String] in
             try (JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? [String: Any] ?? [:]).keys.sorted()
         }
@@ -608,7 +608,7 @@ import XcrewTestSupport
         #expect(!routing.contains("-retry-tests-on-failure") && !routing.contains("-run-tests-until-failure"))
     }
 
-    /// The loop budget's note names the affected tool as the routing rules do, and both name the `-only-testing:`
+    /// The second full run's note names the affected tool as the routing rules do, and both name the `-only-testing:`
     /// arguments it gives.
     @Test func theLoopNoteAndTheRoutingRulesAgreeOnTheAffectedTool() throws {
         let routing = try text("context/routing.md"), loop = try text("hooks/mod/loop.ts"), affected = try text("hooks/mod/affected.ts")
@@ -1183,7 +1183,7 @@ import XcrewTestSupport
         "ledger": "red-to-green ledger of tests",
         "run": "the run in progress",
         "elsewhere": "the runs going in the project's other worktrees",
-        "loop": "the recent whole-suite runs the loop budget counts",
+        "loop": "how many whole-suite runs each scope has had",
         "failures": "the last failing run's failures",
         "problems": "the doctor's latest problems",
         "build": "which build of the CLI to run",

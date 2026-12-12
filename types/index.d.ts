@@ -58,11 +58,8 @@ export type CliBuild = { path: string | null; failed?: string }
  * app and the command that generates it, and whether a build was refused for them. */
 export type StaleProject = { marks: { app: string; generate: string; files?: Record<string, string | null>; stamp?: string; wasRefused?: true }[]; refused: boolean }
 
-/** A full-suite run this session: when it ended, and how long it took. */
-export type FullRun = { at: number; ms: number }
-
-/** Each scope's recent full-suite runs this session, for the loop budget. */
-export type FullRuns = Record<string, FullRun[]>
+/** How many full-suite runs each scope has had this session, for the loop note. */
+export type FullRuns = Record<string, number>
 
 /** What `xcrew setup --choices` gives: the containers, the shared schemes with what each does, the installed simulators, the
  * starting picks, and the config there is. */

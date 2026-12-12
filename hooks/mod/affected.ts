@@ -22,7 +22,7 @@ export const AFFECTED_TOOL = {
 export const AFFECTED_TOOL_NAME = 'mcp__xcrew__affected'
 
 /** What `xcrew affected` answers. */
-export type Affected = { base?: string; changed?: string[]; selections?: string[] | null; runAll?: string | null; uiSelections?: string[]; schemes?: { name: string; container: string; targets: string[] }[]; whole?: Reach; nearest?: Reach[] }
+export type Affected = { base?: string; changed?: string[]; selections?: string[] | null; runAll?: string | null; suite?: number; uiSelections?: string[]; schemes?: { name: string; container: string; targets: string[] }[]; whole?: Reach; nearest?: Reach[] }
 
 /** A scheme that tests selected targets, as the CLI chose it: those it tests, and the others it tests besides. */
 export type Reach = { name: string; container: string; tests: string[]; others: string[] }

@@ -81,7 +81,7 @@ How long a line stays depends on whether it asks for action. A run shows while i
 
 **tidy**: after each MobileBuildMCP test run ends, `xcrew tidy`, not awaited and one at a time, deletes this checkout's finished test-run bundles but the newest once setup recorded `--finished-test-bundles drop` in the repository's common git folder, and otherwise deletes nothing (docs/findings.md, *Disk space*).
 
-**loop** counts each scope's full-suite runs in `$.state`, as timing ends them. When enough of them, long enough, fall in a short while, it adds a line to the run's result sending Claude to the affected tests, then starts counting again.
+**loop** counts each scope's full-suite runs in `$.state`, as timing ends them. As a scope's second starts, the mod asks `xcrew affected`; when the answer selects fewer test targets than the suite, the run's result, or the next one when the answer comes later, gets a line sending Claude to them, once a session.
 
 Every tool name is matched under both registrations: `mcp__plugin_xcrew_<server>__<tool>` from this plugin, and `mcp__<server>__<tool>` when the person registered the server themselves, which Claude Code then prefers.
 
