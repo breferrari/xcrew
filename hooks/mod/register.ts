@@ -767,7 +767,7 @@ export const register: Register = on => {
       return { text: USAGE }
     }
     return belowName(await answer())
-  }).catch(async ($, e, next) => ({ text: `/xcrew ${(e.args ?? '').trim()} couldn't answer: ${next.error?.message ?? 'it failed'}` }))
+  }).catch(async ($, e, next) => belowName({ text: `/xcrew ${(e.args ?? '').trim()} couldn't answer: ${next.error?.message ?? 'it failed'}` }))
   on('ui.render', { component: 'Pane', requestId: FAILURES_PANE }, async ($, e) => {
     const reach = {
       failuresValue: { get: () => $.state.get(FAILURES), set: (value, options) => $.state.set(FAILURES, value, options) },

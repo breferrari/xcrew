@@ -207,6 +207,14 @@ test('/xcrew space starts on the line below the name, in the columns of its othe
   expect(ran.text).toBe('\nSizes are decimal, as Finder counts them.\n\nMobileBuildMCP\n  this project takes 13 B')
 })
 
+test('/xcrew keeps a one-line answer after the name, a line break at its end included', async ($, on) => {
+  mock.store(on)
+  engine(on, { doctor: JSON.stringify({ text: 'ok    mobilebuildmcp/version  2.7.1\n', problems: [] }) })
+  await start($)
+  const ran = await runCommand($, 'xcrew', 'doctor')
+  expect(ran.text).toBe('ok    mobilebuildmcp/version  2.7.1\n')
+})
+
 test('/xcrew xcode shows which Xcode is which, from the CLI', async ($, on) => {
   mock.store(on)
   const seen = engine(on, { xcode: 'selected  Xcode 27.2, at /Applications/Xcode.app\n' })
