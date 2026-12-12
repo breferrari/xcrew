@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
-import { BUILT_BINARY, callTool, runCommand, stubCli } from './testing'
+import { BUILT_BINARY, callTool, runCommand, stubCli, submitPrompt } from './testing'
 
 /** A session in a terminal, its CLI stubbed with `spawn` for the session start's background build. */
 function session(on: On, spawn: { held?: Promise<void>; fails?: boolean; printsNothing?: boolean } = {}) {
@@ -37,16 +37,37 @@ test("a session start starts the shim's build without waiting for it", async ($,
 })
 
 /**
- * The background build is dispatched first of the session start's calls on the shim, ahead of the doctor's read and
- * the rest, so it's the likeliest to take the shim's lock.
+ * The session start's calls on the shim, the background build's, the doctor's read and the rest, share one ask: the
+ * background build's, dispatched first.
  */
-test("the background build is dispatched first of the session start's calls on the shim", async ($, on) => {
+test("the session start's calls on the shim share the background build's one ask", async ($, on) => {
   const { clock, cli } = session(on)
   await start($)
   await clock.settle()
   const shim = cli.filter(call => call.args[0] === '--binary-path')
-  expect(shim[0]).toEqual({ args: ['--binary-path'], spawned: true })
-  expect(shim.length).toBeGreaterThan(1)
+  expect(shim).toEqual([{ args: ['--binary-path'], spawned: true }])
+})
+
+/**
+ * A prompt forgets the shim's answer, so an ask still going when you send one isn't shared with the calls after it:
+ * the build it names may be gone by then.
+ */
+test("an ask still going when you send a prompt isn't shared with the calls after it", async ($, on) => {
+  let release: () => void = () => {}
+  const held = new Promise<void>(resolve => { release = resolve })
+  const { clock, cli } = session(on, { held })
+  on('prompt.submit', (_, e) => ({ text: e.text, origin: e.origin }))
+  await start($)
+  await submitPrompt($, 'go on')
+  const asked = () => cli.filter(call => call.args[0] === '--binary-path').length
+  const before = asked()
+  const called = callTool($, 'mcp__MobileBuildMCP__build_sim', {})
+  await clock.settle()
+  release()
+  await called
+  await clock.settle()
+  expect(before).toBe(1)
+  expect(asked()).toBe(2)
 })
 
 /** With no build and a background build that can't start, a call runs through the shim, which builds. */

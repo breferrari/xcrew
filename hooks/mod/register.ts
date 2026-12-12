@@ -1172,11 +1172,23 @@ async function build({ spawn, root, buildValue }: Pick<RunReach, 'spawn' | 'root
 /** Your prompts so far, which each forget the shim's answer: one asked for before a prompt and given after it isn't kept. */
 let buildAsksForgotten = 0
 
+/** The ask in flight and the prompts there had been when it began: a caller since then shares it rather than asking again. */
+let buildAsking: { asked: number; answer: Promise<string | FailedBuild | undefined> } | undefined
+
 /**
  * Asks the shim for the build, building it when there's none, and remembers its answer unless your prompt came while it
- * was asked. A shim that ends well naming none leaves the command to the shim.
+ * was asked. A shim that ends well naming none leaves the command to the shim. Callers while it's asked, as the session
+ * start's three, share the one ask, unless your prompt came since it began.
  */
-async function askForBuild({ spawn, root, buildValue }: Pick<RunReach, 'spawn' | 'root' | 'buildValue'>): Promise<string | FailedBuild | undefined> {
+function askForBuild(reach: Pick<RunReach, 'spawn' | 'root' | 'buildValue'>): Promise<string | FailedBuild | undefined> {
+  if (buildAsking?.asked === buildAsksForgotten) return buildAsking.answer
+  const asking = { asked: buildAsksForgotten, answer: askShimForBuild(reach) }
+  buildAsking = asking
+  void asking.answer.finally(() => { if (buildAsking === asking) buildAsking = undefined }).catch(() => {})
+  return asking.answer
+}
+
+async function askShimForBuild({ spawn, root, buildValue }: Pick<RunReach, 'spawn' | 'root' | 'buildValue'>): Promise<string | FailedBuild | undefined> {
   const asked = buildAsksForgotten
   const ran = await start({ spawn, root }, shimPath(root), ['--binary-path'])
   const named = namedBuild(ran.stdout)

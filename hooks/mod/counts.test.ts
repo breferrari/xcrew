@@ -67,8 +67,7 @@ async function started($: Engine, clock: { settle: () => Promise<void> }) {
 test('a session start asks the shim for its build, the Xcode it runs and the doctor, and the server nothing', async ($, on) => {
   const { clock, cli, server } = flow(on)
   await started($, clock)
-  // Three asks of the shim race at the start: the background build's, the doctor's and the Xcode's.
-  expect(tally(cli)).toEqual({ '--binary-path': 3, 'project --xcode': 1, 'doctor --problems --json': 1 })
+  expect(tally(cli)).toEqual({ '--binary-path': 1, 'project --xcode': 1, 'doctor --problems --json': 1 })
   expect(server).toEqual([])
 })
 
