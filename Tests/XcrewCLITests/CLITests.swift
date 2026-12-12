@@ -703,6 +703,25 @@ import XcrewTestSupport
         #expect(Self.reply(run)?["additionalContext"]?.contains("Simulators booted now: iPhone 17 (iOS 27.2, A1).") == true)
     }
 
+    /// The card the mod saves after a project's runs reaches the next session: `card --save` takes it as the mod sends
+    /// it (`hooks/mod/card.ts`), and the session-start hook's briefing ends with it, for this folder and branch, with
+    /// its age.
+    @Test func theCardSavedAfterTheRunsEndsTheNextSessionsBriefing() async throws {
+        let plugin = Project.temporary()
+        plugin.write("## Routing\n", to: "context/routing.md")
+        let app = Project.temporary(containing: ["App.xcworkspace"])
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let runner = FakeRunner(responses: ["git -C \(app.root.path) symbolic-ref --short -q HEAD": .init(status: 0, stdout: "feat/card\n")])
+        let context = CheckContext.fake(runner, project: app, environment: ["CLAUDE_PLUGIN_ROOT": plugin.root.path], now: now, reading: [plugin.root])
+        let ranAt = Int(now.timeIntervalSince1970 - 5 * 60) * 1000
+        let card = #"{"version":1,"folder":"\#(app.canonicalRoot)","branch":"feat/card","updated":\#(ranAt),"oldest":\#(ranAt),"text":"Xcrew's notes on this project, from earlier runs:\n- Still red on feat/card: GreetingTests/testHello (test_sim · App)"}"#
+        let saved = await Run("card", "--save", context: context, stdin: card)
+        #expect(saved.status == 0, "\(saved.output)")
+        let run = await Run("hook", "session-start", context: context, stdin: #"{"hook_event_name":"SessionStart","source":"startup","cwd":"\#(app.root.path)"}"#)
+        let briefing = try #require(Self.reply(run)?["additionalContext"])
+        #expect(briefing.hasSuffix("\n\nXcrew's notes on this project, from earlier runs, as of the run 5 min ago:\n- Still red on feat/card: GreetingTests/testHello (test_sim · App)"), "\(briefing)")
+    }
+
     @Test func unknownHookIsAUsageError() async {
         #expect(await Run("hook", "nope").status == 64)
         #expect(await Run("hook", "repair-macros").status == 64)
