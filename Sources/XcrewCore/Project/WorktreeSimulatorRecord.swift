@@ -8,6 +8,8 @@ public struct WorktreeSimulatorRecord: Sendable, Equatable {
         public let udid: String
         /// The worktree's top folder, canonical (`ProjectLayout.canonical`), as `git worktree list` names it.
         public let worktree: String
+        /// Setup made it, from the version that began marking what it made: prune deletes only these.
+        public var made = false
     }
 
     public var entries: [Entry] = []
@@ -20,12 +22,18 @@ public struct WorktreeSimulatorRecord: Sendable, Equatable {
         await GitCommonFolder.file(path, for: folder, using: runner)
     }
 
-    /// The record in `file`: one `udid<TAB>path` per line; none when it isn't there or can't be read.
+    /// What marks a simulator setup made, on a line of its own, `made <udid>`: with no tab, a line 0.21.0 and earlier
+    /// skip, and drop when they write the record, which leaves the simulator unmarked and so never deleted.
+    static let mark = "made "
+
+    /// The record in `file`: one `udid<TAB>path` per line, then a mark line for each simulator setup made; none when it
+    /// isn't there or can't be read.
     public static func read(_ file: URL) -> WorktreeSimulatorRecord {
-        let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
-        return WorktreeSimulatorRecord(entries: text.split(separator: "\n").compactMap { line in
+        let lines = ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n")
+        let made = Set(lines.filter { !$0.contains("\t") && $0.hasPrefix(mark) }.map { String($0.dropFirst(mark.count)) })
+        return WorktreeSimulatorRecord(entries: lines.compactMap { line in
             let fields = line.split(separator: "\t", maxSplits: 1)
-            return fields.count == 2 ? Entry(udid: String(fields[0]), worktree: String(fields[1])) : nil
+            return fields.count == 2 ? Entry(udid: String(fields[0]), worktree: String(fields[1]), made: made.contains(String(fields[0]))) : nil
         })
     }
 
@@ -35,9 +43,11 @@ public struct WorktreeSimulatorRecord: Sendable, Equatable {
         return Set(entries.filter { $0.worktree == path }.map(\.udid))
     }
 
-    /// This record with `udid` made for `worktree`, in place of what it said of that id.
-    public func adding(_ udid: String, for worktree: URL) -> WorktreeSimulatorRecord {
-        WorktreeSimulatorRecord(entries: entries.filter { $0.udid != udid } + [Entry(udid: udid, worktree: ProjectLayout.canonical(worktree))])
+    /// This record with `udid` for `worktree`, in place of what it said of that id; marked when setup `made` it, or when
+    /// it was marked already.
+    public func adding(_ udid: String, for worktree: URL, made: Bool = false) -> WorktreeSimulatorRecord {
+        let marked = made || entries.contains { $0.udid == udid && $0.made }
+        return WorktreeSimulatorRecord(entries: entries.filter { $0.udid != udid } + [Entry(udid: udid, worktree: ProjectLayout.canonical(worktree), made: marked)])
     }
 
     /// This record without the simulators `udids`.
@@ -48,6 +58,7 @@ public struct WorktreeSimulatorRecord: Sendable, Equatable {
     /// Writes the record whole or not at all.
     public func write(to file: URL) throws {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data(entries.map { "\($0.udid)\t\($0.worktree)\n" }.joined().utf8).write(to: file, options: .atomic)
+        let lines = entries.map { "\($0.udid)\t\($0.worktree)\n" } + entries.filter(\.made).map { "\(Self.mark)\($0.udid)\n" }
+        try Data(lines.joined().utf8).write(to: file, options: .atomic)
     }
 }

@@ -400,7 +400,7 @@ import XcrewTestSupport
         let (main, worktree, context, _) = Self.withSimulator()
         _ = await Run("setup", "--worktree", context: context)
         let record = WorktreeSimulatorRecord.read(main.root.appending(path: ".git/xcrew/worktree-simulators"))
-        #expect(record.entries == [.init(udid: "NEW-UDID", worktree: ProjectLayout.canonical(worktree.root))])
+        #expect(record.entries == [.init(udid: "NEW-UDID", worktree: ProjectLayout.canonical(worktree.root), made: true)])
     }
 
     /// A recorded simulator is the worktree's, whatever its name now says, so none is made beside it.
@@ -412,6 +412,7 @@ import XcrewTestSupport
         let run = await Run("setup", "--worktree", context: .fake(runner, project: worktree))
         #expect(run.output.contains("xcrew: this worktree uses simulator `renamed` (iPhone 18 Pro, iOS 27.2), made for it earlier"), "\(run.output)")
         #expect(Self.config(worktree)?.contains("    simulatorId: 'REC-UDID'\n") == true)
+        #expect(WorktreeSimulatorRecord.read(main.root.appending(path: ".git/xcrew/worktree-simulators")).entries.map(\.made) == [false])
     }
 
     /// Two clones of one folder name give their worktrees of one folder name the same simulator name, so a simulator is

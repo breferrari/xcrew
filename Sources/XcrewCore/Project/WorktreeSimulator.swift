@@ -95,7 +95,7 @@ public enum WorktreeSimulator {
         let unrecorded = Set(made.values).subtracting(recorded).sorted()
         if let file, !unrecorded.isEmpty {
             var record = WorktreeSimulatorRecord.read(file)
-            for udid in unrecorded { record = record.adding(udid, for: worktree) }
+            for udid in unrecorded { record = record.adding(udid, for: worktree, made: true) }
             do {
                 try record.write(to: file)
             } catch {

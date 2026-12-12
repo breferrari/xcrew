@@ -48,9 +48,11 @@ struct WorktreePruneTests {
 
     var recordFile: URL { project.root.appending(path: ".git/xcrew/worktree-simulators") }
 
-    func record(_ lines: [(String, String)]) throws {
+    /// The record of `lines`, each simulator marked as setup made it unless it's in `unmarked`.
+    func record(_ lines: [(String, String)], unmarked: Set<String> = []) throws {
         try FileManager.default.createDirectory(at: recordFile.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try lines.map { "\($0.0)\t\($0.1)\n" }.joined().write(to: recordFile, atomically: true, encoding: .utf8)
+        let marks = lines.map(\.0).filter { !unmarked.contains($0) }.map { "made \($0)\n" }
+        try (lines.map { "\($0.0)\t\($0.1)\n" } + marks).joined().write(to: recordFile, atomically: true, encoding: .utf8)
     }
 
     /// The Mac: this repository with a live worktree and one gone, the gone one's simulator booted, both worktrees'
@@ -343,5 +345,19 @@ struct WorktreePruneTests {
         let runner = runner(workspaces: [goneKey], extra: ["ps -axo pid=,ppid=,etime=,command=": .init(status: 1)])
         let plan = try await WorktreePrune.plan(project: project, machine: machine(runner))
         #expect(await WorktreePrune.apply(plan, machine: machine(runner)).failed)
+    }
+
+    /// A simulator recorded without setup's mark may be one two clones came to share under the earlier lookup by name:
+    /// prune deletes nothing and drops nothing for it, and names the command that deletes it.
+    @Test(arguments: ["U1", "U9"])
+    func aSimulatorRecordedWithoutTheMarkIsOnlyNamed(udid: String) async throws {
+        try record([(udid, gone)], unmarked: [udid])
+        let runner = runner(workspaces: [])
+        let plan = try await WorktreePrune.plan(project: project, machine: machine(runner))
+        #expect(WorktreePrune.text(plan).contains("`xcrun simctl delete \(udid)`"))
+        let outcome = await WorktreePrune.apply(plan, machine: machine(runner))
+        #expect(!runner.asked.contains { $0.contains(udid) && !$0.contains("list") })
+        #expect(WorktreeSimulatorRecord.read(recordFile).entries.map(\.udid) == [udid])
+        #expect(!outcome.failed)
     }
 }
