@@ -2,11 +2,11 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import type { Phase, Report } from './cli'
-import { callTool, mapStore, stubCli } from './testing'
+import { BACKGROUND_TASK, backgroundHandle, callTool, mapStore, notificationText, stubCli } from './testing'
 
 const BUILD = 'mcp__MobileBuildMCP__build_sim'
 const TEST = 'mcp__MobileBuildMCP__test_sim'
-const TASK = 'k4q5tm9v2'
+const TASK = BACKGROUND_TASK
 const LOG = '/workspaces/App/logs/test_sim.log'
 /**
  * How long a call takes before it answers with the handle, and how long after that its notification comes. Short: the
@@ -15,15 +15,10 @@ const LOG = '/workspaces/App/logs/test_sim.log'
 const CALL_MS = 5_000
 const NOTIFIED_AFTER_MS = 1_000
 
-/** What a call Claude Code moved to the background answers with (Claude Code 2.1.314, docs/findings.md). */
-const HANDLE = `MCP tool "plugin:xcrew:MobileBuildMCP/test_sim" is still running after 120s. It was moved to the background as task ${TASK} and keeps running; you'll receive a notification with the result when it completes.`
+const HANDLE = backgroundHandle()
 /** How the CLI reads that handle: no outcome, and the task it names. */
 const UNREAD: Partial<Report> = { ok: true, isUnread: true, backgroundTask: TASK, notes: ['xcrew: a note for Claude'] }
 
-/** The task's notification as Claude Code 2.1.314 words one, around `result`. */
-function notificationText(result: string, task = TASK) {
-  return `<task-notification>\n<task-id>${task}</task-id>\n<status>completed</status>\n<summary>MCP task ${task} (plugin:xcrew:MobileBuildMCP/test_sim) completed.</summary>\n<result>\n${result}\n</result>\n</task-notification>`
-}
 
 /**
  * A session in VS Code, where an outcome comes as a toast, whose build or test answers after 0:05 with the handle. The
