@@ -22,11 +22,19 @@ extension ProcessList {
 
     /// Each process's working folder, from one `lsof` for all of them: a `p` line names the process, its `n` line the folder.
     static func folders(of processes: [Process], using runner: any CommandRunning) async -> [Int32: String] {
+        await readFolders(of: processes, using: runner) ?? [:]
+    }
+
+    /// `folders`, or none when `lsof` failed and said nothing: it exits 1 when one of the processes is gone, and still
+    /// names the others.
+    static func readFolders(of processes: [Process], using runner: any CommandRunning) async -> [Int32: String]? {
         guard !processes.isEmpty else { return [:] }
         let ids = processes.map { String($0.id) }.joined(separator: ",")
+        let listed = await runner.run("lsof", "-a", "-p", ids, "-d", "cwd", "-Fn")
+        guard listed.succeeded || !listed.stdout.isEmpty else { return nil }
         var folders: [Int32: String] = [:]
         var current: Int32?
-        for line in await runner.run("lsof", "-a", "-p", ids, "-d", "cwd", "-Fn").stdout.split(whereSeparator: \.isNewline) {
+        for line in listed.stdout.split(whereSeparator: \.isNewline) {
             if line.hasPrefix("p") { current = Int32(line.dropFirst()) }
             if line.hasPrefix("n"), let id = current { folders[id] = ProjectLayout.canonical(URL(fileURLWithPath: String(line.dropFirst()))) }
         }
