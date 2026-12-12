@@ -47,6 +47,8 @@ public enum WorktreePrune {
 
         /// Why every workspace is skipped when `ps` fails, which leaves the cleanup unfinished.
         static let unreadProcesses = "the running processes couldn't be read"
+        /// Why a workspace a build writes into is skipped.
+        static let building = "a build is writing into it"
     }
 
     /// A gone checkout and what xcrew made for it.
@@ -72,8 +74,9 @@ public enum WorktreePrune {
         public let failed: Bool
     }
 
-    /// The plan for the repository `project` is in.
-    public static func plan(project: Project, machine: Machine) async throws(Refusal) -> Plan {
+    /// The plan for the repository `project` is in; or, `removing` the linked worktree whose top that is, the plan for it
+    /// alone, as if gone already: it isn't live, and its own config naming its simulator keeps nothing.
+    public static func plan(project: Project, machine: Machine, removing: String? = nil) async throws(Refusal) -> Plan {
         let runner = machine.runner
         guard let recordFile = await WorktreeSimulatorRecord.file(for: project.root, using: runner) else { throw .notInGit }
         async let listed = runner.run("git", "-C", project.root.path, "worktree", "list", "--porcelain")
@@ -84,7 +87,8 @@ public enum WorktreePrune {
         guard git.succeeded else { throw .gitFailed(reason(git)) }
         let checkouts = Worktree.checkouts(listed: git.stdout)
         let main = checkouts.first.flatMap { $0.isBare ? nil : ProjectLayout.canonicalPath($0.top) }
-        let live = checkouts.filter { !$0.isBare && !$0.isPrunable }.map { ProjectLayout.canonicalPath($0.top) }
+        let live = checkouts.filter { !$0.isBare && !$0.isPrunable }.map { ProjectLayout.canonicalPath($0.top) }.filter { $0 != removing }
+        let isRemoved = { (path: String) in removing.map { path == $0 || path.hasPrefix($0 + "/") } ?? false }
         let record = WorktreeSimulatorRecord.read(recordFile)
         let tops = Set(record.entries.map(\.worktree) + checkouts.filter(\.isPrunable).map { ProjectLayout.canonicalPath($0.top) })
 
@@ -123,7 +127,8 @@ public enum WorktreePrune {
             found[checkout, default: Checkout(root: checkout)].stamp = file
         }
         if let report = await report {
-            let gone = ProjectWorkspaces.grouped(report, origins: await ProjectWorkspaces.origins(of: report, live: await liveWorkspaces, machine: machine)).gone
+            let grouped = ProjectWorkspaces.grouped(report, origins: await ProjectWorkspaces.origins(of: report, live: await liveWorkspaces, machine: machine))
+            let gone = grouped.gone + grouped.live.filter { isRemoved(ProjectLayout.canonicalPath($0.checkout.root)) }.map { ($0.workspace, ProjectLayout.canonicalPath($0.checkout.root)) }
             var processes: ProcessList?
             if !gone.isEmpty {
                 async let commands = runner.run("ps", "-axo", "pid=,ppid=,etime=,command=")
@@ -133,7 +138,7 @@ public enum WorktreePrune {
             }
             for (workspace, root) in gone {
                 let skipped: String? = if let processes {
-                    Space.isBuilding(into: workspace, processes: processes, home: machine.home) ? "a build is writing into it" : nil
+                    Space.isBuilding(into: workspace, processes: processes, home: machine.home) ? Workspace.building : nil
                 } else {
                     Workspace.unreadProcesses
                 }
@@ -141,7 +146,8 @@ public enum WorktreePrune {
             }
         }
         let gone = found.values.filter { checkout in
-            removedFolder(of: checkout.root, tops: tops, main: main, files: machine.files).map { removed in
+            if removing != nil { return isRemoved(checkout.root) }
+            return removedFolder(of: checkout.root, tops: tops, main: main, files: machine.files).map { removed in
                 !live.contains(removed) && machine.files.isMissing(URL(fileURLWithPath: checkout.root))
                     && !GoneFolders.gone([removed], mounted: removed.hasPrefix("/Volumes/") ? machine.files.mountedVolumes() : [], files: machine.files).isEmpty
             } ?? false

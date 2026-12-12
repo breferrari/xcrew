@@ -1,0 +1,114 @@
+import Foundation
+import Testing
+@testable import XcrewCore
+import XcrewTestSupport
+
+/// `xcrew worktree remove`: xcrew's two refusals, then `git worktree remove` with git's own refusals unchanged, then
+/// prune's removal for that one worktree, planned before git removes it. The Mac is prune's tests', removing the live
+/// worktree.
+struct WorktreeRemoveTests {
+    let mac = WorktreePruneTests()
+    var live: String { mac.live }
+    var git: String { "git -C \(mac.project.root.path)" }
+    var unpushed: String { "\(git) rev-list --count refs/heads/linked --not --exclude=refs/heads/linked --branches --remotes" }
+    var purgeLive: String { "mobilebuildmcp purge --delete --scope workspace --workspace-key \(mac.liveKey) --classes all,derivedData --confirm delete-mobilebuildmcp-storage --json" }
+
+    /// The Mac with the live worktree's simulator U2 recorded and marked, its card and workspace, `running` as its
+    /// processes, and `extra` besides.
+    func runner(running: [String] = [], extra: [String: CommandResult] = [:]) throws -> RecordingRunner {
+        try mac.record([("U2", live)])
+        try mac.workspace(mac.liveKey, root: live)
+        _ = try mac.card(live, named: "live")
+        return mac.runner(running: running, workspaces: [mac.liveKey], extra: [
+            unpushed: .init(status: 0, stdout: "2\n"),
+            "\(git) worktree remove \(live)": .init(status: 0),
+            "\(git) worktree remove --force \(live)": .init(status: 0),
+            "xcrun simctl delete U2": .init(status: 0),
+            purgeLive: .init(status: 0, stdout: "{}"),
+        ].merging(extra) { $1 })
+    }
+
+    @Test func itRefusesTheCheckoutItRunsIn() async throws {
+        let runner = try runner()
+        await #expect(throws: WorktreeRemove.Refusal.runsHere) {
+            try await WorktreeRemove.plan(path: mac.root, force: false, confirming: false, project: mac.project, machine: mac.machine(runner))
+        }
+        #expect(runner.asked.isEmpty)
+    }
+
+    @Test func itRefusesWhileABuildRunsThere() async throws {
+        let runner = try runner(running: ["/usr/bin/xcodebuild test -workspace \(live)/App.xcworkspace -scheme App"])
+        await #expect(throws: WorktreeRemove.Refusal.building(live)) {
+            try await WorktreeRemove.plan(path: live, force: false, confirming: true, project: mac.project, machine: mac.machine(runner))
+        }
+        #expect(!runner.asked.contains { $0.contains("worktree remove") })
+    }
+
+    /// Without `--confirm`, a path git doesn't list as a linked worktree is said, from git's own list.
+    @Test func theDryRunSaysAPathGitDoesntListAsALinkedWorktree() async throws {
+        let runner = try runner()
+        let path = mac.root + "/elsewhere"
+        await #expect(throws: WorktreeRemove.Refusal.notListed(path)) {
+            try await WorktreeRemove.plan(path: path, force: false, confirming: false, project: mac.project, machine: mac.machine(runner))
+        }
+    }
+
+    @Test func theDryRunNamesWhatWouldGoAndRemovesNothing() async throws {
+        let runner = try runner()
+        let plan = try await WorktreeRemove.plan(path: live, force: false, confirming: false, project: mac.project, machine: mac.machine(runner))
+        let text = WorktreeRemove.text(plan)
+        #expect(text.contains("git worktree remove \(live)"))
+        #expect(text.contains("Its branch linked has 2 commits no other branch or remote has; removing the worktree keeps the branch"))
+        #expect(text.contains("(U2): deleted"))
+        #expect(text.contains(mac.liveKey))
+        #expect(text.contains("its project card"))
+        #expect(!runner.asked.contains { $0.contains("worktree remove") || $0.contains("simctl delete") || $0.contains("purge --delete") })
+    }
+
+    /// With `--confirm`: git removes the worktree, then prune's removal runs for it, its own config naming its simulator
+    /// no reason to keep it.
+    @Test func confirmedGitRemovesItThenWhatXcrewMadeGoes() async throws {
+        let runner = try runner()
+        let config = URL(fileURLWithPath: live + "/.mobilebuildmcp/config.yaml")
+        try FileManager.default.createDirectory(at: config.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "profiles:\n  App:\n    simulatorId: U2\n".write(to: config, atomically: true, encoding: .utf8)
+        let plan = try await WorktreeRemove.plan(path: live, force: false, confirming: true, project: mac.project, machine: mac.machine(runner))
+        let outcome = await WorktreeRemove.apply(plan, project: mac.project, machine: mac.machine(runner))
+        #expect(outcome.status == 0)
+        let asked = runner.asked
+        let removed = try #require(asked.firstIndex(of: "\(git) worktree remove \(live)"))
+        #expect(asked.firstIndex(of: "xcrun simctl delete U2").map { $0 > removed } == true)
+        #expect(asked.contains(purgeLive))
+        #expect(WorktreeSimulatorRecord.read(mac.recordFile).entries.isEmpty)
+    }
+
+    @Test func forceGoesToGit() async throws {
+        let runner = try runner()
+        let plan = try await WorktreeRemove.plan(path: live, force: true, confirming: true, project: mac.project, machine: mac.machine(runner))
+        _ = await WorktreeRemove.apply(plan, project: mac.project, machine: mac.machine(runner))
+        #expect(runner.asked.contains("\(git) worktree remove --force \(live)"))
+    }
+
+    /// Git's refusal is said as git says it, with git's status, and nothing else is touched.
+    @Test func gitsRefusalIsGitsAndNothingElseGoes() async throws {
+        let refusal = "fatal: '\(live)' contains modified or untracked files, use --force to delete it\n"
+        let runner = try runner(extra: ["\(git) worktree remove \(live)": .init(status: 128, stderr: refusal)])
+        let plan = try await WorktreeRemove.plan(path: live, force: false, confirming: true, project: mac.project, machine: mac.machine(runner))
+        let outcome = await WorktreeRemove.apply(plan, project: mac.project, machine: mac.machine(runner))
+        #expect(outcome.status == 128)
+        #expect(outcome.text == refusal.trimmingCharacters(in: .newlines))
+        #expect(!runner.asked.contains { $0.contains("simctl delete") || $0.contains("purge --delete") })
+        #expect(WorktreeSimulatorRecord.read(mac.recordFile).entries.map(\.udid) == ["U2"])
+    }
+
+    /// A simulator recorded without setup's mark is named and kept under `remove` too.
+    @Test func anUnmarkedSimulatorIsNamedAndKept() async throws {
+        let runner = try runner()
+        try mac.record([("U2", live)], unmarked: ["U2"])
+        let plan = try await WorktreeRemove.plan(path: live, force: false, confirming: true, project: mac.project, machine: mac.machine(runner))
+        let outcome = await WorktreeRemove.apply(plan, project: mac.project, machine: mac.machine(runner))
+        #expect(outcome.text.contains("`xcrun simctl delete U2`"))
+        #expect(!runner.asked.contains("xcrun simctl delete U2"))
+        #expect(WorktreeSimulatorRecord.read(mac.recordFile).entries.map(\.udid) == ["U2"])
+    }
+}

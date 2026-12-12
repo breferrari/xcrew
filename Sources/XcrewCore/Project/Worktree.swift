@@ -50,12 +50,13 @@ public enum Worktree {
     }
 
     /// Each checkout `git worktree list --porcelain` names, the main one first: its top folder, whether it's a bare
-    /// repository's, and whether git calls it prunable, its folder gone.
-    static func checkouts(listed: String) -> [(top: String, isBare: Bool, isPrunable: Bool)] {
+    /// repository's, whether git calls it prunable, its folder gone, and its branch, none when detached.
+    static func checkouts(listed: String) -> [(top: String, isBare: Bool, isPrunable: Bool, branch: String?)] {
         listed.components(separatedBy: "\n\n").compactMap { block in
             let lines = block.split(separator: "\n")
             guard let top = lines.first(where: { $0.hasPrefix("worktree ") })?.dropFirst("worktree ".count) else { return nil }
-            return (String(top), lines.contains("bare"), lines.contains { $0.hasPrefix("prunable") })
+            let branch = lines.first { $0.hasPrefix("branch refs/heads/") }.map { String($0.dropFirst("branch refs/heads/".count)) }
+            return (String(top), lines.contains("bare"), lines.contains { $0.hasPrefix("prunable") }, branch)
         }
     }
 
