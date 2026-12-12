@@ -1403,7 +1403,7 @@ import XcrewTestSupport
         let folders = ["there", "gone", "missing/App", "locked/App"].map { base.appending(path: $0).path } + [unmounted, unmounted + "/App", "relative/App"] + mounted
         let script = functions.joined() + #"for folder in "$@"; do is_gone "$folder" && printf '%s\n' "$folder"; done; exit 0"#
         let launcher = await SystemCommandRunner().run(["/bin/sh", "-c", script, "sh"] + folders, stdin: nil)
-        let cli = GoneCommand.gone(folders, mounted: volumes, files: files)
+        let cli = GoneFolders.gone(folders, mounted: volumes, files: files)
         #expect(launcher.stdout.split(separator: "\n").map(String.init) == cli)
         #expect(cli.contains(base.appending(path: "gone").path))
     }

@@ -16,24 +16,9 @@ struct GoneCommand: Command {
         let gone: [String]
     }
 
-    /// The folders the system says don't exist, whose parent folder still does, each on a volume that's mounted: a folder
-    /// under `/Volumes/<name>` needs that volume among `mounted`, as a drive taken out leaves its folders unreachable but
-    /// not gone, and anything else is on the startup volume. A removed worktree leaves the folder that held it, where an
-    /// unmounted share's folders go with their mount. A folder that can't be looked at, as one macOS's privacy rules
-    /// refuse, isn't gone, nor is a name that isn't an absolute path.
-    static func gone(_ folders: [String], mounted: Set<String>, files: any FileReading) -> [String] {
-        folders.filter { folder in
-            let parent = (folder as NSString).deletingLastPathComponent
-            guard folder.hasPrefix("/"), files.isMissing(URL(fileURLWithPath: folder)), mounted.contains(parent) || !files.isMissing(URL(fileURLWithPath: parent)) else { return false }
-            let parts = folder.split(separator: "/")
-            guard parts.first == "Volumes", parts.count > 1 else { return true }
-            return mounted.contains("/Volumes/\(parts[1])")
-        }
-    }
-
     func run(_ invocation: Invocation) async throws -> Int32 {
         let files = invocation.context.machine.files
-        let gone = Self.gone(invocation.arguments.positional, mounted: files.mountedVolumes(), files: files)
+        let gone = GoneFolders.gone(invocation.arguments.positional, mounted: files.mountedVolumes(), files: files)
         invocation.print(String(decoding: try JSONEncoder.sorted.encode(Answer(gone: gone)), as: UTF8.self))
         return 0
     }

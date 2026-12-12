@@ -40,6 +40,11 @@ public struct WorktreeSimulatorRecord: Sendable, Equatable {
         WorktreeSimulatorRecord(entries: entries.filter { $0.udid != udid } + [Entry(udid: udid, worktree: ProjectLayout.canonical(worktree))])
     }
 
+    /// This record without the simulators `udids`.
+    public func removing(_ udids: Set<String>) -> WorktreeSimulatorRecord {
+        WorktreeSimulatorRecord(entries: entries.filter { !udids.contains($0.udid) })
+    }
+
     /// Writes the record whole or not at all.
     public func write(to file: URL) throws {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)

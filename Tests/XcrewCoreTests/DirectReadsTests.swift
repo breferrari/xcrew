@@ -55,6 +55,7 @@ struct DirectReadsTests {
         "Sources/XcrewCore/Storage/FinishedTestBundlesChoice.swift": [.project],
         "Sources/XcrewCore/Storage/KeptDays.swift": [.machineFolder],
         "Sources/XcrewCore/Storage/ProjectWorkspaces.swift": [.input],
+        "Sources/XcrewCore/Storage/WorktreePrune.swift": [.machineFolder],
         "Sources/XcrewCore/System/StandardInput.swift": [.input],
         "Sources/XcrewCore/System/TextFile.swift": [.input],
         "Sources/XcrewCore/Xcode/CIXcodes.swift": [.project],
