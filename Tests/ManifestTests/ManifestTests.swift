@@ -750,13 +750,24 @@ import XcrewTestSupport
         #expect(servers["sosumi"]?["url"] as? String == "https://sosumi.ai/mcp")
     }
 
+    /// The hosts the manifest declares are those its HTTP servers reach: no other part reaches one as xcrew ships it.
+    /// MobileBuildMCP's own reach stays off: its telemetry, and the scaffolding tools that download templates from GitHub.
+    @Test func theManifestDeclaresTheHostsItsServersReach() throws {
+        let declared = try #require((try json(".claude-plugin/plugin.json")["network"] as? [String: Any])?["hosts"] as? [String])
+        let reached = try servers().values.filter { $0["type"] as? String == "http" }.compactMap { ($0["url"] as? String).flatMap(URL.init(string:))?.host }
+        #expect(declared == ["sosumi.ai"])
+        #expect(Set(declared) == Set(reached))
+        #expect(!ConfigRenderer.workflows.contains("project-scaffolding"))
+    }
+
     /// Claude Code strips a top-level field it doesn't know, and the directory flags it, so a misspelt field would do
-    /// nothing in silence. These are the fields the manifest reference documents.
+    /// nothing in silence. These are the fields the manifest reference documents, and `network`, which
+    /// `claude plugin validate` asks for by name.
     static let manifestFields: Set = [
         "$schema", "name", "displayName", "version", "description", "author", "homepage", "repository", "license", "keywords",
         "metadata", "icon", "documentationUrl", "supportUrl", "privacyPolicyUrl", "termsOfServiceUrl", "defaultEnabled",
         "engines", "dependencies", "settings", "userConfig", "types", "channels", "skills", "commands", "agents", "hooks", "mcpServers",
-        "lspServers", "outputStyles", "workflows", "experimental",
+        "lspServers", "outputStyles", "workflows", "experimental", "network",
     ]
 
     @Test func marketplaceManifestUsesOnlyDocumentedFields() throws {

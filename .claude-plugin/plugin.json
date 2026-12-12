@@ -25,6 +25,11 @@
     "xcodebuild"
   ],
   "types": "./types/index.d.ts",
+  "network": {
+    "hosts": [
+      "sosumi.ai"
+    ]
+  },
   "mcpServers": {
     "MobileBuildMCP": {
       "command": "${CLAUDE_PLUGIN_ROOT}/libexec/mobilebuildmcp-server",
