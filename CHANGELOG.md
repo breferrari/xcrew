@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `xcrew worktree prune` cleans up after this repository's worktrees that are gone, as one Claude Code or `git worktree remove` removed: it deletes the simulators xcrew made for each, purges its MobileBuildMCP workspace, DerivedData included, and removes its project cards, saying what it would remove until run with `--confirm`.
+
 ## 0.21.0 — 2026-12-12
 
 - The plugin's manifest declares the one host it reaches, `sosumi.ai`, under `network.hosts`, and the README says what each MCP server reaches.

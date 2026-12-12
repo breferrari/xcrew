@@ -23,6 +23,7 @@ public enum CLI {
         WhyCommand(),
         SpaceCommand(),
         TidyCommand(),
+        WorktreeCommand(),
         LookCommand(),
         PlansCommand(),
         HookCommand(),
