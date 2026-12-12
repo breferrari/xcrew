@@ -66,7 +66,6 @@ test("an ask still going when you send a prompt isn't shared with the calls afte
   const whileHeld = asked()
   release()
   await called
-  await clock.settle()
   expect(before).toBe(1)
   expect(whileHeld).toBe(2)
 })

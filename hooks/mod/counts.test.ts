@@ -21,7 +21,10 @@ function tally(calls: readonly CliCall[]): Record<string, number> {
   return counted
 }
 
-/** A terminal session in a classic project whose CLI answers `reports` in turn, and whose calls the server answers after `callMs`. */
+/**
+ * A terminal session in a classic project whose CLI answers `reports` in turn, and whose calls the server answers after
+ * `callMs`. Its MobileBuildMCP server runs outside Xcode, as the session start's read finds, so no call reads it again.
+ */
 function flow(on: On, { reports = [{ ok: true, tests: 40 }] as Partial<Report>[], callMs = 30_000, text = "the server's result" } = {}) {
   const clock = mock.clock(on, { now: Date.UTC(2026, 11, 12, 10, 0) })
   mapStore(on)
@@ -33,7 +36,7 @@ function flow(on: On, { reports = [{ ok: true, tests: 40 }] as Partial<Report>[]
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('tool.register', (_, e) => ({ value: { tool: `mcp__xcrew__${e.name}` } }))
   on('prompt.submit', (_, e) => ({ text: e.text, ...(e.context ? { context: e.context } : {}), origin: e.origin }))
-  const cli = stubCli(on, { reports, phase: () => ({ log: LOG, phase: 'testing', scheme: 'App' }), project: args => ({ isGenerated: false, root: '/work/App', ...(args.includes('--profiles') ? { scheme: 'App' } : {}) }) })
+  const cli = stubCli(on, { reports, phase: () => ({ log: LOG, phase: 'testing', scheme: 'App' }), project: args => ({ isGenerated: false, root: '/work/App', ...(args.includes('--profiles') ? { scheme: 'App' } : {}), ...(args.includes('--xcode') ? { xcodeHostsServer: false } : {}) }) })
   const server: { from: number; to?: number }[] = []
   on('tool.call', async () => {
     const call: { from: number; to?: number } = { from: cli.length }
@@ -75,19 +78,19 @@ test("a conversation's first build reads the project's profiles, branch and othe
   const { clock, cli, server } = flow(on)
   await started($, clock)
   expect(await steps(() => callTool($, BUILD, {}), cli, server)).toEqual({
-    before: { 'project --xcode': 1, 'project --profiles': 1, 'project --branch': 1, runs: 1 },
+    before: { 'project --profiles': 1, 'project --branch': 1, runs: 1 },
     during: { 'phase --tool build_sim --since': 30, 'runs --since': 6 },
     after: { 'report --server MobileBuildMCP --kind build': 1, 'runs --overlapped --since --until': 1, 'project --profiles': 1 },
     serverCalls: 1,
   })
 })
 
-test('a build after that reads the Xcode and the other worktrees first, one report after', async ($, on) => {
+test('a build after that reads the other worktrees first, one report after', async ($, on) => {
   const { clock, cli, server } = flow(on)
   await started($, clock)
   await steps(() => callTool($, BUILD, {}), cli, server)
   expect(await steps(() => callTool($, BUILD, {}), cli, server)).toEqual({
-    before: { 'project --xcode': 1, 'runs --since': 1 },
+    before: { 'runs --since': 1 },
     during: { 'phase --tool build_sim --since': 30, 'runs --since': 6 },
     after: { 'report --server MobileBuildMCP --kind build': 1, 'runs --overlapped --since --until': 1 },
     serverCalls: 1,
@@ -107,7 +110,7 @@ test('a test run reads the branch before and after it, and asks for its bundles 
   await started($, clock)
   await steps(() => callTool($, BUILD, {}), cli, server)
   expect(await steps(() => callTool($, TEST, {}), cli, server)).toEqual({
-    before: { 'project --xcode': 1, 'runs --since': 1, 'project --branch': 1 },
+    before: { 'runs --since': 1, 'project --branch': 1 },
     during: { 'phase --tool test_sim --since': 30, 'runs --since': 6 },
     after: { 'report --server MobileBuildMCP --kind test': 1, 'runs --overlapped --since --until': 1, 'project --branch': 1, tidy: 1 },
     serverCalls: 1,
@@ -120,8 +123,8 @@ test("a scope's second full run reads which tests the change can break, once", a
   await steps(() => callTool($, TEST, {}), cli, server)
   const second = await steps(() => callTool($, TEST, {}), cli, server)
   const third = await steps(() => callTool($, TEST, {}), cli, server)
-  expect(second.before).toEqual({ 'project --xcode': 1, 'runs --since': 1, 'project --branch': 1, affected: 1 })
-  expect(third.before).toEqual({ 'project --xcode': 1, 'runs --since': 1, 'project --branch': 1 })
+  expect(second.before).toEqual({ 'runs --since': 1, 'project --branch': 1, affected: 1 })
+  expect(third.before).toEqual({ 'runs --since': 1, 'project --branch': 1 })
 })
 
 test('a prompt you send reads the other worktrees and asks the shim for its build again', async ($, on) => {
@@ -163,7 +166,7 @@ test('a run moved to the background is followed once a second until its notifica
   await clock.settle()
   const notified = cli.length
   await clock.advance(10_000)
-  expect(tally(cli.slice(from, returned))).toEqual({ 'project --xcode': 1, 'project --profiles': 2, 'project --branch': 2, runs: 1, 'phase --tool test_sim --since': 5, 'runs --since': 1, 'report --server MobileBuildMCP --kind test': 1 })
+  expect(tally(cli.slice(from, returned))).toEqual({ 'project --profiles': 2, 'project --branch': 2, runs: 1, 'phase --tool test_sim --since': 5, 'runs --since': 1, 'report --server MobileBuildMCP --kind test': 1 })
   expect(tally(cli.slice(returned, ticked))).toEqual({ 'phase --tool test_sim --since': 60, 'runs --since': 12 })
   expect(tally(cli.slice(ticked, notified))).toEqual({ 'report --server MobileBuildMCP --kind test --passed --notification': 1, 'runs --overlapped --since --until': 1, 'project --branch': 1, tidy: 1, 'runs --since': 1 })
   // Once the notification ends it, the run is read no more; the other worktrees are read once more, and that read,
