@@ -26,10 +26,12 @@ public enum WorktreeSimulator {
     /// The worktree's config with simulators of its own in place of the main checkout's, and what setup says of them.
     /// `main` and `worktree` are the two repositories' top folders, which the names come from. Each simulator the
     /// profiles use gets one, named by its device type when they use more than one: a clone of it while it's shut down,
-    /// with its apps and data, else one made fresh on its device type and runtime, as always with `fresh`; one made
-    /// earlier is used again, found by `record` before its name; none is made for one this Mac doesn't have. A mapping
-    /// that named its simulator twice, by name and by id, names its own once, by id. Each it uses is added to `record`.
-    /// What it says of the simulators it couldn't make, which a later run may, comes back apart too.
+    /// with its apps and data, else one made fresh on its device type and runtime, as always with `fresh`; none is made
+    /// for one this Mac doesn't have. One made earlier is used again, found by `record` alone: never by its name, which
+    /// two clones of one folder name give their worktrees alike. A mapping that named its simulator twice, by name and by
+    /// id, names its own once, by id. Each it makes is added to `record`, read again just before so a line another setup
+    /// wrote meanwhile stays; a record it can't write is said. What it says of the simulators it couldn't make, or
+    /// couldn't record, which a later run may, comes back apart too.
     public static func make(for worktree: URL, main: URL, config yaml: String, fresh: Bool, record file: URL? = nil, using runner: any CommandRunning) async -> (yaml: String, lines: [String], notMade: [String]) {
         var lines = yaml.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         let mappings = mappings(in: lines)
@@ -48,22 +50,15 @@ public enum WorktreeSimulator {
         var distinct: [SimulatorCatalog.Device] = []
         for case let source? in sources where !distinct.contains(where: { $0.udid == source.udid }) { distinct.append(source) }
         let base = name(main: main, worktree: worktree)
-        var record = file.map(WorktreeSimulatorRecord.read) ?? WorktreeSimulatorRecord()
-        let recorded = record.udids(for: worktree)
+        let recorded = (file.map(WorktreeSimulatorRecord.read) ?? WorktreeSimulatorRecord()).udids(for: worktree)
         var made: [String: String] = [:]
         var notMade: [String] = []
-        defer {
-            if let file, !made.isEmpty {
-                for udid in Set(made.values) { record = record.adding(udid, for: worktree) }
-                try? record.write(to: file)
-            }
-        }
         for source in distinct {
             guard let deviceType = source.deviceType, let runtime = source.runtime, let from = source.udid else { continue }
             let name = distinct.count > 1 ? "\(base) · \(typeName(deviceType))" : base
             let label = "\(typeName(deviceType)), \(source.platform) \(source.runtimeVersion)"
             let mine = catalog.devices.first { $0.udid.map(recorded.contains) == true && $0.deviceType == deviceType }
-            if let earlier = mine ?? catalog.devices.first(where: { $0.name == name }), let udid = earlier.udid {
+            if let earlier = mine, let udid = earlier.udid {
                 made[from] = udid
                 said.append(Self.reused(name: earlier.name, label: label, udid: udid, fresh: fresh))
                 continue
@@ -96,6 +91,18 @@ public enum WorktreeSimulator {
             }
             made[from] = udid
             said.append("xcrew: created simulator `\(name)` (\(label)) " + (notCloned.map { "fresh for this worktree: \($0)" } ?? "for this worktree"))
+        }
+        let unrecorded = Set(made.values).subtracting(recorded).sorted()
+        if let file, !unrecorded.isEmpty {
+            var record = WorktreeSimulatorRecord.read(file)
+            for udid in unrecorded { record = record.adding(udid, for: worktree) }
+            do {
+                try record.write(to: file)
+            } catch {
+                let line = "xcrew: couldn't record simulator \(unrecorded.joined(separator: ", ")) as this worktree's in \(file.path) (\(error.localizedDescription)); setup again makes another, and worktree prune won't remove this one"
+                said.append(line)
+                notMade.append(line)
+            }
         }
         var dropped = Set<Int>()
         for (mapping, source) in zip(mappings, sources) {
