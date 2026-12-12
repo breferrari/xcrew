@@ -214,7 +214,7 @@ The CLI takes that folder as its project (`Project.current`), and `affected` rea
 
 The same answer comes from below a project: the test bed's `modular/tuist-modules`, at its root and in `Modules`, gives a reason that names a file; in `Modules/Core/Sources` it gives "no Xcode project was found to read" (macOS 27.2.1, xcrew at 0.21.0's source).
 
-The root is read once, at the session's start, and kept. Before it's read, or when it can't be, a call starts in the working directory, as before. A test in `hooks/mod/affected.test.ts` pins that a call starts at the root when the working directory is below it.
+The root is read at the session's start, which a reload's session start reads again, and kept. A `/cd` or a worktree move later doesn't change it. A subagent's calls start there too, one in a worktree of its own included. Before it's read, or when it can't be, a call starts in the working directory, as before. A test in `hooks/mod/affected.test.ts` pins that a call starts at the root when the working directory is below it.
 
 ## How a marketplace install picks its code
 
