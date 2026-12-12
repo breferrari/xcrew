@@ -45,6 +45,19 @@ export function runCommand($: Engine, command: string, args = '') {
 }
 
 /** The person typing `text` at the prompt and pressing return. */
+/** The task a test run moved to the background is in these tests. */
+export const BACKGROUND_TASK = 'k4q5tm9v2'
+
+/** What a call Claude Code moved to the background as `task` answers with (Claude Code 2.1.314, docs/findings.md). */
+export function backgroundHandle(task = BACKGROUND_TASK): string {
+  return `MCP tool "plugin:xcrew:MobileBuildMCP/test_sim" is still running after 120s. It was moved to the background as task ${task} and keeps running; you'll receive a notification with the result when it completes.`
+}
+
+/** The task's notification as Claude Code 2.1.314 words one, around `result`. */
+export function notificationText(result: string, task = BACKGROUND_TASK): string {
+  return `<task-notification>\n<task-id>${task}</task-id>\n<status>completed</status>\n<summary>MCP task ${task} (plugin:xcrew:MobileBuildMCP/test_sim) completed.</summary>\n<result>\n${result}\n</result>\n</task-notification>`
+}
+
 export function submitPrompt($: Engine, text: string) {
   return $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } })
 }
