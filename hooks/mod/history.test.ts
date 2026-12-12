@@ -367,6 +367,7 @@ test('a run whose scheme no one can name keeps no history', async ($, on) => {
 
 /** At the start of a session, the history is left with this version's keys, each holding runs a run wrote lately. */
 test("a session's start drops old-format, stale and empty history", async ($, on) => {
+  on('settings.read', () => ({ value: {} }))
   const kept = scopeKey('/work/App', 'build_sim · App'), stale = scopeKey('/work/App', 'test_sim · App'), empty = scopeKey('/work/App', 'test_sim · App › AppTests')
   const stored = {
     'durations.build_sim': [10_000], 'updated.build_sim': NOW, 'where.build_sim': '/work/App', 'tests.build_sim': 3,
@@ -412,10 +413,13 @@ test("a checkout that can't be looked at keeps its history", async ($, on) => {
 
 /** A failed run on a scope no run has updated for weeks starts it over: the old runs don't come back as usual times. */
 test('a failed run after weeks away brings no old runs back', async ($, on) => {
+  on('settings.read', () => ({ value: {} }))
   const key = scopeKey('/work/App', 'BuildProject')
-  const stored = { [historyKey(key)]: [600_000], [updatedKey(key)]: NOW - 40 * DAY, [failedKey(key)]: [1_000] }
-  // No session start prunes it first, as in a session that began before the scope went stale.
+  const stored = { [historyKey(key)]: [600_000], [updatedKey(key)]: NOW - 20 * DAY, [failedKey(key)]: [1_000] }
+  // The session began before the scope went stale, so its start kept it.
   const { toasts, store, clock } = session(on, { took: [5_000, 60_000], reports: [{ ok: false }, { ok: true }], stored })
+  await start($, clock)
+  await clock.advance(20 * DAY)
   await callTool($, 'mcp__xcode__BuildProject')
   await clock.settle()
   await callTool($, 'mcp__xcode__BuildProject')
@@ -539,7 +543,6 @@ test('every CLI call is told the days Claude Code keeps sessions', async ($, on)
   await callTool($, 'mcp__xcode__BuildProject')
   await clock.settle()
   expect([...told].filter(days => days !== 'none')).toEqual(['10'])
-  expect(told.has('10')).toBe(true)
 })
 
 /** A number past what both sides read alike, as `1e21`, which the CLI can't parse, keeps the default on both. */

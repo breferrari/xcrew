@@ -804,6 +804,7 @@ export const register: Register = on => {
     await $.command.register(COMMAND)
     for (const tool of [LEDGER_TOOL, AFFECTED_TOOL, LOOK_TOOL, EVIDENCE_TOOL]) await quietly(() => $.tool.register(tool))
     startOver()
+    keptFor.isRead = false
     void quietly(() => buildInBackground(reach))
     void quietly(() => loadProblems(reach))
     void quietly(() => readXcodeStart(reach))
@@ -1014,10 +1015,20 @@ const durationWrites = new Map<string, Promise<void>>()
  */
 const keptFor = { days: KEPT_DAYS_DEFAULT, isRead: false }
 
-/** Reads `cleanupPeriodDays`, through `readSetting`, into `keptFor`; an unset one is its default, a failed read leaves the CLI's record alone. */
+/**
+ * The days a record is kept on the mod's side: none is stale until the setting is read, as pruning on a guess could
+ * drop what a person set to keep longer.
+ */
+function keptDaysNow(): number {
+  return keptFor.isRead ? keptFor.days : Number.POSITIVE_INFINITY
+}
+
+/**
+ * Reads `cleanupPeriodDays`, through `readSetting`, into `keptFor`: an unset one is its default. One that can't be read
+ * leaves nothing stale on the mod's side and passes the CLI no days, so it keeps the ones it recorded.
+ */
 async function readKeptDays(readSetting: () => Promise<unknown>): Promise<void> {
-  keptFor.isRead = false
-  const read = await readSetting().then(value => ({ value }), () => undefined)
+  const read = await Promise.resolve().then(readSetting).then(value => ({ value }), () => undefined)
   keptFor.days = keptDaysOf(read?.value)
   keptFor.isRead = read !== undefined
 }
@@ -1389,9 +1400,9 @@ async function branchState({ spawn, root, now, after, buildValue, problemsValue,
   const [folder, at] = await Promise.all([cwd(), now()])
   const projectRoot = await sessionRoot({ spawn, root, now, after, buildValue, problemsValue, cwd })
   const kept = await storedHistory({ getStored, storedKeys })
-  const scopes = kept.filter(entry => entry.root === projectRoot && !isStale(entry.updated, at, keptFor.days))
+  const scopes = kept.filter(entry => entry.root === projectRoot && !isStale(entry.updated, at, keptDaysNow()))
   const { head, ledger } = await branchLedger({ spawn, root, now, after, buildValue, problemsValue, getStored })
-  return { folder, now: at, head, scopes, entries: ledger?.entries ?? [], updated: ledger?.updated, keptDays: keptFor.days }
+  return { folder, now: at, head, scopes, entries: ledger?.entries ?? [], updated: ledger?.updated, keptDays: keptDaysNow() }
 }
 
 /** The card as the CLI keeps it: its folder and branch, the time of its newest data, and its text, if it has any. */
@@ -1484,7 +1495,7 @@ async function earlierRuns({ getStored }: Pick<Reach, 'getStored'>, key: string 
   const [passed, failed, updated, xcode] = await Promise.all([historyKey, failedKey, updatedKey, xcodeKey].map(name => quietly(() => getStored(name(key)))))
   const build = typeof xcode === 'string' ? { xcode } : {}
   // Runs from weeks ago say nothing about this one: they don't count, and this run starts the line afresh.
-  if (now !== undefined && isStale(updated, now, keptFor.days)) return { passed: [], failed: [], ...build }
+  if (now !== undefined && isStale(updated, now, keptDaysNow())) return { passed: [], failed: [], ...build }
   return { passed: Array.isArray(passed) ? (passed as number[]) : [], failed: Array.isArray(failed) ? (failed as number[]) : [], ...build }
 }
 
@@ -1502,7 +1513,7 @@ async function pruneHistory({ now, getStored, storedKeys, dropStored }: Pick<Rea
   const [keys, at] = await Promise.all([storedKeys(), now()])
   await Promise.all([...storedScopes(keys)].map(async key => {
     const [runs, failed, updated] = await Promise.all([historyKey(key), failedKey(key), updatedKey(key)].map(name => getStored(name)))
-    if (keepsScope(key, runs, failed, updated, at, keptFor.days)) return
+    if (keepsScope(key, runs, failed, updated, at, keptDaysNow())) return
     await dropScope({ dropStored }, key)
   }))
 }
@@ -1768,11 +1779,11 @@ async function keptMarks({ getStored }: Pick<Reach, 'getStored'>, key: string): 
 /** Writes a run into its branch's ledger, and drops the ledgers no run has written for as long as the history is kept. */
 async function writeLedger({ getStored, setStored, storedKeys, dropStored }: Pick<Reach, 'getStored' | 'setStored' | 'storedKeys' | 'dropStored'>, key: string, run: TestRun, marks: ReturnType<typeof flakyMarksOf>): Promise<void> {
   const ledger = ledgerOf(await getStored(key))
-  await setStored(key, afterTestRun(ledger, run, marks, keptFor.days))
+  await setStored(key, afterTestRun(ledger, run, marks, keptDaysNow()))
   const keys = await storedKeys()
   const others = keys.filter(stored => stored.startsWith(LEDGER_PREFIX) && stored !== key)
   const stored = Object.fromEntries(await Promise.all(others.map(async other => [other, await getStored(other)] as const)))
-  await Promise.all(staleLedgers(stored, run.at, keptFor.days).map(stale => quietly(() => dropStored(stale))))
+  await Promise.all(staleLedgers(stored, run.at, keptDaysNow()).map(stale => quietly(() => dropStored(stale))))
 }
 
 /**
@@ -1852,7 +1863,7 @@ async function history({ spawn, root, now, after, buildValue, problemsValue, get
   const updated = Object.fromEntries(stored.map(entry => [entry.key, entry.updated]))
   // Dating and dropping lines is bookkeeping: without a clock the history still shows, all of it.
   const at = await quietly(() => now())
-  const { kept, stamp, gone } = at === undefined ? { kept: keys, stamp: [], gone: [] } : keptHistory(keys, updated, at, keptFor.days)
+  const { kept, stamp, gone } = at === undefined ? { kept: keys, stamp: [], gone: [] } : keptHistory(keys, updated, at, keptDaysNow())
   await Promise.all(stamp.map(key => quietly(() => setStored(updatedKey(key), at))))
   await Promise.all(gone.map(key => dropScope({ dropStored }, key)))
   const byKey = new Map(stored.map(entry => [entry.key, entry]))

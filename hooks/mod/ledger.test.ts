@@ -403,10 +403,12 @@ test('each branch keeps its own ledger, in the store, across sessions', async ($
 })
 
 test('a branch\'s ledger no run has written for 30 days is dropped', async ($, on) => {
+  on('settings.read', () => ({ value: {} }))
   const old = { entries: [{ test: 'Old/testGone', red: { scope: 'test_sim', at: 0, message: 'gone' } }], updated: Date.UTC(2026, 8, 1) }
   const fresh = { entries: [{ test: 'New/testKept', red: { scope: 'test_sim', at: 0, message: 'kept' } }], updated: Date.UTC(2026, 9, 29) }
   let branch = 'feat/ledger'
   project(on, [FAILED], { branch: () => branch, stored: { 'ledger./work/App @ old': old, 'ledger./work/App @ fresh': fresh } })
+  await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
   // Writing this branch's ledger drops the ones no run has written for 30 days.
   await run($)
   branch = 'old'
@@ -518,7 +520,9 @@ test('two runs ending together each keep their entries', async ($, on) => {
 })
 
 test('a test no run has written for 30 days leaves the ledger, while the branch keeps it', async ($, on) => {
+  on('settings.read', () => ({ value: {} }))
   const { clock } = project(on, [FAILED, { ok: false, failures: [{ title: 'Other/testOther', message: 'nope', isTest: true }] }])
+  await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
   await run($, 'AppTests')
   await clock.advance(31 * DAY_MS)
   await run($, 'OtherTests')
@@ -768,4 +772,22 @@ test('a red\'s long first line is listed whole, without the lines below it', asy
   expect(first.length).toBeGreaterThan(140)
   expect(text).toContain(`: ${first}`)
   expect(text).not.toContain('second line')
+})
+
+/** Until the setting is read nothing is stale: pruning on a guess could drop a ledger the setting keeps. */
+test('a ledger write before the setting is read drops no other ledger', async ($, on) => {
+  let answer: () => void = () => {}
+  const read = new Promise<void>(resolve => { answer = resolve })
+  on('settings.read', async () => {
+    await read
+    return { value: {} }
+  })
+  const old = { entries: [{ test: 'Old/testKept', red: { scope: 'test_sim', at: 0, message: 'kept' } }], updated: Date.UTC(2026, 8, 1) }
+  let branch = 'feat/ledger'
+  project(on, [FAILED], { branch: () => branch, stored: { 'ledger./work/App @ old': old } })
+  await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
+  await run($)
+  branch = 'old'
+  expect(await ledgerText($)).toContain('Old/testKept')
+  answer()
 })

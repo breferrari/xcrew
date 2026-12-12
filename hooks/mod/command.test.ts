@@ -112,6 +112,7 @@ test('/xcrew history lists each tool\'s usual duration, slowest first', async ($
 const DAY = 24 * 60 * 60_000
 
 test('/xcrew history drops a line no run has updated for 30 days', async ($, on) => {
+  on('settings.read', () => ({ value: {} }))
   const clock = mock.clock(on)
   const now = clock.now()
   mock.store(on, {
@@ -131,6 +132,7 @@ test('/xcrew history drops a line no run has updated for 30 days', async ($, on)
 
 /** A month-old run says nothing about today's build: it mustn't count toward the usual time, or come back. */
 test('a run 30 days after its line was last updated starts the line afresh', async ($, on) => {
+  on('settings.read', () => ({ value: {} }))
   const clock = mock.clock(on)
   mock.store(on, { [historyKey(scopeKey('', 'BuildProject'))]: [600_000, 600_000], [updatedKey(scopeKey('', 'BuildProject'))]: clock.now() - 31 * DAY })
   engine(on)
@@ -145,6 +147,7 @@ test('a run 30 days after its line was last updated starts the line afresh', asy
 })
 
 test('/xcrew history keeps an undated line for 30 days from the first look', async ($, on) => {
+  on('settings.read', () => ({ value: {} }))
   const clock = mock.clock(on)
   mock.store(on, { [historyKey(scopeKey('', 'build_sim'))]: [60_000] })
   engine(on)
