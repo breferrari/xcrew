@@ -14,12 +14,15 @@ struct WorktreeRemoveTests {
     var purgeLive: String { "mobilebuildmcp purge --delete --scope workspace --workspace-key \(mac.liveKey) --classes all,derivedData --confirm delete-mobilebuildmcp-storage --json" }
 
     /// The Mac with the live worktree's simulator U2 recorded and marked, its card and workspace, `running` as its
-    /// processes, and `extra` besides.
+    /// processes, each with its program as its command's first word and `/` as its working folder, and `extra` besides.
     func runner(running: [String] = [], extra: [String: CommandResult] = [:]) throws -> RecordingRunner {
         try mac.record([("U2", live)])
         try mac.workspace(mac.liveKey, root: live)
         _ = try mac.card(live, named: "live")
+        let programs = running.enumerated().map { "  \($0.offset + 100) \($0.element.split(separator: " ")[0])\n" }.joined()
         return mac.runner(running: running, workspaces: [mac.liveKey], extra: [
+            "ps -axo pid=,comm=": .init(status: 0, stdout: programs),
+            "lsof -a -p \(running.indices.map { String($0 + 100) }.joined(separator: ",")) -d cwd -Fn": .init(status: 0, stdout: running.indices.map { "p\($0 + 100)\nn/\n" }.joined()),
             unpushed: .init(status: 0, stdout: "2\n"),
             "\(git) worktree remove \(live)": .init(status: 0),
             "\(git) worktree remove --force \(live)": .init(status: 0),
@@ -193,5 +196,54 @@ struct WorktreeRemoveTests {
         let outcome = await WorktreeRemove.apply(plan, project: mac.project, machine: mac.machine(runner))
         #expect(outcome.text == "git worktree remove exited with status 1, saying nothing")
         #expect(outcome.status == 1)
+    }
+
+    /// Any xcodebuild naming the worktree counts, one with a flag that reads like a question too: refusing one that
+    /// only asks costs a rerun, removing under a build costs the build.
+    @Test(arguments: ["-workspace LIVE/App.xcworkspace -scheme App -showBuildTimingSummary build", "-scheme App build SYMROOT=LIVE/build"])
+    func itRefusesABuildNamingTheWorktreeAnywhere(arguments: String) async throws {
+        let runner = try runner(running: ["/usr/bin/xcodebuild " + arguments.replacingOccurrences(of: "LIVE", with: live)])
+        await #expect(throws: WorktreeRemove.Refusal.building(live)) {
+            try await WorktreeRemove.plan(path: live, force: false, confirming: true, project: mac.project, machine: mac.machine(runner))
+        }
+    }
+
+    /// A worktree in a folder with a space in its name is named whole.
+    @Test func itRefusesABuildNamingAWorktreeWithASpace() async throws {
+        let spaced = mac.root + "/.claude/worktrees/my work"
+        try FileManager.default.createDirectory(atPath: spaced, withIntermediateDirectories: true)
+        let listed = FakeRunner.worktreeList(main: mac.root, linked: [live, spaced])
+        let runner = try runner(running: ["/usr/bin/xcodebuild test -workspace \(spaced)/App.xcworkspace -scheme App"], extra: ["\(git) worktree list --porcelain": listed])
+        await #expect(throws: WorktreeRemove.Refusal.building(spaced)) {
+            try await WorktreeRemove.plan(path: spaced, force: false, confirming: true, project: mac.project, machine: mac.machine(runner))
+        }
+    }
+
+    /// The programs' list and the working folders are read as the commands' are: one that fails rules nothing out.
+    @Test(arguments: ["ps -axo pid=,comm=", "lsof -a -p 100 -d cwd -Fn"])
+    func itRefusesWhenAProcessReadFails(command: String) async throws {
+        let runner = try runner(running: ["/usr/bin/xcodebuild test -scheme App"], extra: [command: .init(status: 1)])
+        await #expect(throws: WorktreeRemove.Refusal.processesUnread) {
+            try await WorktreeRemove.plan(path: live, force: false, confirming: true, project: mac.project, machine: mac.machine(runner))
+        }
+    }
+
+    /// The dry run says when the hooks' run times go, and warns of a simulator's apps only when one would be deleted.
+    @Test func theDryRunWarnsOfASimulatorOnlyWhenOneGoes() async throws {
+        let runner = try runner()
+        try mac.record([])
+        let text = WorktreeRemove.text(try await WorktreeRemove.plan(path: live, force: false, confirming: false, project: mac.project, machine: mac.machine(runner)))
+        #expect(!text.contains("Deleting a simulator"))
+        #expect(text.contains("The run times and ledgers xcrew's hooks kept for it go at the next session's start."))
+    }
+
+    /// git takes `--exclude` before `--branches` without `refs/heads/` (git-rev-parse(1)): the count remove asks for, run
+    /// by git, finds the commits only the worktree's branch has.
+    @Test func gitCountsTheCommitsOnlyTheBranchHas() async throws {
+        try await GitRepository.withWorktree { main, worktree in
+            for message in ["one", "two"] { try #require(await GitRepository.git(["commit", "-q", "--allow-empty", "-m", message], in: worktree)) }
+            let counted = await SystemCommandRunner().run(WorktreeRemove.unpushedCount(branch: "wt", in: main), stdin: nil)
+            #expect(counted.stdout == "2\n")
+        }
     }
 }

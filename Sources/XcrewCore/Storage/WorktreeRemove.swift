@@ -65,13 +65,16 @@ public enum WorktreeRemove {
         let checkout = Worktree.checkouts(listed: await listed.stdout).dropFirst().first { ProjectLayout.canonicalPath($0.top) == target && !$0.isBare }
         guard confirming || checkout != nil else { throw .notListed(target) }
         let (ps, comm) = await (commands, programs)
-        guard ps.succeeded else { throw .processesUnread }
-        let builds = ProcessList(ps: ps.stdout, comm: comm.stdout).processes.filter { $0.isXcodebuild && !$0.asksOnly }
+        guard ps.succeeded, comm.succeeded else { throw .processesUnread }
+        let builds = ProcessList(ps: ps.stdout, comm: comm.stdout).processes.filter(\.isXcodebuild)
+        let spellings = Set([target, path.hasPrefix("/") ? path : target] + (target.hasPrefix("/private/") ? [String(target.dropFirst("/private".count))] : []))
         let namesIt = builds.contains { build in
-            build.command.split(separator: " ").contains { $0.hasPrefix("/") && isIn(ProjectLayout.canonicalCreating(URL(fileURLWithPath: String($0)))) }
+            spellings.contains { build.command.contains($0 + "/") || build.command.contains($0 + " ") || build.command.hasSuffix($0) }
+                || build.command.split(whereSeparator: { $0 == " " || $0 == "=" }).contains { $0.hasPrefix("/") && isIn(ProjectLayout.canonicalCreating(URL(fileURLWithPath: String($0)))) }
         }
         if namesIt { throw .building(target) }
-        if await ProcessList.folders(of: builds, using: runner).values.contains(where: isIn) { throw .building(target) }
+        guard let folders = await ProcessList.readFolders(of: builds, using: runner) else { throw .processesUnread }
+        if folders.values.contains(where: isIn) { throw .building(target) }
         let parts: WorktreePrune.Plan
         do {
             parts = try await WorktreePrune.plan(project: project, machine: machine, removing: target)
@@ -82,12 +85,17 @@ public enum WorktreeRemove {
         let branch = checkout?.branch
         var unpushed: Result<Int, Uncounted> = .success(0)
         if let branch {
-            // `--exclude` takes a branch's name without `refs/heads/` before `--branches` (git-rev-parse(1)).
-            let counted = await runner.run("git", "-C", project.root.path, "rev-list", "--count", "refs/heads/\(branch)", "--not", "--exclude=\(branch)", "--branches", "--remotes")
+            let counted = await runner.run(unpushedCount(branch: branch, in: project.root), stdin: nil)
             let count = Int(counted.stdout.trimmingCharacters(in: .whitespacesAndNewlines))
             unpushed = if counted.succeeded, let count { .success(count) } else { .failure(Uncounted(reason: WorktreePrune.reason(counted))) }
         }
         return Plan(path: target, force: force, branch: branch, unpushed: unpushed, parts: parts)
+    }
+
+    /// `git rev-list` counting the commits on `branch` no other branch or remote has, run in `checkout`. `--exclude` takes
+    /// the branch's name without `refs/heads/` before `--branches` (git-rev-parse(1)); the full ref excludes nothing.
+    static func unpushedCount(branch: String, in checkout: URL) -> [String] {
+        ["git", "-C", checkout.path, "rev-list", "--count", "refs/heads/\(branch)", "--not", "--exclude=\(branch)", "--branches", "--remotes"]
     }
 
     /// What `plan` would do.
@@ -103,7 +111,9 @@ public enum WorktreeRemove {
         }
         let parts = plan.parts.checkouts.flatMap { checkout in [checkout.root] + WorktreePrune.lines(checkout).map { "  " + $0 } }
         lines.append(parts.isEmpty ? "xcrew made nothing for it that's left." : (["Then what xcrew made for it:"] + parts).joined(separator: "\n"))
-        lines.append("Nothing is removed without `--confirm`. Deleting a simulator loses the apps on it and their data.")
+        let deletes = plan.parts.checkouts.contains { $0.simulators.contains { if case .present = $0 { true } else { false } } }
+        lines.append("Nothing is removed without `--confirm`." + (deletes ? " Deleting a simulator loses the apps on it and their data." : "")
+            + " The run times and ledgers xcrew's hooks kept for it go at the next session's start.")
         return lines.joined(separator: "\n\n")
     }
 
