@@ -385,7 +385,7 @@ public struct Report: Sendable, Equatable {
             if bundle != nil, text.isTestRun, !final.summary.ok {
                 if let placed = await failingRun().placing(in: text) { (text, changed) = (placed, true) }
             }
-            if let bundle, text.isTestRun, let pending = await FailureNotes.lookingUp(text, from: bundle, keepingImagesIn: (machine.cacheFolder.appending(path: "images"), machine.now()), repetitions: repetitions, bundleIDs: failing?.resolutions ?? [:], crashCases: failing?.lookup.crashCases ?? [:], labels: failing?.labels ?? [:], cli: cli),
+            if let bundle, text.isTestRun, let pending = await FailureNotes.lookingUp(text, from: bundle, keepingImagesIn: (machine.cacheFolder.appending(path: "images"), machine.now(), KeptDays.on(machine)), repetitions: repetitions, bundleIDs: failing?.resolutions ?? [:], crashCases: failing?.lookup.crashCases ?? [:], labels: failing?.labels ?? [:], cli: cli),
                let annotated = pending.adding(skips: pending.readsSkips ? ResultBundle.skippedTests(listing: await testList()) : []) {
                 (final, edited, images) = (ToolOutput(annotated.text, isError: output.isError), true, annotated.images)
             } else if changed {

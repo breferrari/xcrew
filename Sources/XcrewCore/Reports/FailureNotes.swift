@@ -151,10 +151,10 @@ public enum FailureNotes {
     }
 
     /// The failing run's text with what the result bundle adds; nil when it adds nothing. With `images`, each failed
-    /// test's images are kept in its folder, and the runs kept there longer than `FailureImages.keptDays` before its `now`
+    /// test's images are kept in its folder, and the runs kept there longer than its kept days before its `now`
     /// are removed. The skips are read from the bundle's own test list, after the failures are looked up. `bundleIDs` and
     /// `labels` are as `lookingUp` takes them.
-    static func adding(to text: MobileText, from bundle: ResultBundle, keepingImagesIn images: (folder: URL, now: Date)? = nil, repetitions: [ResultBundle.Repeated] = [], bundleIDs: [TestID: TestLookup.Resolution] = [:], crashCases: [TestID: TestID] = [:], labels: [TestID: String] = [:], cli: CLICommand) async -> Added? {
+    static func adding(to text: MobileText, from bundle: ResultBundle, keepingImagesIn images: (folder: URL, now: Date, keptDays: Int)? = nil, repetitions: [ResultBundle.Repeated] = [], bundleIDs: [TestID: TestLookup.Resolution] = [:], crashCases: [TestID: TestID] = [:], labels: [TestID: String] = [:], cli: CLICommand) async -> Added? {
         guard let pending = await lookingUp(text, from: bundle, keepingImagesIn: images, repetitions: repetitions, bundleIDs: bundleIDs, crashCases: crashCases, labels: labels, cli: cli) else { return nil }
         return pending.adding(skips: pending.readsSkips ? ResultBundle.skippedTests(listing: TestList(await bundle.tests())) : [])
     }
@@ -205,7 +205,7 @@ public enum FailureNotes {
     /// `System Failures` case `crashCases` files it under, where the bundle keeps its log; a crash alone is looked up
     /// under its own id, as any test is. A test's `labels` entry goes under its first line's place, before its other
     /// notes.
-    static func lookingUp(_ text: MobileText, from bundle: ResultBundle, keepingImagesIn images: (folder: URL, now: Date)? = nil, repetitions repeatedTests: [ResultBundle.Repeated] = [], bundleIDs: [TestID: TestLookup.Resolution] = [:], crashCases: [TestID: TestID] = [:], labels: [TestID: String] = [:], cli: CLICommand) async -> Pending? {
+    static func lookingUp(_ text: MobileText, from bundle: ResultBundle, keepingImagesIn images: (folder: URL, now: Date, keptDays: Int)? = nil, repetitions repeatedTests: [ResultBundle.Repeated] = [], bundleIDs: [TestID: TestLookup.Resolution] = [:], crashCases: [TestID: TestID] = [:], labels: [TestID: String] = [:], cli: CLICommand) async -> Pending? {
         let imagesFolder = images?.folder
         var order: [FailedLine] = []
         var located: Set<FailedLine> = []
@@ -235,7 +235,7 @@ public enum FailureNotes {
         let crashError = crashedCount == 1 ? text.reportedErrors.compactMap { MobileBuildMCPLine.runtimeError($0.message) }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } } : []
 
         let (oneCrashed, discovered) = (crashedCount == 1, text.discovered)
-        if let images, !lookups.isEmpty { FailureImages.prune(in: images.folder, now: images.now) }
+        if let images, !lookups.isEmpty { FailureImages.prune(in: images.folder, keptDays: images.keptDays, now: images.now) }
         var notes = Notes()
         var images: [TestID: FailureImages] = [:]
         // Each test's lookups are their own xcresulttool calls, so a few run side by side.

@@ -41,7 +41,7 @@ struct TestbedLookTests {
     /// the folder it kept screens in, gone by the time this returns.
     static func report(_ test: TestID?) async throws -> (text: String, images: URL) {
         try await inFolder { root in
-            (await Look.report(bundle: try bundle("xcodebuild", root: root), named: test?.shown, keptIn: root.appending(path: "images"), now: Date(), cli: .bare), root.appending(path: "images"))
+            (await Look.report(bundle: try bundle("xcodebuild", root: root), named: test?.shown, keptIn: root.appending(path: "images"), now: Date(), keptDays: 30, cli: .bare), root.appending(path: "images"))
         }
     }
 
@@ -49,7 +49,7 @@ struct TestbedLookTests {
     @Test(.enabled(if: Testbed.isCheckedOut, "no test bed"))
     func lookRecordsItsRunsSize() async throws {
         try await Self.inFolder { root in
-            _ = await Look.report(bundle: try Self.bundle("xcodebuild", root: root), named: nil, keptIn: root.appending(path: "images"), now: Date(), cli: .bare)
+            _ = await Look.report(bundle: try Self.bundle("xcodebuild", root: root), named: nil, keptIn: root.appending(path: "images"), now: Date(), keptDays: 30, cli: .bare)
             let runs = try FileManager.default.contentsOfDirectory(at: root.appending(path: "images"), includingPropertiesForKeys: nil)
             #expect(!runs.isEmpty)
             for run in runs {
@@ -219,7 +219,7 @@ struct TestbedLookTests {
     @Test func aLookKeepsScreensAndNoHierarchyFile() async throws {
         let kept = try await Self.inFolder { root in
             let images = root.appending(path: "images")
-            _ = await Look.report(bundle: try Self.bundle("xcodebuild", root: root), named: nil, keptIn: images, now: Date(), cli: .bare)
+            _ = await Look.report(bundle: try Self.bundle("xcodebuild", root: root), named: nil, keptIn: images, now: Date(), keptDays: 30, cli: .bare)
             return FileManager.default.enumerator(atPath: images.path)?.compactMap { $0 as? String } ?? []
         }
         #expect(kept.contains { $0.hasSuffix(".png") }, "\(kept)")
@@ -279,7 +279,7 @@ struct TestbedLookTests {
                 return folder
             }
             let bundle = ResultBundle(path: "/runs/UITests.xcresult", runner: FakeRunner(), exportFolder: export)
-            let added = try #require(await FailureNotes.adding(to: MobileText(text), from: bundle, keepingImagesIn: (root.appending(path: "images"), Date()), cli: .bare)).text.text
+            let added = try #require(await FailureNotes.adding(to: MobileText(text), from: bundle, keepingImagesIn: (root.appending(path: "images"), Date(), 30), cli: .bare)).text.text
             let pointers = added.components(separatedBy: "\n").filter { $0.hasPrefix("      \(FailureNotes.lookLabel) ") }
             #expect(pointers == ["testFailsAfterTaps", "testMissingElement", "testPlanA", "testRenamedLabel"].map {
                 "      look: the steps leading to the failure and the screen at it, with the `look` tool or `xcrew look UITests/\($0) --bundle /runs/UITests.xcresult`"
@@ -292,7 +292,7 @@ struct TestbedLookTests {
         let (bundle, root) = TestbedSnapshotTests.bundle("mobilebuildmcp")
         defer { try? FileManager.default.removeItem(at: root) }
         let text = try String(contentsOf: TestbedSnapshotTests.captures.appending(path: "test_sim.txt"), encoding: .utf8)
-        let added = try #require(await FailureNotes.adding(to: MobileText(text), from: bundle, keepingImagesIn: (root.appending(path: "images"), Date()), cli: .bare)).text.text
+        let added = try #require(await FailureNotes.adding(to: MobileText(text), from: bundle, keepingImagesIn: (root.appending(path: "images"), Date(), 30), cli: .bare)).text.text
         #expect(!added.contains("\(FailureNotes.lookLabel) "), "\(added)")
     }
 }

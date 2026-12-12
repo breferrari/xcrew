@@ -11,8 +11,8 @@ import XcrewTestSupport
     static let now = Date(timeIntervalSince1970: 1_793_361_600)
     static let card = "Xcrew's notes on this project, from earlier runs:\n- Still red on feat/card: GreetingTests/testHello (test_sim · App)"
 
-    func machine() -> Machine {
-        CheckContext.fake(project: .temporary(), now: Self.now).machine
+    func machine(environment: [String: String] = [:]) -> Machine {
+        CheckContext.fake(project: .temporary(), environment: environment, now: Self.now).machine
     }
 
     func entry(folder: String = "/work/App", branch: String = "feat/card", age: TimeInterval = 2 * 3600, oldest: TimeInterval? = nil, text: String? = Self.card) -> ProjectCard.Entry {
@@ -59,12 +59,28 @@ import XcrewTestSupport
         #expect(ProjectCard.text(folder: "/work/Shop", branch: "feat/card", on: machine) == nil)
     }
 
-    /// The mod's own rule: stale once more than the history's two weeks old, and not a moment before.
+    /// The mod's own rule: stale once more than the kept days old, 30 by default, and not a moment before.
     @Test func aCardOlderThanTheHistoryIsKeptIsDropped() {
         let machine = machine()
-        ProjectCard.save(entry(age: 14 * 24 * 3600), on: machine)
-        #expect(ProjectCard.text(folder: "/work/App", branch: "feat/card", on: machine)?.contains("as of the run 14 d ago") == true)
-        ProjectCard.save(entry(age: 14 * 24 * 3600 + 60), on: machine)
+        ProjectCard.save(entry(age: 30 * 24 * 3600), on: machine)
+        #expect(ProjectCard.text(folder: "/work/App", branch: "feat/card", on: machine)?.contains("as of the run 30 d ago") == true)
+        ProjectCard.save(entry(age: 30 * 24 * 3600 + 60), on: machine)
+        #expect(ProjectCard.text(folder: "/work/App", branch: "feat/card", on: machine) == nil)
+    }
+
+    /// A `cleanupPeriodDays` set to keep transcripts for good, as a huge number, keeps the card without overflowing.
+    @Test func aHugeKeptAgeKeepsTheCard() {
+        let machine = machine(environment: ["XCREW_KEPT_DAYS": "999999999999"])
+        ProjectCard.save(entry(age: 400 * 24 * 3600), on: machine)
+        #expect(ProjectCard.text(folder: "/work/App", branch: "feat/card", on: machine)?.contains("as of the run 400 d ago") == true)
+    }
+
+    /// Under a `cleanupPeriodDays` of 10, as the mod passes it, a card goes after 10 days.
+    @Test func aCardIsKeptForTheDaysTheModPasses() {
+        let machine = machine(environment: ["XCREW_KEPT_DAYS": "10"])
+        ProjectCard.save(entry(age: 10 * 24 * 3600), on: machine)
+        #expect(ProjectCard.text(folder: "/work/App", branch: "feat/card", on: machine)?.contains("as of the run 10 d ago") == true)
+        ProjectCard.save(entry(age: 10 * 24 * 3600 + 60), on: machine)
         #expect(ProjectCard.text(folder: "/work/App", branch: "feat/card", on: machine) == nil)
     }
 
@@ -111,9 +127,9 @@ import XcrewTestSupport
     /// age; its first line still says how new its newest is.
     @Test func aCardWhoseOldestLineIsStaleIsDropped() {
         let machine = machine()
-        ProjectCard.save(entry(age: 24 * 3600, oldest: 15 * 24 * 3600), on: machine)
+        ProjectCard.save(entry(age: 24 * 3600, oldest: 31 * 24 * 3600), on: machine)
         #expect(ProjectCard.text(folder: "/work/App", branch: "feat/card", on: machine) == nil)
-        ProjectCard.save(entry(age: 24 * 3600, oldest: 13 * 24 * 3600), on: machine)
+        ProjectCard.save(entry(age: 24 * 3600, oldest: 29 * 24 * 3600), on: machine)
         #expect(ProjectCard.text(folder: "/work/App", branch: "feat/card", on: machine)?.contains("as of the run 1 d ago") == true)
     }
 

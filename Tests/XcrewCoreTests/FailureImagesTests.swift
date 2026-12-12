@@ -10,7 +10,7 @@ import XcrewTestSupport
     /// The tests' own time, which the runs kept are dated against.
     static let now = Date(timeIntervalSince1970: 1_767_225_600)
 
-    /// Past the cap the oldest runs' images go first, the newest staying whatever its size; within two weeks and the cap
+    /// Past the cap the oldest runs' images go first, the newest staying whatever its size; within the kept days and the cap
     /// every run's stay.
     @Test func keptImagesPastTheCapLoseTheOldestRunsFirst() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "xcrew-images-\(UUID().uuidString)")
@@ -21,11 +21,11 @@ import XcrewTestSupport
             try Data(count: bytes).write(to: run.appending(path: "shot.png"))
             try FileManager.default.setAttributes([.modificationDate: Self.now.addingTimeInterval(Double(index - 10) * 3_600)], ofItemAtPath: folder.appending(path: "run\(index)").path)
         }
-        FailureImages.prune(in: folder, keepingAtMost: 1_000, now: Self.now)
+        FailureImages.prune(in: folder, keepingAtMost: 1_000, keptDays: 30, now: Self.now)
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["run0", "run1", "run2", "run3"])
-        FailureImages.prune(in: folder, keepingAtMost: 200, now: Self.now)
+        FailureImages.prune(in: folder, keepingAtMost: 200, keptDays: 30, now: Self.now)
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["run2", "run3"])
-        FailureImages.prune(in: folder, keepingAtMost: 100, now: Self.now)
+        FailureImages.prune(in: folder, keepingAtMost: 100, keptDays: 30, now: Self.now)
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["run3"])
     }
 
@@ -41,7 +41,7 @@ import XcrewTestSupport
             try Data(String(recorded).utf8).write(to: run.appending(path: FailureImages.sizeRecord))
             try FileManager.default.setAttributes([.modificationDate: Self.now.addingTimeInterval(Double(index - 10) * 3_600)], ofItemAtPath: run.path)
         }
-        FailureImages.prune(in: folder, keepingAtMost: 200, now: Self.now)
+        FailureImages.prune(in: folder, keepingAtMost: 200, keptDays: 30, now: Self.now)
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["run1"])
     }
 
@@ -54,7 +54,7 @@ import XcrewTestSupport
         try Data(count: 40).write(to: run.appending(path: "Suite/test/shot.png"))
         let written = Date(timeIntervalSince1970: 1_793_613_600)
         try FileManager.default.setAttributes([.modificationDate: written], ofItemAtPath: run.path)
-        FailureImages.prune(in: folder, keepingAtMost: 1_000, now: written.addingTimeInterval(3_600))
+        FailureImages.prune(in: folder, keepingAtMost: 1_000, keptDays: 30, now: written.addingTimeInterval(3_600))
         #expect(try String(contentsOf: run.appending(path: FailureImages.sizeRecord), encoding: .utf8) == "40")
         #expect(try run.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate == written)
     }
@@ -172,17 +172,29 @@ import XcrewTestSupport
         #expect(await FailureNotes.addingText(to: Self.failed, from: bundle, keepingImagesIn: images) == Self.failed)
     }
 
-    /// A bundle's images are kept as long as the CLI keeps an unused build, then go with the next lookup.
-    @Test func imagesOlderThanTheCLIKeepsABuildAreRemoved() async throws {
+    /// A run's images are kept for the kept days, 30 by default, then go with the next lookup.
+    @Test func imagesOlderThanTheKeptDaysAreRemoved() async throws {
         let (cache, bundle, images) = try Self.export([Attachment(suggested: "reference_0_R.png", exported: "R", bytes: Self.png)])
         let old = images.appending(path: "old_run"), fresh = images.appending(path: "fresh_run")
         for folder in [old, fresh] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
-        try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(-15 * 24 * 3600)], ofItemAtPath: old.path)
-        try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(-13 * 24 * 3600)], ofItemAtPath: fresh.path)
+        try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(-31 * 24 * 3600)], ofItemAtPath: old.path)
+        try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(-29 * 24 * 3600)], ofItemAtPath: fresh.path)
         _ = await FailureNotes.addingText(to: Self.failed, from: bundle, keepingImagesIn: images)
         #expect(!FileManager.default.fileExists(atPath: old.path))
         #expect(FileManager.default.fileExists(atPath: fresh.path))
         #expect(FileManager.default.fileExists(atPath: Self.kept(cache, "reference_0_R.png")))
+    }
+
+    /// Under a `cleanupPeriodDays` of 10, as the mod passes it, a run's images go after 10 days.
+    @Test func imagesAreKeptForTheDaysTheModPasses() throws {
+        let images = Project.temporary().root.appending(path: "images")
+        let old = images.appending(path: "old_run"), fresh = images.appending(path: "fresh_run")
+        for folder in [old, fresh] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(-11 * 24 * 3600)], ofItemAtPath: old.path)
+        try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(-9 * 24 * 3600)], ofItemAtPath: fresh.path)
+        FailureImages.prune(in: images, keptDays: 10, now: .now)
+        #expect(!FileManager.default.fileExists(atPath: old.path))
+        #expect(FileManager.default.fileExists(atPath: fresh.path))
     }
 
     /// A test repeated with `-test-iterations` attaches a reference, a failure and a difference each run: the three
@@ -262,7 +274,7 @@ import XcrewTestSupport
     /// The failures pane shows the same paths under the test.
     @Test func theFailureCarriesItsImagesForThePane() async throws {
         let (cache, bundle, images) = try Self.export((1...4).map { Attachment(suggested: "Screenshot \($0).png", exported: "\($0)", bytes: Self.png) })
-        let added = try #require(await FailureNotes.adding(to: MobileText(Self.failed), from: bundle, keepingImagesIn: (images, Date()), cli: .bare))
+        let added = try #require(await FailureNotes.adding(to: MobileText(Self.failed), from: bundle, keepingImagesIn: (images, Date(), 30), cli: .bare))
         let failures = Report.attaching(added.images, to: ToolOutput(added.text, isError: false).failures)
         let withImages = try #require(failures.first)
         #expect(withImages.images == (1...3).map { Self.kept(cache, "Screenshot \($0).png") })

@@ -122,7 +122,7 @@ export function isWholeScope(scope: string): boolean {
  * - An entry no run has written for as long as the history is kept is dropped.
  * A test the run failed twice, as its own failure and a crash, is red with the first the run lists.
  */
-export function afterTestRun(ledger: Ledger | undefined, run: TestRun, marks?: readonly FlakyMark[]): Ledger {
+export function afterTestRun(ledger: Ledger | undefined, run: TestRun, marks: readonly FlakyMark[] | undefined, keptDays: number): Ledger {
   const failed = new Map<string, Failure>()
   for (const failure of run.failures) if (failure.isTest && !failed.has(failure.title)) failed.set(failure.title, failure)
   const repeated = new Map((run.repeated ?? []).map(test => [test.test, test]))
@@ -138,7 +138,7 @@ export function afterTestRun(ledger: Ledger | undefined, run: TestRun, marks?: r
     // A failure no repeated verdict counts, a plain run's, adds nothing to the rate but ends the passes in a row.
     return after && verdict === undefined && failed.has(test) ? { ...after, passes: 0, settled: false } : after
   }
-  const entries = (ledger?.entries ?? []).filter(entry => !isStale(entry.last, run.at)).map((entry): LedgerEntry => {
+  const entries = (ledger?.entries ?? []).filter(entry => !isStale(entry.last, run.at, keptDays)).map((entry): LedgerEntry => {
     if (failing.has(entry.test)) {
       const flaky = flakyAfter(entry.test, entry.flaky)
       const target = failed.get(entry.test)?.target ?? entry.target
@@ -188,8 +188,8 @@ function verdictMessage(verdict: Repetition | undefined): string {
 }
 
 /** The stored ledgers no run has written for as long as the history is kept. */
-export function staleLedgers(stored: Readonly<Record<string, unknown>>, now: number): string[] {
-  return Object.entries(stored).filter(([, value]) => isStale(ledgerOf(value)?.updated, now)).map(([key]) => key)
+export function staleLedgers(stored: Readonly<Record<string, unknown>>, now: number, keptDays: number): string[] {
+  return Object.entries(stored).filter(([, value]) => isStale(ledgerOf(value)?.updated, now, keptDays)).map(([key]) => key)
 }
 
 type GreenEntry = LedgerEntry & { green: LedgerRun }

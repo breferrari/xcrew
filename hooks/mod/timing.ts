@@ -30,12 +30,25 @@ export function keyParts(key: string): { root: string; scope: string } | undefin
   const at = key.indexOf(ROOT_END)
   return at < 0 ? undefined : { root: key.slice(0, at), scope: key.slice(at + ROOT_END.length) }
 }
-/** Two weeks, as long as the CLI keeps an unused build. */
-export const HISTORY_KEPT_MS = 14 * 24 * 60 * 60_000
+/**
+ * How many days the history, ledgers and card are kept when Claude Code's `cleanupPeriodDays` can't be read: that
+ * setting's documented default. They're kept as long as Claude Code keeps the sessions that made them
+ * (docs/findings.md, *How long xcrew keeps a project's records*).
+ */
+export const KEPT_DAYS_DEFAULT = 30
+const DAY_MS = 24 * 60 * 60_000
 
-/** A record dated more than `HISTORY_KEPT_MS` before `now`. An undated one isn't stale: it's dated when next seen. */
-export function isStale(updated: unknown, now: number): boolean {
-  return typeof updated === 'number' && now - updated > HISTORY_KEPT_MS
+/**
+ * The days a `cleanupPeriodDays` value keeps records for: a whole number of at least 1, as the setting takes, and no
+ * larger than the largest safe integer, 2^53 − 1, which the CLI reads alike; else the default.
+ */
+export function keptDaysOf(setting: unknown): number {
+  return typeof setting === 'number' && Number.isSafeInteger(setting) && setting >= 1 ? setting : KEPT_DAYS_DEFAULT
+}
+
+/** A record dated more than `days` before `now`. An undated one isn't stale: it's dated when next seen. */
+export function isStale(updated: unknown, now: number, days: number): boolean {
+  return typeof updated === 'number' && now - updated > days * DAY_MS
 }
 /** The build of the Xcode a scope's last run used, which a run on another starts the scope's times afresh from. */
 export const xcodeKey = (key: string) => `xcode.${key}`
@@ -67,9 +80,9 @@ export function historyScopes(keys: readonly string[]): { key: string; root: str
  * Whether a scope's history is kept: this version's key, holding runs a run wrote lately. One stored before keys held
  * their root, one no run has updated for as long as the history is kept, and one with no runs, all go.
  */
-export function keepsScope(key: string, runs: unknown, failed: unknown, updated: unknown, now: number): boolean {
+export function keepsScope(key: string, runs: unknown, failed: unknown, updated: unknown, now: number, days: number): boolean {
   const isEmpty = (!Array.isArray(runs) || runs.length === 0) && (!Array.isArray(failed) || failed.length === 0)
-  return keyParts(key) !== undefined && !isEmpty && !isStale(updated, now)
+  return keyParts(key) !== undefined && !isEmpty && !isStale(updated, now, days)
 }
 /** Whether a tool has written a log before: those say they're preparing until this run's appears; `clean` writes none. */
 export const logsKey = (tool: string) => `logs.${tool}`

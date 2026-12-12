@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import type { Report } from './cli'
-import { failedKey, historyKey, scopeKey, storedScopes, testsKey, updatedKey, xcodeKey } from './timing'
+import { failedKey, historyKey, keptDaysOf, scopeKey, storedScopes, testsKey, updatedKey, xcodeKey } from './timing'
 import { callTool, mapStore, runCommand, stubCli } from './testing'
 
 const NOW = Date.UTC(2026, 9, 30, 12, 0)
@@ -14,12 +14,14 @@ const DAY = 24 * 60 * 60_000
  */
 function session(
   on: On,
-  { root = '/work/App', scheme, took = [], reports = [{ ok: true }], stored = {}, rootFails = 0, cwd = root, profiles = {}, xcode, xcodeServerAfter = 0, xcodeHeld, selections = [], outputs = {}, logScheme, gone, overlapped }: {
+  { root = '/work/App', scheme, took = [], reports = [{ ok: true }], stored = {}, rootFails = 0, cwd = root, profiles = {}, xcode, xcodeServerAfter = 0, xcodeHeld, selections = [], outputs = {}, logScheme, gone, overlapped, sawEnv }: {
     root?: string; scheme?: string; took?: number[]; reports?: Partial<Report>[]; stored?: Record<string, unknown>; rootFails?: number; cwd?: string
     /** What `xcrew gone` answers for the folders it's asked about; no answer when undefined. */
     gone?: (folders: readonly string[]) => unknown
     /** What `xcrew runs --overlapped` answers. */
     overlapped?: (args: readonly string[]) => unknown
+    /** Told each CLI call's arguments and environment. */
+    sawEnv?: (args: readonly string[], env: Readonly<Record<string, string>>) => void
     /** The scheme the run's log names once `xcrew phase` finds it; no log when undefined. */
     logScheme?: string
     /** Each profile's scheme, as `--profiles --profile <name>` answers it. */
@@ -69,6 +71,7 @@ function session(
     phase: () => (logScheme === undefined ? {} : { log: '/logs/test_sim_1.log', scheme: logScheme }),
     ...(gone ? { gone } : {}),
     ...(overlapped ? { overlapped } : {}),
+    ...(sawEnv ? { sawEnv } : {}),
   })
   on('tool.call', async (_, e) => {
     const output = outputs[e.tool.split('__').pop() ?? '']
@@ -364,11 +367,12 @@ test('a run whose scheme no one can name keeps no history', async ($, on) => {
 
 /** At the start of a session, the history is left with this version's keys, each holding runs a run wrote lately. */
 test("a session's start drops old-format, stale and empty history", async ($, on) => {
+  on('settings.read', () => ({ value: {} }))
   const kept = scopeKey('/work/App', 'build_sim · App'), stale = scopeKey('/work/App', 'test_sim · App'), empty = scopeKey('/work/App', 'test_sim · App › AppTests')
   const stored = {
     'durations.build_sim': [10_000], 'updated.build_sim': NOW, 'where.build_sim': '/work/App', 'tests.build_sim': 3,
     [historyKey(kept)]: [30_000], [updatedKey(kept)]: NOW - DAY,
-    [historyKey(stale)]: [90_000], [updatedKey(stale)]: NOW - 15 * DAY, [testsKey(stale)]: 959,
+    [historyKey(stale)]: [90_000], [updatedKey(stale)]: NOW - 31 * DAY, [testsKey(stale)]: 959,
     [historyKey(empty)]: [], [updatedKey(empty)]: NOW - DAY,
   }
   const { clock, store } = session(on, { stored })
@@ -409,10 +413,13 @@ test("a checkout that can't be looked at keeps its history", async ($, on) => {
 
 /** A failed run on a scope no run has updated for weeks starts it over: the old runs don't come back as usual times. */
 test('a failed run after weeks away brings no old runs back', async ($, on) => {
+  on('settings.read', () => ({ value: {} }))
   const key = scopeKey('/work/App', 'BuildProject')
   const stored = { [historyKey(key)]: [600_000], [updatedKey(key)]: NOW - 20 * DAY, [failedKey(key)]: [1_000] }
-  // No session start prunes it first, as in a session that began before the scope went stale.
+  // The session began before the scope went stale, so its start kept it.
   const { toasts, store, clock } = session(on, { took: [5_000, 60_000], reports: [{ ok: false }, { ok: true }], stored })
+  await start($, clock)
+  await clock.advance(20 * DAY)
   await callTool($, 'mcp__xcode__BuildProject')
   await clock.settle()
   await callTool($, 'mcp__xcode__BuildProject')
@@ -523,4 +530,28 @@ test('a run that began before its scope moved to a new Xcode build shows no usua
   expect(store.get(xcodeKey(key))).toBe('27C60')
   expect(toasts.filter(toast => toast.includes('usual'))).toEqual([])
   expect(store.get(historyKey(key))).toEqual([30_000, 30_000])
+})
+
+/**
+ * The CLI keeps the card, images and stamps as long as the mod keeps the history: once the setting is read, every call
+ * is told the days, and none is told another number, which the CLI would record over the setting.
+ */
+test('every CLI call is told the days Claude Code keeps sessions', async ($, on) => {
+  const told = new Set<string>()
+  const { clock } = session(on, { took: [30_000], sawEnv: (_, env) => { told.add(env.XCREW_KEPT_DAYS ?? 'none') } })
+  on('settings.read', () => ({ value: { cleanupPeriodDays: 10 } }))
+  await start($, clock)
+  await callTool($, 'mcp__xcode__BuildProject')
+  await clock.settle()
+  expect([...told].filter(days => days !== 'none')).toEqual(['10'])
+})
+
+/** A number past what both sides read alike, as `1e21`, which the CLI can't parse, keeps the default on both. */
+test('a kept age past a safe whole number is the default', () => {
+  expect([1e21, Number.MAX_SAFE_INTEGER + 2, Number.MAX_SAFE_INTEGER].map(keptDaysOf)).toEqual([30, 30, Number.MAX_SAFE_INTEGER])
+})
+
+/** `cleanupPeriodDays` is "a whole number, minimum `1`"; anything else keeps records for its default of 30 days. */
+test('the kept days are the setting\'s whole number of at least 1, else 30', () => {
+  expect([45, 1, 0, -3, 1.5, '10', undefined, null].map(keptDaysOf)).toEqual([45, 1, 30, 30, 30, 30, 30, 30])
 })
