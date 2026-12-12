@@ -629,6 +629,17 @@ extension ShimTests {
         #expect(FileManager.default.fileExists(atPath: writing.path))
     }
 
+    /// A build that only a stamp still being written names is that run's to use: a build's cleanup leaves it.
+    @Test func aBuildAStampBeingWrittenNamesStays() async throws {
+        let writing = stampURL(for: cache.deletingLastPathComponent().appending(path: "clone").path + ".key.12345")
+        try FileManager.default.createDirectory(at: writing.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "6666666666666666\n".write(to: writing, atomically: true, encoding: .utf8)
+        let named = cache.appending(path: "6666666666666666")
+        try FileManager.default.createDirectory(at: named, withIntermediateDirectories: true)
+        _ = try await shim("help")
+        #expect(FileManager.default.fileExists(atPath: named.path))
+    }
+
     /// The build's cleanup under the lock reads the stamps alone and looks at no checkout: a folder on a share whose server
     /// went away could hang the look, and the lock every other build waits on with it.
     @Test func theCleanupUnderTheLockLooksAtNoCheckout() async throws {

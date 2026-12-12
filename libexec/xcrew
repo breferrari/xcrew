@@ -244,9 +244,10 @@ if [ ! -x "$binary" ]; then
     # the lock it holds, carry on to the end without it.
     (trap '' HUP PIPE; exec lockf -k "$lock" "$root/libexec/xcrew" --build-under-lock "$key" "$seen")
     # The checkouts are looked at after the lock, in a process nothing waits on, with nothing of this run's open: a
-    # folder on a share whose server went away can hang the look, and only that process with it. One look at a time; a
-    # build while one still runs, or hangs, skips its own.
-    (trap '' HUP; exec lockf -k -s -t 0 "$cache/.stamps.lock" "$root/libexec/xcrew" --prune-stamps) < /dev/null > /dev/null 2>&1 &
+    # folder on a share whose server went away can hang the look, and only that process with it; a session's end, which
+    # signals the hook's processes, doesn't stop it. One look at a time; a build while one still runs, or hangs, skips
+    # its own.
+    (trap '' HUP TERM; exec lockf -k -s -t 0 "$cache/.stamps.lock" "$root/libexec/xcrew" --prune-stamps) < /dev/null > /dev/null 2>&1 &
 fi
 
 # The mod runs the build directly, and asks here which one to run.
