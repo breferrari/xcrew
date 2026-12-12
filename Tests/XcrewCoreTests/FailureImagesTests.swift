@@ -221,16 +221,6 @@ import XcrewTestSupport
         #expect(added.components(separatedBy: "\n").filter { $0.contains("image: ") } == ["      image: \(Self.kept(cache, "Screenshot 2.png"))"], "\(added)")
     }
 
-    /// Records each command it's asked to run, and answers none.
-    final class RecordingRunner: CommandRunning {
-        let calls = Mutex<[String]>([])
-        func run(_ argv: [String], stdin: Data?) async -> CommandResult {
-            calls.withLock { $0.append(argv.joined(separator: " ")) }
-            return .notFound
-        }
-        func which(_ name: String) -> String? { nil }
-    }
-
     /// A crash's log is read from the export of the failure's own attachments, not every attachment the test made:
     /// that one is small, and holds the failure's crash log alone.
     @Test(.enabled(if: Testbed.isCheckedOut, "no test bed"))
@@ -238,7 +228,7 @@ import XcrewTestSupport
         let runner = RecordingRunner()
         let bundle = ResultBundle(path: Self.bundle, runner: runner)
         _ = await FailureNotes.addingText(to: try Raw.text("timing"), from: bundle, keepingImagesIn: URL(fileURLWithPath: "/nonexistent/images"))
-        let exports = runner.calls.withLock { $0 }.filter { $0.contains("export attachments") && $0.contains("--test-id CrashTests/testOutOfRange()") }
+        let exports = runner.asked.filter { $0.contains("export attachments") && $0.contains("--test-id CrashTests/testOutOfRange()") }
         #expect(exports.count == 2, "\(exports)")
         #expect(exports.contains { $0.hasSuffix("--only-failures") }, "\(exports)")
     }
@@ -249,7 +239,7 @@ import XcrewTestSupport
         let text = "🧪 Test\n\nTest Failures (12):\n\n\(located)\n  ✗ Suite / test_late(): failed\n\n❌ 12 tests failed, 0 passed, 0 skipped (⏱️ 1.0s)"
         let runner = RecordingRunner()
         _ = await FailureNotes.addingText(to: text, from: ResultBundle(path: Self.bundle, runner: runner), keepingImagesIn: URL(fileURLWithPath: "/nonexistent/images"))
-        #expect(runner.calls.withLock { $0 }.contains("xcrun xcresulttool get test-results test-details --test-id Suite/test_late() --path \(Self.bundle) --compact"))
+        #expect(runner.asked.contains("xcrun xcresulttool get test-results test-details --test-id Suite/test_late() --path \(Self.bundle) --compact"))
     }
 
     /// Every failed test the text doesn't place is looked up, however many failed.
@@ -258,7 +248,7 @@ import XcrewTestSupport
         let text = "🧪 Test\n\nTest Failures (12):\n\n\(failures)\n\n❌ 12 tests failed, 0 passed, 0 skipped (⏱️ 1.0s)"
         let runner = RecordingRunner()
         _ = await FailureNotes.addingText(to: text, from: ResultBundle(path: Self.bundle, runner: runner), keepingImagesIn: URL(fileURLWithPath: "/nonexistent/images"))
-        let looked = runner.calls.withLock { $0 }.filter { $0.contains("test-details") }
+        let looked = runner.asked.filter { $0.contains("test-details") }
         #expect(Set(looked).count == 12, "\(looked)")
     }
 

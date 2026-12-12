@@ -1292,23 +1292,6 @@ struct RepeatedRunReportTests {
     }
 }
 
-/// A runner that answers as the one it wraps and keeps each command it was asked, joined by spaces.
-final class RecordingRunner: CommandRunning {
-    let wrapped: FakeRunner
-    private let calls = Mutex<[String]>([])
-
-    init(_ wrapped: FakeRunner) { self.wrapped = wrapped }
-
-    var asked: [String] { calls.withLock { $0 } }
-
-    func run(_ argv: [String], stdin: Data?) async -> CommandResult {
-        calls.withLock { $0.append(argv.joined(separator: " ")) }
-        return await wrapped.run(argv, stdin: stdin)
-    }
-
-    func which(_ name: String) -> String? { wrapped.which(name) }
-}
-
 /// The Xcode MCP's `RunProject` answers with `runResult` and `buildErrors`, not a build's `buildResult` and `errors`.
 @Suite struct RunProjectReportTests {
     func report(_ name: String, project: Project? = nil) async -> Report {
