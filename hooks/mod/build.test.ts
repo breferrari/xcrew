@@ -63,11 +63,12 @@ test("an ask still going when you send a prompt isn't shared with the calls afte
   const before = asked()
   const called = callTool($, 'mcp__MobileBuildMCP__build_sim', {})
   await clock.settle()
+  const whileHeld = asked()
   release()
   await called
   await clock.settle()
   expect(before).toBe(1)
-  expect(asked()).toBe(2)
+  expect(whileHeld).toBe(2)
 })
 
 /** With no build and a background build that can't start, a call runs through the shim, which builds. */
