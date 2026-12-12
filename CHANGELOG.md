@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.21.0 — 2026-12-12
 
 - The plugin's manifest declares the one host it reaches, `sosumi.ai`, under `network.hosts`, and the README says what each MCP server reaches.
 - The launcher keeps a checkout's build while that checkout is there, instead of removing any build unused for two weeks, and removes an old plugin version's build at a build after Claude Code removes that version; a development clone's earlier build goes at its next build.
