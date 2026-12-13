@@ -165,13 +165,16 @@ import XcrewTestSupport
         project.write(ConfigRenderer.render(.init(container: "App.xcworkspace", testSimulator: "iPhone 17", testScheme: "App"), root: project.root), to: ".mobilebuildmcp/config.yaml")
         let result = await ProjectConfigCheck().run(.fake(project: project))
         #expect(result == .warn("the config points at App.xcworkspace, which isn't generated in this checkout yet: run \(generate) from the project's root"), "\(result.message)")
+        #expect(result.isOffThePrompt)
     }
 
     /// Without a generator, or with the workspace outside this checkout, the project moved or was renamed.
     @Test func aWorkspaceGoneFromAPlainProjectWasMoved() async {
         let project = Project.temporary(containing: ["Other.xcodeproj"])
         project.write(ConfigRenderer.render(.init(container: "App.xcworkspace", testSimulator: "iPhone 17", testScheme: "App"), root: project.root), to: ".mobilebuildmcp/config.yaml")
-        #expect(await ProjectConfigCheck().run(.fake(project: project)) == .warn("the config points at App.xcworkspace, which no longer exists (the project moved or was renamed): /xcrew setup"))
+        let moved = await ProjectConfigCheck().run(.fake(project: project))
+        #expect(moved == .warn("the config points at App.xcworkspace, which no longer exists (the project moved or was renamed): /xcrew setup"))
+        #expect(!moved.isOffThePrompt)
     }
 
     /// The tool groups as Xcrew 0.9.0 wrote them, with `xcode-ide` and without the status bar.
