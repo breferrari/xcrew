@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
-import type { Phase, Report } from './cli'
+import type { Phase, Problem, Report } from './cli'
 import { BACKGROUND_TASK, backgroundHandle, callTool, mapStore, notificationText, stubCli } from './testing'
 
 const BUILD = 'mcp__MobileBuildMCP__build_sim'
@@ -26,7 +26,7 @@ const UNREAD: Partial<Report> = { ok: true, isUnread: true, backgroundTask: TASK
  */
 function session(
   on: On,
-  { surface = 'vscode' as 'vscode' | 'terminal', hold, reports = [] as Partial<Report>[], logSeen = true, phase, callMs = CALL_MS }: { surface?: 'vscode' | 'terminal'; hold?: Promise<void>; reports?: Partial<Report>[]; logSeen?: boolean; phase?: (args: readonly string[]) => Phase; callMs?: number } = {},
+  { surface = 'vscode' as 'vscode' | 'terminal', hold, reports = [] as Partial<Report>[], logSeen = true, phase, callMs = CALL_MS, problems }: { surface?: 'vscode' | 'terminal'; hold?: Promise<void>; reports?: Partial<Report>[]; logSeen?: boolean; phase?: (args: readonly string[]) => Phase; callMs?: number; problems?: Problem[] } = {},
 ) {
   const toasts: string[] = []
   const clock = mock.clock(on, { now: Date.UTC(2026, 10, 2, 10, 0) })
@@ -43,7 +43,7 @@ function session(
   on('ui.render', ($, e) => $.ui.resolve(e).Text({ children: ['as the engine draws it'] }))
   // The prompt enters as the hooks above left it.
   on('prompt.submit', (_, e) => ({ text: e.text, ...(e.context ? { context: e.context } : {}), origin: e.origin }))
-  const cli = stubCli(on, { reports: [UNREAD, ...reports], phase: phase ?? (() => (logSeen ? { log: LOG, phase: 'testing', scheme: 'App' } : {})), project: { isGenerated: false, root: '/work/App', branch: 'main', scheme: 'App' } })
+  const cli = stubCli(on, { ...(problems ? { problems } : {}), reports: [UNREAD, ...reports], phase: phase ?? (() => (logSeen ? { log: LOG, phase: 'testing', scheme: 'App' } : {})), project: { isGenerated: false, root: '/work/App', branch: 'main', scheme: 'App' } })
   on('tool.call', async (_, e) => {
     // A test run the session holds stays live on the band until `hold` settles.
     if (hold && e.tool.endsWith('test_sim')) await hold
@@ -411,4 +411,21 @@ test('every backgrounded call is followed until its notification, however many w
   await clock.advance(1_000)
   // One second: one read for each of the 21 calls.
   expect(phaseCalls(cli) - before).toBe(21)
+})
+
+/** A run that ended may have fixed what the doctor found, as a generated workspace, though its notification can't be read. */
+test("a backgrounded run's notification that can't be read still reads a standing doctor's problem again", async ($, on) => {
+  const problems: Problem[] = [{ status: 'warn', id: 'mobilebuildmcp/project-config', message: "the config points at App.generated.xcworkspace, which isn't generated in this checkout yet: run `tuist install && tuist generate --no-open` from the project's root" }]
+  const { clock, cli } = session(on, { problems, reports: [{ ok: true, isUnread: true, notes: [] }] })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  await $.session.start({ cwd: '/work/App', surface: 'vscode', isInteractive: true })
+  await clock.settle()
+  const doctorRuns = () => cli.filter(call => call.args[0] === 'doctor').length
+  const before = doctorRuns()
+  await callTool($, TEST, { tool_use_id: 'toolu_bg' })
+  await clock.settle()
+  expect(doctorRuns()).toBe(before)
+  await notify($, clock)
+  expect(doctorRuns()).toBe(before + 1)
 })

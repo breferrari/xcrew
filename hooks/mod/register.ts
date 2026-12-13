@@ -139,7 +139,7 @@ type Reach = {
 type AnswerReach = Pick<Reach, 'spawn' | 'root' | 'now' | 'after' | 'buildValue' | 'problemsValue'>
 
 /** What a run's ending reaches: its row, its records, the band and its notices. */
-type EndingReach = AnswerReach & Pick<Reach, 'getStored' | 'setStored' | 'storedKeys' | 'dropStored' | 'cwd' | 'runValue' | 'loopValue' | 'failuresValue' | 'rowValue' | 'notify' | 'toast' | 'closePane'>
+type EndingReach = AnswerReach & Pick<Reach, 'getStored' | 'setStored' | 'storedKeys' | 'dropStored' | 'cwd' | 'runValue' | 'loopValue' | 'failuresValue' | 'rowValue' | 'notify' | 'toast' | 'closePane' | 'sessionId'>
 
 /** What a run of the CLI reaches: the run and the build it runs, without the band's problems. */
 type RunReach = Pick<Reach, 'spawn' | 'root' | 'now' | 'buildValue'>
@@ -346,6 +346,7 @@ export const register: Register = on => {
       notify: text => $.ui.notify(text),
       toast: text => $.ui.toast(text),
       closePane: pane => $.ui.close(pane),
+      sessionId: () => $.session.id(),
       invalidate: event => $.ui.invalidate(event),
       listAgents: () => $.agent.list(),
       every: (ms, fn) => $.clock.every(ms, fn),
@@ -536,6 +537,8 @@ export const register: Register = on => {
       }
       if (inBackground && usesBand) await quietly(() => updateValue(reach.runValue, runState.initial, current => (current?.startedAt === started && !current.ended ? { ...current, inBackground: true as const } : current)))
       else await showEnding(reach, name, { at: ended, elapsed, ok: true, isUnread: true }, usesBand, by)
+      // A run that ended, read or not, may have fixed what the doctor found; one moved to the background hasn't ended.
+      if (!outcome.backgroundTask) recheckProblems(reach)
       return resultFor(result, outcome)
     }
     const loop = await recordEnding(reach, run, outcome, reported !== undefined, ended, elapsed)
@@ -571,6 +574,7 @@ export const register: Register = on => {
       notify: text => $.ui.notify(text),
       toast: text => $.ui.toast(text),
       closePane: pane => $.ui.close(pane),
+      sessionId: () => $.session.id(),
     } satisfies Partial<Reach>
     const task = [...backgrounded.keys()].find(id => !backgrounded.get(id)?.taken && e.text.includes(id))
     const call = task === undefined ? undefined : backgrounded.get(task)
@@ -841,7 +845,8 @@ export const register: Register = on => {
     return compacted
   })
   // The one unmatched prompt hook. The doctor is read here only on the first prompt after a `/clear`, `/resume` or compaction: what
-  // it checks, what xcrew needs to run, a prompt doesn't change, so it runs at session start, after setup, and when asked.
+  // it checks, what xcrew needs to run, a prompt doesn't change, so it runs at session start, after setup, when asked, and,
+  // while it has a problem on the band, after a run's end or a generate.
   on('prompt.submit', async ($, e, next) => {
     const reach = {
       spawn: request => $.process.spawn(request),
@@ -906,7 +911,10 @@ export const register: Register = on => {
     if (e.tool !== 'Bash') return result
     if (runsSetup(e.command) || runsGenerate(e.command)) yamlRead = undefined
     if (runsSetup(e.command)) afterSetup(reach)
-    if (runsGenerate(e.command) && !e.run_in_background && result.deny === undefined && !result.isError) await markStale(reach, stale => afterGenerate(stale, e.command))
+    if (runsGenerate(e.command) && !e.run_in_background && result.deny === undefined && !result.isError) {
+      await markStale(reach, stale => afterGenerate(stale, e.command))
+      recheckProblems(reach)
+    }
     return result
   }).catch(async ($, e, next) => next(e))
   // Registered last, so it's innermost: a call refused before it ran comes back from Claude Code as an error, and every
@@ -946,10 +954,12 @@ function rowAt(rowValue: Reach['rowValue'], id: string): Value<ResultRow | null>
  * read more than a log's verdict, the card, and for a MobileBuildMCP test run the tidy of its finished bundles; then,
  * once the result is returned, its row, the band or a toast, the
  * notification for a long run, and its time in the history (`endAfterResult`); the loop note, after a scope's second
- * full run, or after the next run when its read hadn't answered by then.
+ * full run, or after the next run when its read hadn't answered by then; and the doctor again, when it has a problem on
+ * the band the run may have shown fixed.
  */
-async function recordEnding({ spawn, root, now, after, buildValue, problemsValue, getStored, setStored, storedKeys, dropStored, cwd, runValue, loopValue, failuresValue, rowValue, notify, toast, closePane }: EndingReach, run: Ending, outcome: Report, isRead: boolean, ended: number, elapsed: number): Promise<string | undefined> {
+async function recordEnding({ spawn, root, now, after, buildValue, problemsValue, getStored, setStored, storedKeys, dropStored, cwd, runValue, loopValue, failuresValue, rowValue, notify, toast, closePane, sessionId }: EndingReach, run: Ending, outcome: Report, isRead: boolean, ended: number, elapsed: number): Promise<string | undefined> {
   const { tool, scope, key, kind, earlier } = run
+  recheckProblems({ spawn, root, now, after, buildValue, problemsValue, sessionId })
   const show = async (comparesNone: boolean) => {
     const ending = endingOf(outcome, ended, elapsed, comparesNone ? [] : earlier)
     const requestId = run.toolUseId
@@ -1068,7 +1078,7 @@ async function readKeptDays(readSetting: () => Promise<unknown>): Promise<void> 
  * Reads a backgrounded call's notification for its result, or the run's log when that has none to read, and records
  * how the run ended, from the call to the notification. Nothing, when neither says.
  */
-async function readTask({ spawn, root, now, after, buildValue, problemsValue, getStored, setStored, storedKeys, dropStored, cwd, runValue, loopValue, failuresValue, rowValue, notify, toast, closePane }: EndingReach, call: Backgrounded, text: string): Promise<{ result?: string; notes: string[] } | undefined> {
+async function readTask({ spawn, root, now, after, buildValue, problemsValue, getStored, setStored, storedKeys, dropStored, cwd, runValue, loopValue, failuresValue, rowValue, notify, toast, closePane, sessionId }: EndingReach, call: Backgrounded, text: string): Promise<{ result?: string; notes: string[] } | undefined> {
   // A log the call never saw, as one that appeared only after the call moved, the CLI finds from the tool and its start;
   // the Xcode MCP writes none.
   const finds = call.log === undefined && call.server === 'MobileBuildMCP'
@@ -1077,7 +1087,10 @@ async function readTask({ spawn, root, now, after, buildValue, problemsValue, ge
   const args = [...reportArgs(call.server, call.kind, false, call.repeated, call.kind === 'test'), '--notification', ...(call.launches ? ['--launches'] : []), ...(call.log !== undefined ? ['--log', call.log] : finds ? ['--tool', call.tool, '--since', String(call.startedAt)] : [])]
   const reported = await answer({ spawn, root, now, after, buildValue, problemsValue }, args, text)
   const outcome = withPinNamedOnce(reportOf(reported, false), pinsNamed)
-  if (reported === undefined || outcome.isUnread) return undefined
+  if (reported === undefined || outcome.isUnread) {
+    recheckProblems({ spawn, root, now, after, buildValue, problemsValue, sessionId })
+    return undefined
+  }
   // A run whose log appeared only after it was moved to the background is kept under the scheme the log names.
   if (call.key === undefined && call.keyFor && outcome.scheme !== undefined) call = { ...call, ...call.keyFor(outcome.scheme) }
   const ended = await quietly(() => now())
@@ -1086,7 +1099,7 @@ async function readTask({ spawn, root, now, after, buildValue, problemsValue, ge
   const usesBand = call.usesBand && !(await anotherRunGoing({ runValue }, call.startedAt))
   // The runs that ended meanwhile count among the earlier ones; the server's time leaves out the wait for the notification.
   const { passed: earlier, failed: earlierFailed, xcode: earlierXcode } = await earlierRuns({ getStored }, call.key, ended)
-  const loop = await recordEnding({ spawn, root, now, after, buildValue, problemsValue, getStored, setStored, storedKeys, dropStored, cwd, runValue, loopValue, failuresValue, rowValue, notify, toast, closePane }, { ...call, usesBand, earlier, earlierFailed, ...(earlierXcode === undefined ? {} : { earlierXcode }) }, outcome, true, ended, outcome.durationMs ?? ended - call.startedAt)
+  const loop = await recordEnding({ spawn, root, now, after, buildValue, problemsValue, getStored, setStored, storedKeys, dropStored, cwd, runValue, loopValue, failuresValue, rowValue, notify, toast, closePane, sessionId }, { ...call, usesBand, earlier, earlierFailed, ...(earlierXcode === undefined ? {} : { earlierXcode }) }, outcome, true, ended, outcome.durationMs ?? ended - call.startedAt)
   // Given only once it reaches Claude: a note dropped above isn't counted as read.
   const notes = withConcurrencyOnce(outcome, call.scope, concurrencyGiven).notes
   return { ...(outcome.result === undefined ? {} : { result: outcome.result }), notes: [...notes, ...(loop ? [loop] : [])] }
@@ -1726,6 +1739,14 @@ async function readProblems({ spawn, root, now, after, buildValue, problemsValue
     return
   }
   await applyNewestProblems({ problemsValue }, generation, problemsOf(answered))
+}
+
+/**
+ * Reads the doctor again while it has a problem on the band, as after a run's end or a generate, which may have fixed it,
+ * as by generating the workspace it said is missing. A clean band asks nothing: the read is one CLI call, once per event.
+ */
+function recheckProblems(reach: AnswerReach & Pick<Reach, 'sessionId'>): void {
+  if (found.length > 0) void quietly(() => loadProblems(reach))
 }
 
 /** Shows the problems one doctor run found, unless a run asked for later has already shown its own. */

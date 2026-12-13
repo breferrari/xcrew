@@ -469,3 +469,92 @@ test('/xcrew doctor that gets no answer says so without running the checks again
   expect(after.length).toBeGreaterThan(0)
   expect(after.every(call => call.args.includes('--text-and-problems'))).toBe(true)
 })
+
+const NOT_GENERATED: Problem = { status: 'warn', id: 'mobilebuildmcp/project-config', message: "the config points at App.generated.xcworkspace, which isn't generated in this checkout yet: run `tuist install && tuist generate --no-open` from the project's root" }
+
+/** The field report: the session generated the workspace after the doctor ran, then tested against it. */
+test('a passed test against a workspace the doctor called missing takes its warning off the band', async ($, on) => {
+  const problems = [NOT_GENERATED]
+  const { clock } = sessionWith(on, problems, () => false, [{ ok: true, detail: '3 passed' }])
+  await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  problems.splice(0)
+  await clock.advance(3 * 60_000 + 31_000)
+  await $.tool.call({ tool: 'mcp__MobileBuildMCP__test_sim' } as never)
+  await clock.settle()
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /isn't generated in this checkout yet/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a failed test leaves the band clean of the doctor when it was clean, and asks the doctor nothing', async ($, on) => {
+  const { calls, clock } = sessionWith(on, [], () => false, [{ ok: false, detail: 'AppTests.swift:3 failed' }])
+  await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const doctorRuns = () => calls.filter(call => call.args[0] === 'doctor').length
+  expect(doctorRuns()).toBe(1)
+  await $.tool.call({ tool: 'mcp__MobileBuildMCP__test_sim' } as never)
+  await clock.settle()
+  expect(doctorRuns()).toBe(1)
+})
+
+test('a warning still true after a run stays on the band, read again once for the run', async ($, on) => {
+  const { calls, clock } = sessionWith(on, [NOT_GENERATED], () => false, [{ ok: false, detail: 'the workspace does not exist' }])
+  await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const doctorRuns = () => calls.filter(call => call.args[0] === 'doctor').length
+  expect(doctorRuns()).toBe(1)
+  await $.tool.call({ tool: 'mcp__plugin_xcrew_MobileBuildMCP__build_sim' } as never)
+  await clock.settle()
+  expect(doctorRuns()).toBe(2)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /isn't generated in this checkout yet/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a generate run from the shell reads the doctor again while a warning stands', async ($, on) => {
+  const problems = [NOT_GENERATED]
+  const { clock } = sessionWith(on, problems)
+  await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  problems.splice(0)
+  await $.tool.call({ tool: 'Bash', command: 'tuist install && tuist generate --no-open' } as never)
+  await clock.settle()
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /isn't generated in this checkout yet/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+const NO_WORKTREE_CONFIG: Problem = { status: 'fail', id: 'mobilebuildmcp/project-config', message: "no .mobilebuildmcp/config.yaml in this worktree: /xcrew setup --worktree writes it from the main checkout's" }
+
+/** A worktree's session start writes its config in the background, which may land after the doctor read beside it. */
+test('a worktree config written after the session-start read leaves the band at the next run\'s end', async ($, on) => {
+  const problems = [NO_WORKTREE_CONFIG]
+  const { clock } = sessionWith(on, problems, () => false, [{ ok: true, detail: '3 passed' }])
+  await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  problems.splice(0)
+  await $.tool.call({ tool: 'mcp__MobileBuildMCP__build_sim' } as never)
+  await clock.settle()
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /no \.mobilebuildmcp\/config\.yaml in this worktree/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a run whose result the CLI couldn\'t read still reads a standing warning again, as it ended', async ($, on) => {
+  const problems = [NOT_GENERATED]
+  const { clock } = sessionWith(on, problems, () => false, [{ ok: true, isUnread: true, notes: [] }])
+  await $.session.start({ cwd: '/work/App', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  problems.splice(0)
+  await $.tool.call({ tool: 'mcp__MobileBuildMCP__build_sim' } as never)
+  await clock.settle()
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /isn't generated in this checkout yet/ })).toBeUndefined()
+  await ui.unmount()
+})
