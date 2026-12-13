@@ -44,7 +44,7 @@ struct ProjectConfigCheck: Check {
             // A path that isn't there can't be resolved, so the root is matched as written and as the file system spells it.
             let roots = [project.root.path, project.canonicalRoot].map { $0 + "/" }
             if let manifests = project.layout(.anywhereButHome).generator, missing.allSatisfy({ path in roots.contains { path.hasPrefix($0) } }) {
-                return .warn("the config points at \(names), which isn't generated in this checkout yet: run `\(manifests.firstGenerateCommand)` from the project's root")
+                return .warn("the config points at \(names), which isn't generated in this checkout yet: run `\(manifests.firstGenerateCommand)` from the project's root").offThePrompt()
             }
             return .warn("the config points at \(names), which no longer exists (the project moved or was renamed): /xcrew setup")
         }

@@ -581,6 +581,19 @@ import XcrewTestSupport
         #expect(full.output.contains { $0.hasPrefix("warn  xcode/pin") })
     }
 
+    /// A generated workspace not yet generated here is the agent's or a hook's to make within a minute: the full report
+    /// names the generate, and the band leaves it out.
+    @Test func problemsLeavesOutAWorkspaceNotGeneratedYet() async {
+        let project = Project.temporary()
+        for manifest in ["Tuist.swift", "Project.swift"] { project.write("", to: manifest) }
+        project.write(ConfigRenderer.render(.init(container: "App.generated.xcworkspace", testSimulator: "iPhone 17", testScheme: "App"), root: project.root), to: ".mobilebuildmcp/config.yaml")
+        let problems = await Run("doctor", "--problems", context: .fake(project: project))
+        #expect(!problems.output.contains { $0.hasPrefix("warn  mobilebuildmcp/project-config") })
+        #expect(problems.output.contains { $0.hasPrefix("Kept off the prompt") && $0.contains("mobilebuildmcp/project-config") })
+        let full = await Run("doctor", context: .fake(project: project))
+        #expect(full.output.contains { $0.hasPrefix("warn  mobilebuildmcp/project-config") && $0.hasSuffix("isn't generated in this checkout yet: run `tuist install && tuist generate --no-open` from the project's root") })
+    }
+
     @Test func problemsIsSilentOutsideApplePlatformProjects() async {
         let run = await Run("doctor", "--problems")
         #expect(run.status == 0)
