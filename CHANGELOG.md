@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- A warning or failure from the doctor on the line above the prompt is checked again when a build or test ends and after a `tuist` or `xcodegen` generate run from Claude's shell, so one that's fixed leaves: a warning that `App.generated.xcworkspace` isn't generated yet no longer stays under a test that just passed against it, as it did since 0.21.0.
+- A warning or failure from the doctor on the line above the prompt is checked again when a build or test ends and after a `tuist` or `xcodegen` generate run from Claude's shell, so one that's been fixed meanwhile leaves the line; since 0.21.0 it stayed until the next session or `/xcrew doctor`.
 - The line above the prompt no longer warns that the project isn't generated in this checkout yet, which Claude or a project's hook usually does within a minute; `/xcrew doctor` still says so, with the generate command.
 
 ## 0.22.0 — 2026-12-12
