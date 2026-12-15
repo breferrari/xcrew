@@ -11,6 +11,10 @@ import Testing
     static let current = "\u{0}\u{1}Output has been saved to \u{0}\u{7}\u{0}Format: \u{0}" +
         "r: result (${h!==void 0?`${n} characters across lines`:`${n} characters`}) exceeds maximum allowed tokens. Output has been saved to ${e}.\nFormat: ${r}\n`,D=y===void 0?\"\":`"
 
+    /// The same notice as Claude Code 2.1.348 stores it. The executable is compiled ahead of time, so the template
+    /// literal is gone: the path is inserted after one string constant, and `.\nFormat: ` is the constant after the path.
+    static let compiled = ") exceeds maximum allowed tokens. Output has been saved to \u{0}.\nFormat: \u{0}"
+
     func check(_ executable: String) async throws -> (status: Int32, errors: String, notice: String) {
         let root = FileManager.default.temporaryDirectory.appending(path: "xcrew-notice-\(UUID().uuidString)")
         // A stand-in for the test bed's capture: the stand-in xcrew never reads what was saved.
@@ -41,6 +45,12 @@ import Testing
 
     @Test func theNoticeAsClaudeCodeWritesItIsReadBack() async throws {
         let result = try await check(Self.current)
+        #expect(result.status == 0)
+        #expect(try #/Error: result \(121,948 characters\) exceeds maximum allowed tokens\. Output has been saved to \/\S+\/tool-results\/mcp-test_sim-1\.txt\.\nFormat: JSON/#.wholeMatch(in: result.notice) != nil)
+    }
+
+    @Test func theNoticeStoredAsSeparateStringsIsReadBack() async throws {
+        let result = try await check(Self.compiled)
         #expect(result.status == 0)
         #expect(try #/Error: result \(121,948 characters\) exceeds maximum allowed tokens\. Output has been saved to \/\S+\/tool-results\/mcp-test_sim-1\.txt\.\nFormat: JSON/#.wholeMatch(in: result.notice) != nil)
     }

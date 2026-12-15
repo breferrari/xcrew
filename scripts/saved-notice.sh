@@ -11,12 +11,17 @@ saved="$folder/projects/-work-App/session/tool-results/mcp-test_sim-1.txt"
 mkdir -p "$(dirname "$saved")"
 # A real test run's JSON, which lists each test, as MobileBuildMCP returns it beside its text: the test bed's serial run.
 plutil -extract structuredContent json -o "$saved" "$testbed/captures/raw/serial.json"
-# The first `${…}` is the saved file, the rest its format. Exits 2 when the words are there but no template.
+# A template literal, or, once the executable is compiled ahead of time, the two constants the path sits
+# between: one ends "Output has been saved to ", and ".\nFormat: " follows the path. The first `${…}` of a
+# template is the saved file, the rest its format. Exits 2 when the words are there but neither form can be read.
 status=0
 notice=$(SAVED="$saved" perl -0777 -ne '
   if (/(Output has been saved to \$\{[^}]*\}[^`]*)`/) {
     my ($t, $n) = ($1, 0); $t =~ s/\$\{[^}]*\}/$n++ ? "JSON" : $ENV{SAVED}/ge;
     print "Error: result (121,948 characters) exceeds maximum allowed tokens. $t"; exit 0
+  }
+  if (/\) exceeds maximum allowed tokens\. Output has been saved to / && /\.\nFormat: /) {
+    print "Error: result (121,948 characters) exceeds maximum allowed tokens. Output has been saved to $ENV{SAVED}.\nFormat: JSON\n"; exit 0
   }
   exit(/Output has been saved to/ ? 2 : 1)' "$1") || status=$?
 case $status in
