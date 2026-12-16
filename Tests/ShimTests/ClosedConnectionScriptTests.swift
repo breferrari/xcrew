@@ -10,6 +10,10 @@ import Testing
     /// The MCP client's error and its code as Claude Code 2.1.314 carries them.
     static let current = #"class ea extends Error{constructor(t,c,m){super(`MCP error ${t}: ${c}`);this.code=t}}let t=ea.fromError(ga.ConnectionClosed,"Connection closed");"#
 
+    /// The same error as Claude Code 2.1.348 stores it. The executable is compiled ahead of time, so the template
+    /// literal is gone and the constants are the error it matches.
+    static let compiled = "MCP error -32000: Connection closed"
+
     func check(_ executable: String, xcrewNotes: Bool = true) async throws -> (status: Int32, errors: String, handed: String) {
         let root = FileManager.default.temporaryDirectory.appending(path: "xcrew-closed-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -36,6 +40,12 @@ import Testing
 
     @Test func theErrorAsClaudeCodeWordsItIsNoted() async throws {
         let result = try await check(Self.current)
+        #expect(result.status == 0, "\(result.errors)")
+        #expect(result.handed == "MCP error -32000: Connection closed")
+    }
+
+    @Test func theErrorStoredAsTheCompiledStringIsNoted() async throws {
+        let result = try await check(Self.compiled)
         #expect(result.status == 0, "\(result.errors)")
         #expect(result.handed == "MCP error -32000: Connection closed")
     }
